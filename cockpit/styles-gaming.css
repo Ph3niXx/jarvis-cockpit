@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   GAMING — cross-platform dashboard (Steam + PSN + Xbox + Riot)
+   GAMING · cross-platform dashboard (Steam + PSN + Xbox)
    Grammaire : dense, gameriste mais éditorial.
    Cover-art-like gradients pour les jeux.
    ═══════════════════════════════════════════════════════════════ */
@@ -38,6 +38,8 @@
   color: var(--tx2);
   margin-bottom: 12px;
 }
+/* Relevé Steam vieux de deux jours ou plus : le pipeline a raté un passage. */
+.gm-hero-eyebrow.is-stale { color: var(--alert); }
 .gm-hero-title {
   font-family: var(--font-serif);
   font-size: 42px;
@@ -138,11 +140,10 @@
 /* ── PLATFORM PROFILES ────────────────────────── */
 .gm-profiles {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 0;
   border-bottom: 1px solid var(--bd);
 }
-@media (max-width: 920px) { .gm-profiles { grid-template-columns: repeat(2, 1fr); } }
 .gm-profile {
   padding: 22px 24px 22px 0;
   border-right: 1px solid var(--bd);
@@ -150,6 +151,14 @@
 }
 .gm-profile:last-child { border-right: none; padding-right: 0; }
 .gm-profile:not(:first-child) { padding-left: 24px; }
+/* Trois profils (Steam, PSN, Xbox) : une rangée par profil sous 920 px,
+   au lieu d'un 2 + 1 avec une cellule vide. */
+@media (max-width: 920px) {
+  .gm-profiles { grid-template-columns: 1fr; }
+  .gm-profile,
+  .gm-profile:not(:first-child) { padding: 18px 0; border-right: none; }
+  .gm-profile:not(:last-child) { border-bottom: 1px solid var(--bd); }
+}
 .gm-profile-head {
   display: flex;
   align-items: center;
@@ -359,16 +368,6 @@
   text-wrap: pretty;
   flex: 1;
 }
-.gm-ip-rank {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx);
-  margin: 6px 0;
-}
-.gm-ip-rank-lp {
-  color: #2d7a4e;
-  margin-left: 8px;
-}
 
 /* ── ACTIVITY CHART ───────────────────────────── */
 .gm-chart-wrap {
@@ -385,6 +384,32 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+/* Bascule de plage 30j / 90j du graphique. Reprise des anciennes règles
+   .mz-range de styles-musique.css, retiré avec l'onglet Musique (ADR-60). */
+.gm-range {
+  display: inline-flex;
+  background: var(--bg2);
+  border: 1px solid var(--bd);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.gm-range-btn {
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--tx2);
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--bd);
+}
+.gm-range-btn:last-child { border-right: none; }
+.gm-range-btn.is-active {
+  background: var(--tx);
+  color: var(--bg);
+}
+.gm-range-btn:hover:not(.is-active) { color: var(--tx); }
 .gm-chart-svg { width: 100%; height: auto; display: block; }
 .gm-chart-grid { stroke: var(--bd); stroke-width: 1; stroke-dasharray: 2 4; }
 .gm-chart-axis { stroke: var(--bd); stroke-width: 1; }
@@ -524,9 +549,22 @@
   border-right: 1px solid var(--bd);
   border-bottom: 1px solid var(--bd);
 }
-.gm-milestone:nth-child(3n) { border-right: none; padding-right: 0; }
-.gm-milestone:not(:nth-child(3n+1)) { padding-left: 24px; }
-.gm-milestone:nth-last-child(-n+3) { border-bottom: none; }
+.gm-milestone:last-child { border-right: none; }
+/* Bordures et retraits selon la position dans la rangée, quel que soit le
+   nombre de tuiles. La dernière rangée s'ouvre sur la tuile de début de rangée
+   placée parmi les N dernières (N = nombre de colonnes) : ni elle ni les
+   suivantes n'ont de filet bas. */
+@media (min-width: 921px) {
+  .gm-milestone:nth-child(3n) { border-right: none; padding-right: 0; }
+  .gm-milestone:not(:nth-child(3n+1)) { padding-left: 24px; }
+  .gm-milestone:nth-child(3n+1):nth-last-child(-n+3),
+  .gm-milestone:nth-child(3n+1):nth-last-child(-n+3) ~ .gm-milestone { border-bottom: none; }
+}
+@media (max-width: 920px) {
+  .gm-milestone:nth-child(2n) { border-right: none; padding-right: 0; padding-left: 24px; }
+  .gm-milestone:nth-child(2n+1):nth-last-child(-n+2),
+  .gm-milestone:nth-child(2n+1):nth-last-child(-n+2) ~ .gm-milestone { border-bottom: none; }
+}
 
 .gm-milestone-label {
   font-family: var(--font-mono);
@@ -709,9 +747,11 @@
 }
 
 /* ── Rail « À venir » (lot 2) ─────────────────────────────── */
+/* 280 px : place pour trois actions (Envie, vu, licence) à côté de la
+   jaquette ; min() évite tout débordement sous 280 px de large. */
 .gm-up-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 14px;
 }
 .gm-up-card {
@@ -736,8 +776,17 @@
 .gm-up-name { font-weight: 600; line-height: 1.25; }
 .gm-up-licence { font-size: 12px; color: var(--tx2); }
 .gm-up-when { font-size: 12px; color: var(--tx2); margin-top: 2px; }
-.gm-up-approx { opacity: 0.7; }
-.gm-up-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
+.gm-up-countdown { color: var(--tx); font-weight: 600; }
+/* Jour J : la carte du jeu qui sort aujourd'hui se distingue. */
+.gm-up-card.is-today {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+.gm-up-card.is-today .gm-up-when { color: var(--tx); font-weight: 600; }
+.gm-up-actions {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: 6px; margin-top: auto; padding-top: 8px;
+}
 .gm-up-btn {
   border: 1px solid var(--bd);
   background: transparent;
@@ -749,8 +798,14 @@
   font-size: 12px;
 }
 .gm-up-btn.is-dismiss { opacity: 0.7; }
+.gm-up-btn.is-wish.is-on {
+  border-color: var(--brand); color: var(--tx); cursor: default;
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+.gm-up-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 @media (hover: hover) {
   .gm-up-btn:hover { background: var(--bg2); }
+  .gm-up-btn.is-wish.is-on:hover { background: color-mix(in srgb, var(--brand) 14%, transparent); }
 }
 
 /* ── Bibliothèque à statuts (lot 2) ───────────────────────── */
@@ -775,12 +830,51 @@
   min-height: 44px; padding: 0 10px; border: 1px solid var(--bd);
   border-radius: 10px; background: var(--bg2); color: var(--tx); font-size: 14px;
 }
-.gm-lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+/* 240 px : les quatre statuts tiennent sur une ligne sous la jaquette. */
+.gm-lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+/* La carte porte deux boutons frères : la zone qui ouvre la fiche, et la
+   rangée des statuts posés en un geste (jamais un bouton dans un bouton). */
 .gm-lib-card {
-  display: flex; gap: 10px; text-align: left; cursor: pointer;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
   border: 1px solid var(--bd); border-radius: 12px; padding: 8px;
+  background: transparent; color: inherit;
+}
+.gm-lib-open {
+  display: flex; gap: 10px; width: 100%; min-width: 0; text-align: left; cursor: pointer;
+  border: none; border-radius: 8px; padding: 0;
   background: transparent; color: inherit; font: inherit;
 }
+.gm-lib-open:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.gm-lib-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+.gm-lib-qbtn {
+  flex: 1 1 auto; min-height: 34px; padding: 0 6px;
+  border: 1px solid var(--bd); border-radius: 8px;
+  background: transparent; color: var(--tx2);
+  font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer;
+}
+.gm-lib-qbtn.is-on {
+  color: var(--tx); font-weight: 600; cursor: default;
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
+.gm-lib-qbtn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* Cible tactile de 44 px au doigt seulement, comme les filtres. */
+@media (pointer: coarse) { .gm-lib-qbtn { min-height: 44px; } }
+@media (hover: hover) {
+  .gm-lib-qbtn:hover:not(.is-on) { color: var(--tx); background: color-mix(in srgb, var(--tx) 6%, transparent); }
+}
+
+/* Suggestions de tri : des questions, en pointillés pour se distinguer des
+   filtres de statut ; la question active dit sur quoi elle porte. */
+.gm-lib-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; }
+.gm-lib-suggest-label {
+  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--tx2);
+}
+.gm-lib-filter.is-suggest { border-style: dashed; }
+.gm-lib-filter.is-suggest.is-on { border-style: solid; border-color: var(--brand); }
+.gm-lib-filter:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.gm-lib-hint { margin: 0 0 12px; font-size: 12.5px; font-style: italic; color: var(--tx2); }
 .gm-lib-cover {
   width: 52px; height: 70px; flex-shrink: 0; border-radius: 6px;
   background-size: cover; background-position: center; background-color: var(--bg2);
@@ -860,3 +954,16 @@
   border: 1px solid var(--bd); border-radius: 10px; padding: 8px;
 }
 .gm-add-body { flex: 1; min-width: 0; }
+.gm-add-row .gm-lib-chip { flex: 0 1 40%; text-align: right; }
+/* Retour d'un ajout : la carte apparaît en bas de la grille, hors de la vue. */
+.gm-add-note {
+  margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--tx);
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
+  background: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+
+/* Téléphone : gouttière de 16 px au lieu de 48 px, sans quoi l'onglet ne
+   garde que 294 px utiles sur un écran de 390 px. */
+@media (max-width: 760px) {
+  .gm-wrap { padding: 20px 16px 64px; }
+}

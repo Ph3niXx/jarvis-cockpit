@@ -1,4 +1,8 @@
-// Panel : Recherche — Command-K avec détection OS
+// Panel : Recherche, la recherche complète (articles, wiki, idées) avec
+// historique local. Ctrl+K appartient à la palette d'app.jsx, sur tous les
+// onglets y compris celui-ci : ce panel ouvre son modal par son bouton (ou
+// depuis un signal faible), jamais par raccourci, pour qu'une seule modale
+// réponde à Ctrl+K.
 const { useState: useStateSearch, useEffect: useEffectSearch, useRef: useRefSearch, useMemo: useMemoSearch } = React;
 
 // ── OS detection ──────────────────────────────────────────────
@@ -20,11 +24,8 @@ const OS_INFO = (() => {
 })();
 
 // ── Recent queries (localStorage) + saved searches (localStorage) ──
-// Demo CORPUS was removed: live Supabase search runs as soon as you
-// type 2 chars. Short-query suggestions now use your actual recent
-// searches instead of fake articles.
-const CORPUS = [];
-
+// Live Supabase search runs as soon as you type 2 chars. Short-query
+// suggestions use your actual recent searches.
 function readRecentQueries(){
   try {
     const raw = localStorage.getItem("search.recent");
@@ -81,21 +82,27 @@ function Kbd({ children }) {
   return <span className="cmdk-kbd">{children}</span>;
 }
 
-// ── The Command-K modal content ─────────────────────────────
-function openResult(r, onClose, onAskJarvis){
+// ── The search modal content ─────────────────────────────
+// Lien d'article : http ou https seulement, sans accès à cet onglet depuis la
+// page ouverte. Fiche wiki : ouverte directement (même relais que le lien
+// profond #wiki/slug d'app.jsx).
+function openResult(r, onClose){
   if (!r) return;
   if (r.url) {
-    window.open(r.url, "_blank");
+    const safe = window.cockpitNav ? window.cockpitNav.safeExternalUrl(r.url) : null;
+    if (safe) window.open(safe, "_blank", "noopener,noreferrer");
     return;
   }
   if (r.navTo) {
+    if (r.navTo === "wiki" && r.slug) {
+      try { localStorage.setItem("wiki-open-entry", r.slug); } catch {}
+    }
     onClose();
-    if (r.navTo === "jarvis" && onAskJarvis) onAskJarvis(r.title || "");
-    else if (window.__cockpitNavigate) window.__cockpitNavigate(r.navTo);
+    if (window.__cockpitNavigate) window.__cockpitNavigate(r.navTo);
   }
 }
 
-function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onClose, onAskJarvis, onSaveSearch }) {
+function CmdKModal({ query, setQuery, filtered, searching, selectedIdx, setSelectedIdx, onClose, onSaveSearch }) {
   const inputRef = useRefSearch(null);
 
   useEffectSearch(() => {
@@ -113,12 +120,12 @@ function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onC
       if (e.key === "ArrowUp") { e.preventDefault(); setSelectedIdx((i) => Math.max(i - 1, 0)); }
       if (e.key === "Enter") {
         e.preventDefault();
-        openResult(items[selectedIdx], onClose, onAskJarvis);
+        openResult(items[selectedIdx], onClose);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [query, filtered, selectedIdx, onClose, setSelectedIdx, onAskJarvis]);
+  }, [query, filtered, selectedIdx, onClose, setSelectedIdx]);
 
   const hasQuery = !!query;
   const resultCount = filtered.length;
@@ -130,20 +137,10 @@ function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onC
         <input
           ref={inputRef}
           className="cmdk-input"
-          placeholder="Cherche dans articles, wiki, idées, conversations Jarvis…"
+          placeholder="Cherche dans articles, wiki, idées…"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setSelectedIdx(0); }}
         />
-        {hasQuery && (
-          <button
-            className="cmdk-ai-toggle"
-            onClick={() => { onClose(); onAskJarvis(query); }}
-            title="Envoyer cette question à Jarvis"
-          >
-            <Icon name="assistant" size={12} stroke={1.75} />
-            <span>Demander à Jarvis</span>
-          </button>
-        )}
         {!OS_INFO.isTouch && <span className="cmdk-esc">esc</span>}
         {OS_INFO.isTouch && (
           <button className="cmdk-close-touch" onClick={onClose} aria-label="Fermer">×</button>
@@ -162,7 +159,7 @@ function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onC
                     <div className="cmdk-group-label">Astuce</div>
                     <div className="cmdk-item" style={{ color: "var(--tx3)", cursor: "default" }}>
                       <Icon name="search" size={14} stroke={1.75} />
-                      <span className="cmdk-item-title">Tape 2 caractères ou plus pour chercher dans articles, wiki, idées et conversations Jarvis.</span>
+                      <span className="cmdk-item-title">Tape 2 caractères ou plus pour chercher dans articles, wiki et idées.</span>
                     </div>
                   </div>
                 );
@@ -213,7 +210,9 @@ function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onC
         {hasQuery && (
           <div className="cmdk-group">
             <div className="cmdk-group-label" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span>{resultCount} résultat{resultCount > 1 ? "s" : ""}</span>
+              <span role="status" aria-live="polite">
+                {searching ? "Recherche…" : `${resultCount} résultat${resultCount > 1 ? "s" : ""}`}
+              </span>
               {resultCount > 0 && (
                 <button
                   onClick={() => onSaveSearch(query)}
@@ -235,16 +234,16 @@ function CmdKModal({ query, setQuery, filtered, selectedIdx, setSelectedIdx, onC
                 </button>
               )}
             </div>
-            {resultCount === 0 && (
+            {resultCount === 0 && !searching && (
               <div className="cmdk-noresult">
-                Aucun résultat dans ton corpus. Clic sur « Demander à Jarvis » pour une réponse en langage naturel.
+                Aucun résultat dans ton corpus.
               </div>
             )}
             {filtered.slice(0, 10).map((r, i) => (
               <button
                 key={r.id}
                 className={`cmdk-item cmdk-item--result ${i === selectedIdx ? "is-selected" : ""}`}
-                onClick={() => openResult(r, onClose, onAskJarvis)}
+                onClick={() => openResult(r, onClose)}
                 onMouseEnter={() => setSelectedIdx(i)}
               >
                 <Icon name={r.icon} size={14} stroke={1.75} />
@@ -290,30 +289,8 @@ function PanelSearch({ data, onNavigate }) {
     return () => { if (window.__cockpitNavigate === onNavigate) delete window.__cockpitNavigate; };
   }, [onNavigate]);
 
-  // Global shortcut to open modal — covers the case where the user is
-  // already on the search panel (the app-level Ctrl+K sets the flag,
-  // this panel-local one just opens straight away).
-  useEffectSearch(() => {
-    const handler = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setOpen(true);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, []);
-
-  // Auto-open on mount when the app-level Ctrl+K handler set a flag
-  // (fixes the "two presses needed" bug from other panels).
-  useEffectSearch(() => {
-    try {
-      if (window.__openSearchOnMount) {
-        window.__openSearchOnMount = false;
-        setOpen(true);
-      }
-    } catch {}
-  }, []);
+  // Pas de Ctrl+K local : il ouvrait ce modal ET la palette d'app.jsx en même
+  // temps. Ctrl+K ouvre la palette partout ; ce modal s'ouvre par son bouton.
 
   // Prefill depuis d'autres panels (ex: clic sur un signal → recherche)
   useEffectSearch(() => {
@@ -327,26 +304,36 @@ function PanelSearch({ data, onNavigate }) {
     } catch {}
   }, []);
 
-  // ── Live Supabase search on 4 tables in parallel ──────────
+  // ── Live Supabase search on 3 tables in parallel ──────────
+  // Filtres construits par sb.ilikeOr : texte entre guillemets et échappé,
+  // donc une virgule ou une parenthèse saisie ne casse plus la requête.
+  // business_ideas n'a pas de colonne teaser (la requête échouait et les
+  // idées ne remontaient jamais) : on cherche dans notes.
   const [liveResults, setLiveResults] = useStateSearch([]);
+  const [searching, setSearching] = useStateSearch(false);
   const searchAbortRef = useRefSearch({ last: null, timer: null });
   useEffectSearch(() => {
-    if (!query || query.trim().length < 2) { setLiveResults([]); return; }
+    if (!query || query.trim().length < 2) { setLiveResults([]); setSearching(false); return; }
     const q = query.trim();
+    const sb = window.sb;
+    const orFor = (cols) => (sb && sb.ilikeOr ? sb.ilikeOr(cols, q, 2) : null);
+    const artOr = orFor(["title", "summary", "source"]);
+    const wikiOr = orFor(["name", "slug", "summary_beginner", "summary_intermediate"]);
+    const ideaOr = orFor(["title", "description", "notes"]);
+    if (!artOr || !wikiOr || !ideaOr || !window.SUPABASE_URL) { setLiveResults([]); setSearching(false); return; }
+    setSearching(true);
     clearTimeout(searchAbortRef.current.timer);
     searchAbortRef.current.timer = setTimeout(async () => {
       const token = Math.random();
       searchAbortRef.current.last = token;
-      const encoded = encodeURIComponent(q);
       const base = window.SUPABASE_URL + "/rest/v1/";
       const urls = [
-        base + "articles?or=(title.ilike.*" + encoded + "*,summary.ilike.*" + encoded + "*,source.ilike.*" + encoded + "*)&order=date_fetched.desc&limit=10",
-        base + "wiki_concepts?or=(name.ilike.*" + encoded + "*,slug.ilike.*" + encoded + "*,summary_beginner.ilike.*" + encoded + "*,summary_intermediate.ilike.*" + encoded + "*)&order=mention_count.desc&limit=5",
-        base + "business_ideas?or=(title.ilike.*" + encoded + "*,description.ilike.*" + encoded + "*,teaser.ilike.*" + encoded + "*)&order=created_at.desc&limit=5",
-        base + "jarvis_conversations?or=(content.ilike.*" + encoded + "*)&order=created_at.desc&limit=5&select=id,session_id,role,content,created_at",
+        base + "articles?select=id,title,url,summary,source,section&" + artOr + "&order=date_fetched.desc&limit=10",
+        base + "wiki_concepts?select=id,slug,name,category,summary_beginner,summary_intermediate&" + wikiOr + "&order=mention_count.desc&limit=5",
+        base + "business_ideas?select=id,title,description,notes&" + ideaOr + "&order=created_at.desc&limit=5",
       ];
       try {
-        const [arts, wikis, ideas, msgs] = await Promise.all(
+        const [arts, wikis, ideas] = await Promise.all(
           urls.map(u => window.sb.fetchJSON(u).catch(() => []))
         );
         if (searchAbortRef.current.last !== token) return;
@@ -368,36 +355,27 @@ function PanelSearch({ data, onNavigate }) {
             snippet: stripSnippet(w.summary_beginner || w.summary_intermediate || "").slice(0, 180) || (w.category || ""),
             icon: "book",
             navTo: "wiki",
+            slug: w.slug,
           })),
           ...(ideas || []).map((it, i) => ({
             id: "i_" + (it.id || i),
             type: "idea",
             scope: "IDÉE",
             title: it.title || "(sans titre)",
-            snippet: stripSnippet(it.teaser || it.description || "").slice(0, 180),
+            snippet: stripSnippet(it.description || it.notes || "").slice(0, 180),
             icon: "lightbulb",
             navTo: "ideas",
           })),
-          ...(msgs || []).map((m, i) => {
-            const content = stripSnippet(m.content || "");
-            return {
-              id: "j_" + (m.id || i),
-              type: "jarvis",
-              scope: (m.role ? m.role.toUpperCase() : "JARVIS"),
-              title: content.slice(0, 80) || "(message vide)",
-              snippet: content.slice(80, 260),
-              icon: "assistant",
-              navTo: "jarvis",
-            };
-          }),
         ];
         setLiveResults(mapped);
+        setSearching(false);
         try { window.track && window.track("search_performed", { query_length: q.length, results_count: mapped.length }); } catch {}
         try { pushRecentQuery(q, mapped.length); } catch {}
       } catch (e) {
         if (searchAbortRef.current.last !== token) return;
         console.error("[search]", e);
         setLiveResults([]);
+        setSearching(false);
       }
     }, 220);
     return () => clearTimeout(searchAbortRef.current.timer);
@@ -408,14 +386,7 @@ function PanelSearch({ data, onNavigate }) {
     return liveResults;
   }, [query, liveResults]);
 
-  const close = () => { setOpen(false); setQuery(""); setSelectedIdx(0); setLiveResults([]); };
-
-  // Ask Jarvis: stash the query and navigate to the Jarvis panel (uses
-  // the same localStorage key panel-jarvis.jsx already consumes on mount).
-  const askJarvis = (q) => {
-    try { localStorage.setItem("jarvis-prefill-input", q || query); } catch {}
-    onNavigate("jarvis");
-  };
+  const close = () => { setOpen(false); setQuery(""); setSelectedIdx(0); setLiveResults([]); setSearching(false); };
 
   const handleSaveSearch = async (q) => {
     const ok = await saveCurrentSearch(q);
@@ -427,62 +398,16 @@ function PanelSearch({ data, onNavigate }) {
   return (
     <div className="panel-page">
       <div className="panel-hero">
-        <div className="panel-hero-eyebrow">Recherche unifiée · articles + notes + wiki + Jarvis</div>
-        <h1 className="panel-hero-title">Retrouve tout ce que tu as lu, écrit, ou demandé</h1>
+        <div className="panel-hero-eyebrow">Recherche unifiée · articles + wiki + idées</div>
+        <h1 className="panel-hero-title">Retrouve tout ce que tu as lu ou écrit</h1>
         <p className="panel-hero-sub">
-          La recherche s'ouvre partout avec <strong>{OS_INFO.modKey}+K</strong>{OS_INFO.isTouch ? " (ou via le bouton ci-dessous)" : ""}, filtre dans ton corpus, et bascule en <strong>mode IA</strong> pour une réponse synthétique citant tes sources. Aucune page de résultats — juste un modal qui répond et disparaît.
+          Cherche à la fois dans les articles, les fiches du wiki et les idées du Carnet, avec tes recherches récentes et sauvegardées.
+          {OS_INFO.isTouch ? "" : <> Depuis n'importe quel onglet, <strong>{OS_INFO.modKey}+K</strong> ouvre la palette : onglets, articles et wiki.</>}
         </p>
         <button className="cmdk-trigger" onClick={() => setOpen(true)}>
           <Icon name="search" size={16} stroke={1.75} />
           <span className="cmdk-trigger-text">Chercher dans tout ton cockpit…</span>
-          {!OS_INFO.isTouch && (
-            <span className="cmdk-trigger-kbd">
-              <Kbd>{OS_INFO.modSymbol}</Kbd><Kbd>K</Kbd>
-            </span>
-          )}
         </button>
-      </div>
-
-      <div className="cmdk-demos">
-        <div className="cmdk-demos-label">À tester</div>
-        <div className="cmdk-demos-row">
-          <button className="pill" onClick={() => { setOpen(true); }}>
-            Ouvrir le Command-K
-          </button>
-          <button className="pill" onClick={() => { setOpen(true); setQuery("agents"); }}>
-            Démo : rechercher "agents"
-          </button>
-          <button className="pill" onClick={() => askJarvis("Explique-moi ce qu'est le Model Context Protocol")}>
-            Démo : demander à Jarvis
-          </button>
-          <button className="pill" onClick={() => { setOpen(true); setQuery("xyznothing"); }}>
-            Démo : 0 résultat
-          </button>
-        </div>
-        <div className="cmdk-demos-meta">
-          Détecté : <strong>{OS_INFO.os === "other" ? "desktop" : OS_INFO.os}</strong>
-          {OS_INFO.isTouch && " · mode tactile"}
-          {" · raccourci "}
-          <Kbd>{OS_INFO.modKey}</Kbd>+<Kbd>K</Kbd>
-        </div>
-      </div>
-
-      <div className="cmdk-previews">
-        <div className="cmdk-preview-head">Aperçus des états</div>
-        <div className="cmdk-preview-grid">
-          <button className="cmdk-preview" onClick={() => { setOpen(true); }}>
-            <div className="cmdk-preview-label">État initial</div>
-            <div className="cmdk-preview-desc">Recherches récentes + sauvegardées + raccourcis</div>
-          </button>
-          <button className="cmdk-preview" onClick={() => { setOpen(true); setQuery("agents"); }}>
-            <div className="cmdk-preview-label">Résultats</div>
-            <div className="cmdk-preview-desc">Articles, wiki, idées, conversations — navigation ↑↓ ↵</div>
-          </button>
-          <button className="cmdk-preview" onClick={() => askJarvis("Donne-moi une synthèse des derniers signaux IA")}>
-            <div className="cmdk-preview-label">Demander à Jarvis</div>
-            <div className="cmdk-preview-desc">Bascule sur le panel Jarvis avec la requête en prefill</div>
-          </button>
-        </div>
       </div>
 
       {open && (
@@ -491,10 +416,10 @@ function PanelSearch({ data, onNavigate }) {
             query={query}
             setQuery={setQuery}
             filtered={filtered}
+            searching={searching}
             selectedIdx={selectedIdx}
             setSelectedIdx={setSelectedIdx}
             onClose={close}
-            onAskJarvis={askJarvis}
             onSaveSearch={handleSaveSearch}
           />
         </div>

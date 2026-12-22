@@ -1,182 +1,147 @@
 # Carnet d'idées
 
-> Incubateur à backlog sans deadline : capture éclair → 5-colonnes kanban (seed → ready) → promotion en opportunité ou parking, avec suggestions auto tirées des signaux/opps.
+> Incubateur à backlog sans deadline : capture éclair (barre, formulaire ou palette Ctrl+K) → kanban 5 colonnes (graine → prête → parquée), suggestions tirées des signaux de la semaine, et rien d'inventé quand le carnet est vide.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Stocker les idées de produits/side-projects/contenu/vie-perso captées au fil de l'eau, les laisser mûrir sans pression de date, et les faire grader par stade de maturité (5 colonnes : seed → incubating → maturing → ready_to_promote → parked). C'est le seul onglet frontend qui fait du CRUD complet sur Supabase (INSERT + UPDATE depuis le navigateur). Distinction claire avec `opps` : **Opportunités** = fenêtres datées urgentes, **Idées** = backlog sans deadline. Les idées promues remontent ensuite dans `opps` via un tag `status='promoted'`.
+Stocker les idées de produits, side-projects, contenus et vie perso captées au fil de l'eau, les laisser mûrir sans pression de date, et les ranger par stade de maturité (5 colonnes : graine → incubation → maturation → prête → parquée). C'est l'onglet qui écrit le plus dans Supabase depuis le navigateur (INSERT + UPDATE sur `business_ideas`). La routine Miroir du soir lit la table et l'événement `idea_moved` chaque soir.
+
+Jusqu'au 2026-11-24, une idée mûre pouvait être « promue en opportunité » (`status='promoted'`) pour rejoindre l'onglet Opportunités ; cet onglet est retiré avec l'analyse hebdo qui l'alimentait (ADR-58), et la promotion avec lui. Les idées au statut historique `promoted` s'affichent dans la colonne « Prête ». Le même jour, les 18 idées de démonstration de `data-ideas.js` ont été retirées : elles s'affichaient comme réelles dans le Carnet et sur le Brief.
 
 ## Parcours utilisateur
-1. Clic sidebar "Carnet d'idées" — le panel charge les 100 idées les plus récentes.
-2. Lecture du hero avec quatre KPIs : total des idées, captées cette semaine, en maturation, prêtes à promouvoir.
-3. Capture éclair dans la barre du haut : tape un titre suivi de `#tags`, appuie sur Entrée — l'idée est créée instantanément. Clic sur "Détails" pour ouvrir le modal prérempli avec plus de champs.
-4. Si des suggestions sont disponibles, une section dédiée propose d'ajouter automatiquement quatre signaux rising/new et trois top opportunités non encore matérialisés en idée, avec boutons "Ajouter au carnet" / "Ignorer".
-5. L'idée phare (la plus mature non encore promue) apparaît en carte XL avec scores impact / effort / alignement, signaux source, et actions Promouvoir / Modifier / Parquer.
-6. Choix entre la vue **Pipeline** (défaut) et la vue **Galerie**, avec filtres par catégorie et par libellés combinables.
-7. En vue **Pipeline**, cinq colonnes (Seed → Incubating → Maturing → Ready to promote → Parked) avec drag-and-drop pour faire maturer une idée d'une colonne à l'autre.
-8. En vue **Galerie**, toutes les idées apparaissent en post-its colorés, les prêtes à promouvoir en premier.
-9. Clic sur une carte pour ouvrir le modal d'édition : titre, description, libellés avec autocomplete, métadonnées en lecture seule, menu "Déplacer vers" chaque autre stade, boutons Promouvoir / Demander à Jarvis / Parquer.
-10. Clic sur "Promouvoir" bascule l'idée en statut "promue" — elle disparaît du kanban et peut être retrouvée via le panel Opportunités. "Parquer" la passe en statut "parkée".
-11. Clic sur "Demander à Jarvis" ouvre l'assistant dans l'onglet voisin.
-12. Raccourcis clavier : Ctrl+N focalise la capture depuis n'importe quel panel, Ctrl+Shift+N ouvre le modal de création complète, P / G bascule entre Pipeline et Galerie, Échap ferme le détail.
+1. Clic sidebar "Carnet d'idées" (ou Ctrl/Cmd+7) : l'en-tête dit quand le carnet a été modifié pour la dernière fois (« mis à jour hier à 11h00 »), ou qu'il est vide.
+2. Carnet vide : une phrase explique comment capturer la première idée ; aucune carte d'exemple n'est inventée.
+3. Capture éclair dans la barre du haut : un titre suivi de `#libellés`, puis Entrée, et l'idée est enregistrée. Le bouton "Détails" ouvre le formulaire complet prérempli.
+4. Depuis n'importe quel écran, Ctrl+K puis « Créer une idée : … » enregistre l'idée sans quitter l'écran en cours ; le Carnet la montre dès qu'on l'ouvre (ou se recharge s'il est déjà affiché).
+5. Si des termes sont nouveaux ou en hausse cette semaine dans les Signaux et qu'aucune idée ne les aborde, une section « Suggestions » propose d'en faire des idées ("Ajouter au carnet" ouvre aussitôt la fiche de la nouvelle idée, "Ignorer" la masque).
+6. L'idée phare (la prête la plus récemment travaillée, à défaut la plus récente en maturation) apparaît en grande carte : pitch, description, âge, signaux liés, actions Modifier / Parquer.
+7. Choix entre la vue **Pipeline** (défaut) et la vue **Galerie**, avec filtres par catégorie et par libellés combinables.
+8. En vue **Pipeline**, cinq colonnes (Graine → En incubation → En maturation → Prête → Parquée) ; glisser une carte d'une colonne à l'autre la fait mûrir. Sur téléphone, le déplacement passe par le menu « Déplacer » de la fiche.
+9. Clic (ou Entrée au clavier) sur une carte : la fiche s'ouvre avec le titre, la description et les notes, deux champs distincts, les libellés avec autocomplétion, le stade, l'âge, les signaux liés et le menu « Déplacer vers ».
+10. Un clic sur une pastille de signal ouvre l'onglet Signaux directement sur ce signal.
+11. Après chaque enregistrement, revenir sur l'onglet montre l'état réel de la base : une idée captée ou déplacée ne disparaît plus.
+12. Raccourcis : Alt+N, depuis n'importe quel onglet, ouvre le Carnet et place le curseur dans la barre de capture ; Alt+Maj+N ouvre le formulaire complet quand le Carnet est affiché, et ailleurs la palette en mode « nouvelle idée » ; P / G bascule entre Pipeline et Galerie. Ctrl+N n'est plus utilisé : le navigateur le réserve à une nouvelle fenêtre.
 
 ## Fonctionnalités
-- **Capture éclair avec hashtags** : barre de saisie en tête de page — tape un titre suivi de `#labels`, appuie sur Entrée, l'idée est créée instantanément. Les hashtags deviennent des libellés réutilisables (normalisés, slugifiés, max 32 caractères).
-- **Hero 4 KPIs** : total des idées, captées cette semaine, en maturation, prêtes à promouvoir.
-- **Idée phare** : la plus mature non encore promue mise en avant en carte XL, avec scores (impact / effort / alignement), pitch, description, signaux source et actions rapides (Promouvoir / Modifier / Parquer).
-- **Pipeline kanban 5 colonnes** : Seed → Incubating → Maturing → Ready to promote → Parked, avec drag-and-drop pour faire maturer une idée d'une colonne à l'autre.
-- **Vue galerie** : alternative « mur de post-its » colorés par catégorie, avec les prêtes à promouvoir en premier.
-- **Filtres combinables** : cinq catégories (Business / Side / Content / Jarvis / Life) + multi-sélection par libellés, pour isoler un sous-ensemble rapidement.
-- **Modal ticket en édition** : clic sur une carte ouvre un formulaire complet (titre, description, libellés avec autocomplete, métadonnées en lecture seule, menu « Déplacer vers » chaque stade) avec raccourcis Ctrl+Entrée pour enregistrer.
-- **Suggestions Jarvis** : section conditionnelle proposant d'ajouter automatiquement les signaux faibles rising/new et les top opportunités non encore matérialisés en idée — accepter crée l'idée, dismiss la masque définitivement.
-- **Actions d'arbitrage** : boutons Promouvoir (passe l'idée en statut « promue » — disparaît du kanban), Parquer (passe en « parkée »), Demander à Jarvis (ouvre l'assistant dans l'onglet voisin).
-- **Réception depuis Opportunités** : le bouton « Envoyer au Carnet » du panel Opportunités crée une ligne préremplie avec contexte complet (marché, concurrence, sources, prochaine étape).
-- **Raccourcis clavier** : Ctrl+N focalise la capture, Ctrl+Shift+N ouvre le modal de création complète, P / G bascule entre Pipeline et Galerie.
+- **Capture éclair avec hashtags** : barre de saisie en tête de page, un titre suivi de `#libellés` puis Entrée crée l'idée ; les hashtags deviennent des libellés réutilisables.
+- **Capture depuis la palette** : « Créer une idée : … » dans la palette Ctrl+K enregistre l'idée directement ; le Carnet la montre à l'ouverture suivante.
+- **Carnet vide honnête** : sans idée, l'écran le dit et explique comment commencer ; plus aucune idée de démonstration.
+- **Date de dernière modification réelle** : l'en-tête affiche la date de la dernière écriture dans le carnet, jamais une date figée.
+- **Hero 4 chiffres** : idées, captées cette semaine, en maturation, prêtes (accordés au singulier comme au pluriel).
+- **Idée phare** : la prête la plus récemment travaillée mise en avant, avec pitch, description, âge, signaux liés et actions Modifier / Parquer. Les barres Impact et Effort n'apparaissent que si ces valeurs sont renseignées : plus de 3/5 inventé ni de compteur « touchée N fois ».
+- **Pipeline kanban 5 colonnes** : Graine → En incubation → En maturation → Prête (« À lancer ou à parquer ») → Parquée, avec glisser-déposer ; les anciennes idées « promues » apparaissent dans la colonne Prête.
+- **Vue galerie** : mur de post-its colorés par catégorie, les prêtes en premier.
+- **Filtres combinables** : cinq catégories (Business / Side project / Contenu / Jarvisception / Vie perso) et sélection multiple de libellés.
+- **Fiche d'édition** : titre, description et notes éditables séparément (enregistrer ne remplace plus jamais la description par les notes), libellés avec autocomplétion, stade et âge en lecture, menu « Déplacer vers », bouton Parquer ; Ctrl+Entrée enregistre.
+- **Écritures qui tiennent** : une idée captée, modifiée ou déplacée reste visible quand on quitte l'onglet et qu'on y revient.
+- **Suggestions** : termes nouveaux ou en hausse cette semaine (jamais un terme absent de la semaine) pas encore couverts par une idée ; accepter crée l'idée et ouvre sa fiche, ignorer la masque définitivement.
+- **Pastilles de signal ciblées** : un clic ouvre l'onglet Signaux sur le signal concerné, détail déplié.
+- **Accessible au clavier** : cartes, filtres et vues se manipulent au clavier, avec un focus visible.
 
 ## Front — structure UI
-Fichier : [cockpit/panel-ideas.jsx](cockpit/panel-ideas.jsx) — 1091 lignes, monté par [app.jsx:403](cockpit/app.jsx:403).
+Fichier : [cockpit/panel-ideas.jsx](cockpit/panel-ideas.jsx), monté par [app.jsx](cockpit/app.jsx). Cadre (catégories, étapes) : [cockpit/data-ideas.js](cockpit/data-ideas.js), sans idée ni date. Modale : [cockpit/components-ticket.jsx](cockpit/components-ticket.jsx).
 
 Structure DOM :
 - `.panel-page[data-screen-label="Carnet d'idées"]`
-  - `.panel-hero > .panel-hero-eyebrow + .panel-hero-title + .panel-hero-sub + .id-herometa` (4 stats)
-  - `.id-capture` (input + boutons Capturer/Détails + message + hint clavier)
-  - `.id-suggests` (conditionnel, si ≥ 1 suggestion active)
-  - `.id-flagship` (conditionnel, si au moins une `ready_to_promote` ou `maturing`)
-  - `.id-viewswitch` (Pipeline | Galerie + count total)
-  - `.id-cats` (pills catégories)
-  - `.id-labfilters` (conditionnel, si ≥ 1 label existe)
-  - `.id-pipe > .id-pipe-col × 5` OU `.id-gallery > .id-note × N`
-  - `.id-detail` (conditionnel, openId non-null — legacy)
-  - `<TicketModal>` via `window.TicketModal` (portail modale)
+  - `.panel-hero` : eyebrow `Carnet d'idées · mis à jour {IDEAS_DATA.updated}` (ou « vide pour l'instant »), titre, sous-titre (phrase d'accueil si vide), `.id-herometa` (4 stats, masqué si vide)
+  - `.id-capture` : input (`maxLength` 200, `aria-label`), bouton `.id-capture-go`, bouton "Détails", message `.id-capture-msg--ok|--err` (`role="status"` / `"alert"`), aide clavier (masquée sous 600 px)
+  - `.id-suggests` (si au moins une suggestion)
+  - Carnet vide : `.id-empty` à la place de l'idée phare et des vues
+  - Sinon : `.id-flagship` (si une prête ou une en maturation), `.id-viewswitch` (boutons `aria-pressed` + `.id-viewswitch-count`), `.id-cats`, `.id-labfilters` (pastilles cliquables = boutons), puis `.id-pipe > .id-pipe-col × 5` (cartes `role="button"` focusables, `.id-pipe-col-empty`) ou `.id-gallery > .id-note × N`
+  - `<TicketModalSlot>` → `window.TicketModal` avec `withNotes`
+- Retirés le 2026-11-24 : le détail en ligne `IdeaDetail` (état `openId`, `handleSetLabels`, styles `.id-detail*`, `.id-lab-editor`, `.id-lab-input`), le compteur `×N` / `.id-pipe-card-touched`, les styles en ligne remplacés par des classes.
 
-Catégories frontend (fixes) : `business | side | content | jarvis | life` avec couleurs distinctes dans `CAT_COLOR`. Le mapping DB `sector → category` est dans le loader ([data-loader.js:805-826](cockpit/lib/data-loader.js:805)).
+Catégories frontend (fixes) : `business | side | content | jarvis | life` ; le mapping DB `sector → category` est dans le loader. Les cartes du pipeline affichent le libellé de la catégorie, plus son identifiant anglais.
 
 Route id = `"ideas"`. **Panel Tier 2**.
 
 ## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelIdeas({ data, onNavigate })` | Composant racine — état (view/cat/labelFilter/captureValue/capturing/modal/pending) | [panel-ideas.jsx:413](cockpit/panel-ideas.jsx:413) |
-| `FlagshipIdea({ idea, ... })` | Card XL pour l'idée phare (ready_to_promote | maturing la plus touchée) | [panel-ideas.jsx:113](cockpit/panel-ideas.jsx:113) |
-| `PipelineView({ ideas, stages, onOpen, onMoveStatus, pending })` | 5 colonnes DnD natif HTML5 | [panel-ideas.jsx:182](cockpit/panel-ideas.jsx:182) |
-| `GalleryView({ ideas, onOpen })` | Mur de post-its, ready-first | [panel-ideas.jsx:283](cockpit/panel-ideas.jsx:283) |
-| `SuggestionsSection({ allIdeas, onAccept, onDismiss, dismissedIds })` | Suggestions dérivées signaux + opportunités | [panel-ideas.jsx:323](cockpit/panel-ideas.jsx:323) |
-| `TicketModalSlot({ state, onSave, onCancel, ... })` | Wrapper qui lit `window.TicketModal` à l'exécution et injecte metadata + extraActions | [panel-ideas.jsx:955](cockpit/panel-ideas.jsx:955) |
-| `IdLabelChip({ label, active, onClick, onRemove })` | Chip coloré (teinte stable hash(label)%360) | [panel-ideas.jsx:59](cockpit/panel-ideas.jsx:59) |
-| `IdSignalChip({ name, onClick })` | Chip signal avec dot trend (rising/new/stable/declining) tiré de `SIGNALS_DATA` | [panel-ideas.jsx:101](cockpit/panel-ideas.jsx:101) |
-| `normalizeLabel(s)` | Slugify libellé : lowercase, strip diacritiques, max 32 chars | [panel-ideas.jsx:29](cockpit/panel-ideas.jsx:29) |
-| `parseHashtags(text)` | `"Titre #a #b"` → `{title, labels}` | [panel-ideas.jsx:40](cockpit/panel-ideas.jsx:40) |
-| `labelTint(label)` | Hash → hue HSL déterministe | [panel-ideas.jsx:52](cockpit/panel-ideas.jsx:52) |
-| `daysSince(iso)` / `ageLabel(iso)` | ISO → jours / "aujourd'hui"/"Nj"/"N sem."/"N mois" | [panel-ideas.jsx:86](cockpit/panel-ideas.jsx:86) |
-| `patchIdea(id, patch)` (inline) | `PATCH /business_ideas?id=eq.{id}` + mutation in-memory | [panel-ideas.jsx:521](cockpit/panel-ideas.jsx:521) |
-| `createIdea({title, body, labels, signals})` (inline) | `POST /business_ideas` + prepend dans `IDEAS_DATA.ideas` | [panel-ideas.jsx:629](cockpit/panel-ideas.jsx:629) |
-| `handleCapture()` (inline) | Parse hashtags + `createIdea` + feedback temporaire | [panel-ideas.jsx:678](cockpit/panel-ideas.jsx:678) |
-| `handleMoveStatus(id, nextStatus)` (inline) | Drop handler → `patchIdea({status, updated_at})` | [panel-ideas.jsx:707](cockpit/panel-ideas.jsx:707) |
-| `handlePromote(id)` / `handleArchive(id)` (inline) | `confirm()` → `patchIdea({status: promoted\|parked})` | [panel-ideas.jsx:542, 558](cockpit/panel-ideas.jsx:542) |
-| `handleAcceptSuggestion(sugg)` / `handleDismissSuggestion(key)` | Crée l'idée depuis suggestion → ouvre modal edit OU dismiss | [panel-ideas.jsx:725, 741](cockpit/panel-ideas.jsx:725) |
-| `openCreateModal(prefillTitle, prefillLabels)` / `openEditModal(idea)` / `closeModal()` / `handleModalSave(ticket)` | Contrôle du modal ticket | [panel-ideas.jsx:578-624](cockpit/panel-ideas.jsx:578) |
-| `handleOpen(id)` | Clic carte → `openEditModal` | [panel-ideas.jsx:536](cockpit/panel-ideas.jsx:536) |
-| useEffect raccourcis (Ctrl+N, Ctrl+Shift+N, P, G) | Keyboard shortcuts panel-scopés | [panel-ideas.jsx:451-476](cockpit/panel-ideas.jsx:451) |
-| `window.__ideasFocusCapture` exposé | Callback global pour que `app.jsx` puisse focus la capture après navigation | [panel-ideas.jsx:441-447](cockpit/panel-ideas.jsx:441) |
-| Global `Ctrl+N` handler (app-level) | Navigate to ideas + focus capture via `__ideasFocusCapture` | [app.jsx:300-315](cockpit/app.jsx:300) |
-| Global `Ctrl+6` (QUICK_PANELS) | Idées est le 6e panel du raccourci numérique | [app.jsx:319](cockpit/app.jsx:319) |
-| `T2.ideas()` | `GET business_ideas?order=created_at.desc&limit=100` mémoïsé via `once()` | [data-loader.js:1231](cockpit/lib/data-loader.js:1231) |
-| `buildIdeasFromDB(rows)` | DB rows → IDEAS_DATA shape + tri STATUS_ORDER + stats + `updated` (max updated_at) | [data-loader.js:911](cockpit/lib/data-loader.js:911) |
-| `ideaCategoryFromSector(sector)` | Mapping heuristique `sector` → 5 catégories frontend (default=business) | [data-loader.js:859](cockpit/lib/data-loader.js:859) |
-| `ideaKicker(r)` | `"Secteur · dim 14 avr"` depuis sector + created_at | [data-loader.js:868](cockpit/lib/data-loader.js:868) |
-| `ideaOneLiner(description)` | Premier paragraphe / première phrase, tronqué 200 chars | [data-loader.js:877](cockpit/lib/data-loader.js:877) |
-| `ideaRelativeUpdated(iso)` | ISO → "aujourd'hui" / "hier" / "il y a Nj/Nsem./Nmois" | [data-loader.js:884](cockpit/lib/data-loader.js:884) |
-| `formatIdeasUpdated(iso)` | ISO → "Sam 24 avr · 14h30" (eyebrow hero "mis à jour …") | [data-loader.js:899](cockpit/lib/data-loader.js:899) |
-| `loadPanel("ideas")` case | `T2.ideas()` → `buildIdeasFromDB` → mute `IDEAS_DATA.ideas/stats/updated` | [data-loader.js:4368](cockpit/lib/data-loader.js:4368) |
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelIdeas({ data, onNavigate })` | Composant racine : état (vue, catégorie, libellés, capture, modale, pending), carnet vide, idée phare | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `allIdeas` (mémo) | Copie d'affichage de `IDEAS_DATA.ideas` où `promoted` devient `ready_to_promote` avec `status_db: "promoted"` (statut réel gardé pour la télémétrie) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `FlagshipIdea({ idea, onOpenSignal, onDig, onArchive, pending })` | Grande carte de l'idée phare ; `IdeaScores` n'affiche Impact / Effort que s'ils sont renseignés | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `PipelineView({ ideas, stages, categories, onOpen, onMoveStatus, pending })` | 5 colonnes, glisser-déposer HTML5, cartes focusables (Entrée / Espace) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `GalleryView({ ideas, onOpen })` | Mur de post-its, prêtes d'abord | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `SuggestionsSection({ allIdeas, onAccept, onDismiss, dismissedIds })` | Termes `new` / `rising` de `SIGNALS_DATA` (les absents ont `trend: "absent"` et n'y entrent pas), max 5 | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `TicketModalSlot(...)` | Injecte stade, âge, scores (s'ils existent), signaux, menu « Déplacer vers », bouton Parquer ; passe `withNotes` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `IdSignalChip({ name, onClick })` | Pastille de signal (point de tendance) ; le clic pose `signals-focus-name` puis ouvre l'onglet Signaux | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `patchIdea(id, patch)` | `freshHeaders()` puis `PATCH /business_ideas?id=eq.{id}` ; en cas de succès, fusionne le patch dans la ligne brute (`IDEAS_DATA._raw`), rebâtit l'idée par `cockpitDataLoader.ideaFromRow`, puis `afterWrite` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `createIdea({ title, body, notes, labels, signals })` | `freshHeaders()` puis `POST /business_ideas` ; la ligne rendue devient une idée par `ideaFromRow`, puis `afterWrite` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `afterWrite(rawRows, ideas)` | Met à jour `IDEAS_DATA._raw`, `.ideas`, `.updated`, `.updated_iso`, puis `cockpitDataLoader.invalidateCache("ideas")` : le retour sur l'onglet relit la base | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `handleMoveStatus(id, next)` | Glisser-déposer, menu « Déplacer » et Parquer : `patchIdea({status, updated_at})` puis `track("idea_moved", { id, from_status, to_status })` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `handleArchive(id)` | Confirmation, puis `handleMoveStatus(id, "parked")` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `openEditModal(idea)` / `handleModalSave(ticket)` | Fiche : `description` ← `idea.body`, `notes` ← `idea.notes` (plus de remplacement de l'un par l'autre) ; enregistre `{title, description, notes, labels, updated_at}` puis `track("idea_edited")` ; en création, `track("idea_captured")` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `handleCapture()` | Analyse les hashtags, `createIdea`, `track("idea_captured", { id, labels })` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| Palette (hors panel) | `cockpit/command-palette.jsx::createIdea()` écrit directement dans `business_ideas` (`idea_captured` avec `source:"palette"`), puis `app.jsx::refreshIdeas` invalide le cache `ideas` et recharge le Carnet s'il est affiché ; le panel n'a plus de clé `ideas-prefill` à lire | [command-palette.jsx](cockpit/command-palette.jsx) |
+| `normalizeLabel` / `parseHashtags` / `labelTint` / `daysSince` / `ageLabel` / `idStoreGet` / `idStoreSet` | Utilitaires (libellés, âge, accès `localStorage` protégés) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
+| `TicketModal({ …, withNotes })` | Modale générique ; avec `withNotes`, un champ Notes distinct de la Description, renvoyé dans `notes` | [components-ticket.jsx](cockpit/components-ticket.jsx) |
+| `T2.ideas()` | `GET business_ideas?order=created_at.desc&limit=100`, mémoïsé `ideas` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `ideaFromRow(row)` | Ligne → idée : `kicker` (« Idée · date » pour le secteur `other`), `one_liner`, `body`, `notes`, `status`, dates, `impact` / `effort` (null sans donnée), `signals` ; plus de `touched_count`, `alignment`, `origin`, `related_ids` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `buildIdeasFromDB(rows, now)` | Toujours une forme complète, même vide : `ideas` triées (prêtes puis récentes), `stats`, `updated_iso` = max(`updated_at`, `created_at`), `updated` = `ideasUpdatedLabel` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `ideasUpdatedLabel(iso, now)` | « aujourd'hui à 14h30 », « hier à 09h05 », « le 27 avril » (année si différente), heure locale | [data-loader.js](cockpit/lib/data-loader.js) |
+| `loadPanel("ideas")` case | `T2.ideas()` (+ historique des signaux si `SIGNALS_DATA` ne vient que de l'échantillon du démarrage) → remplace toujours `IDEAS_DATA.ideas`, `stats`, `updated`, `updated_iso`, `_raw` | [data-loader.js](cockpit/lib/data-loader.js) |
 
 ## Back — sources de données
 
 | Table | Colonnes (schéma live) | Usage |
 |-------|------------------------|-------|
-| `business_ideas` | `id uuid PK, title text NOT NULL, description text, sector text, related_trends text[], related_concepts text[], status text DEFAULT 'seed', market_size_estimate text, competition_level text, timing_score text, notes text, competitors jsonb DEFAULT '[]', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), labels text[] NOT NULL DEFAULT '{}'` | **Lu** (T2, limit=100 order by created_at desc). **Écrit** (INSERT depuis capture/suggestions/opps→ideas, PATCH depuis promote/archive/move/edit/set labels). **Jamais DELETE** (RLS l'interdit). |
+| `business_ideas` | `id uuid PK, title text NOT NULL, description text, sector text, related_trends text[], related_concepts text[], status text DEFAULT 'seed', market_size_estimate text, competition_level text, timing_score text, notes text, competitors jsonb DEFAULT '[]', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), labels text[] NOT NULL DEFAULT '{}'` | **Lu** (100 dernières, ordre de création). **Écrit** : INSERT (capture, formulaire, suggestion), PATCH (déplacement, parking, édition). **Jamais DELETE** (aucune policy). `market_size_estimate`, `competition_level`, `timing_score` et `competitors` ne sont écrits par rien aujourd'hui. |
+| `signal_tracking` | via l'onglet Signaux | Suggestions et pastilles de tendance (historique de la fenêtre, chargé par le cas `ideas` si besoin). |
 
-Volumétrie actuelle (2026-04-24) : **1 seule ligne en DB**. Le panel montre donc principalement la fake data de [cockpit/data-ideas.js](cockpit/data-ideas.js) (18 entrées démo) tant que `buildIdeasFromDB` retourne `null` sur un corpus vide (protection `if (!raw.length) return null;` à [data-loader.js:863](cockpit/lib/data-loader.js:863)).
+Volumétrie (2026-11-24) : **1 ligne**, au statut historique `promoted`, affichée dans la colonne Prête.
 
-**RLS** : 3 politiques actives sur `authenticated` — `auth_select (r)`, `auth_insert (a)`, `auth_update (w)`. Aucune politique DELETE → "Parquer" fait un `UPDATE status='parked'` (pas une suppression). Définies dans [sql/006_rls_authenticated.sql:60-62](sql/006_rls_authenticated.sql:60).
+**RLS** : 3 politiques sur `authenticated` : `auth_select`, `auth_insert`, `auth_update` ([sql/006_rls_authenticated.sql](sql/006_rls_authenticated.sql)). Aucune politique DELETE : "Parquer" est un UPDATE `status='parked'`.
 
 ## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) : **aucune écriture dans `business_ideas`** (vérifié grep). Les ideas sont purement user-generated depuis le front.
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) : **aucune écriture dans `business_ideas`**.
-- **Jarvis (local)** — [jarvis/indexer.py:55-64](jarvis/indexer.py:55) : indexe `business_ideas` dans `memories_vectors` pour le RAG. Chunk = `title + description + "Secteur: {sector}"` via `_build_ideas()` ([jarvis/indexer.py:138](jarvis/indexer.py:138)). PK=id, date_col=created_at. Meta exposée : title, sector, status. **Lecture uniquement — pas d'écriture retour.**
-- **Cross-panel** : [panel-opportunities.jsx:537-577](cockpit/panel-opportunities.jsx:537) dans la fonction `handleSendToIdeas` — POST `business_ideas` avec sector, status='maturing', description enrichie, notes contextuelles (pertinence/fenêtre/effort/concurrence/marché/sources), related_concepts = signals + tags de l'opp.
+- **Aucun** : `main.py` n'écrit pas dans `business_ideas`. Les idées viennent de la capture, du formulaire et des suggestions.
+- **Lecteurs** : la routine distante Miroir du soir (`docs/cowork-routines/daily-mirror.md`) lit les idées du jour et `idea_moved` (`from_status`, `to_status`) ; la Recherche cherche dans les idées.
+- **Retirés le 2026-11-24** : l'indexeur RAG de l'assistant local (ADR-57) et le bouton « Envoyer au Carnet » des Opportunités (ADR-58).
 
 ## Appels externes
 - **Supabase REST** :
-  - `GET /rest/v1/business_ideas?order=created_at.desc&limit=100` via `T2.ideas()` (1× au premier clic sidebar, mémoïsé).
-  - `POST /rest/v1/business_ideas` via `createIdea()` (capture + suggestions).
-  - `PATCH /rest/v1/business_ideas?id=eq.{id}` via `patchIdea()` (promote, archive, move status, set labels, edit).
-- **localStorage** :
-  - `idea.view` : "pipeline" | "gallery" (persistant)
-  - `idea.cat` : id catégorie active ("all" par défaut)
-  - `idea.labels` : JSON array des labels actifs
-  - `idea.suggestDismissed` : JSON array de clés `"sig:xxx"` ou `"opp:xxx"` dismissées
-- **Télémétrie** (via `window.track()`) :
-  - `idea_captured` (`{id, labels}`)
-  - `idea_promoted` (`{id}`)
-  - `idea_archived` (`{id}`)
-  - `idea_moved` (`{id, from, to}`)
-  - `idea_edited` (`{id}`)
-  - `suggestion_accepted` (`{key, source}`)
+  - `GET /rest/v1/business_ideas?order=created_at.desc&limit=100` (`T2.ideas()`, mémoïsé, invalidé après chaque écriture).
+  - `POST /rest/v1/business_ideas` (`createIdea`), `PATCH /rest/v1/business_ideas?id=eq.{id}` (`patchIdea`), précédés de `window.sb.freshHeaders()`.
+- **localStorage** : `idea.view`, `idea.cat`, `idea.labels`, `idea.suggestDismissed` (préférences) ; `signals-focus-name` (écrite au clic sur une pastille de signal).
+- **Télémétrie** (`docs/telemetry.md`) : `idea_captured` `{id, labels}`, `idea_moved` `{id, from_status, to_status}` (aussi pour Parquer), `idea_edited` `{id}`, `suggestion_accepted` `{key, source}`. `idea_archived` et `idea_promoted` ne sont plus émis.
 
 ## Dépendances
-- **Onglets in** : sidebar ; `opps` via bouton "Envoyer au Carnet" ([panel-opportunities.jsx:537](cockpit/panel-opportunities.jsx:537)) qui POST puis navigue.
-- **Onglets out** : `signals` (clic sur un chip signal via `handleOpenSignal`) ; `jarvis` (bouton "Demander à Jarvis").
-- **Globals lus** :
-  - `window.IDEAS_DATA` (ideas, stages, categories, stats)
-  - `window.SIGNALS_DATA.signals` (SuggestionsSection + IdSignalChip pour trend)
-  - `window.OPPORTUNITIES_DATA.opportunities` (fallback `OPPS_DATA` — cf. limitations)
-  - `window.TicketModal` (composant global)
-  - `window.sb`, `window.SUPABASE_URL` (client REST)
-  - `window.track` (télémétrie)
-- **Composants externes** : `<Icon>` (cockpit/icons.jsx), `<TicketModal>` (cockpit/components-ticket.jsx).
-- **Pipelines** : aucun — **table 100 % user-generated**. Seul Jarvis indexer la lit pour le RAG.
-- **Variables d'env / secrets** : aucun secret côté front. RLS requiert un JWT `authenticated` injecté par `cockpit/lib/auth.js`.
+- **Onglets in** : sidebar ; Alt+N et Ctrl/Cmd+7 ; palette Ctrl+K (« Créer une idée : … », enregistrée par la palette, ou Alt+Maj+N hors du Carnet). L'état « à jour » du Brief ne renvoie plus vers le Carnet depuis le 2026-11-24 (il propose « Revoir la sélection » et « Parcourir la veille »).
+- **Onglets out** : Signaux (pastille ciblée).
+- **Globals lus** : `window.IDEAS_DATA` (ideas, stages, categories, stats, updated), `window.SIGNALS_DATA.signals`, `window.TicketModal`, `window.cockpitDataLoader` (`ideaFromRow`, `ideasUpdatedLabel`, `invalidateCache`), `window.sb`, `window.track`, `window.cockpitConfirm`, `window.cockpitToast`.
+- **Variables d'env / secrets** : aucun côté front.
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` Tier 2 pendant `T2.ideas()` ([app.jsx:391](cockpit/app.jsx:391)). Panel non monté tant que le status est `"loading"`.
-- **DB vide** : `buildIdeasFromDB([])` retourne `null`, le loader ne remplace pas `IDEAS_DATA.ideas` → les 18 entrées fake de `data-ideas.js` restent affichées. **L'utilisateur ne voit pas de différence entre "DB vide" et "loader ok" — source de confusion**.
-- **Client Supabase absent** : `createIdea`/`patchIdea` throw `"no client"` → capture affiche "Client Supabase indisponible.", promote/archive font un `alert("Échec…")`.
-- **PATCH 4xx/5xx** : `patchIdea` throw, les handlers logguent puis `alert("Échec de la sauvegarde — réessaie.")`. Pas de rollback de l'UI (optimistic update a déjà muté `IDEAS_DATA.ideas`). **TODO** : la mutation in-memory reste en place même si la requête échoue (cf. limitations).
-- **POST sans représentation** : `postJSON` retourne `r.json()` grâce au header `Prefer: return=representation` ([supabase.js:29](cockpit/lib/supabase.js:29)). Si la réponse est `[]` ou sans `id`, `createIdea` throw `"no row returned"`.
-- **Drag sur sa propre colonne** : early-return si `current.status === nextStatus` dans `handleMoveStatus`.
-- **Drag pendant un PATCH en cours** : bloqué par `pending[id]` (visuel `id-pipe-card--pending`, `draggable={!isPending}`).
-- **Capture avec que des hashtags** : `parseHashtags("#a #b")` → title=`""` → message "Il faut au moins un titre avant les #libellés."
-- **Flagship absent** : si aucune `ready_to_promote` ni `maturing`, `flagship` est `undefined` → section non rendue.
-- **Suggestion déjà dismissée** : filtrée via `dismissedIds.includes(key)`. Pas de bouton "Réactiver" — l'utilisateur doit `localStorage.removeItem("idea.suggestDismissed")` à la main.
-- **Suggestion sans title en DB** : `hasTitle(sugg.title)` bypass si un existing.title match.
-- **Detail view après un patch** : `openIdea = allIdeas.find(i => i.id === openId)` — si la mutation a remplacé l'objet, l'ancien openId pointe dans le vide. Mais `handleOpen` bascule sur le modal donc cette branche est rarement atteinte.
-- **`scope`/`sector` manquant** : `ideaCategoryFromSector(null)` → `"business"` par défaut.
-- **Catégorie inconnue** : un `sector='aerospace'` retombe sur `"business"` dans `IDEA_SECTOR_TO_CATEGORY`.
-- **Scores heuristiques** : une idée sans `market_size_estimate` ni `competition_level` reçoit impact=3, effort=3, alignment=3 → barres toutes à moitié (signal visuel "non noté" indiscernable de "noté moyen").
+- **Loading** : `PanelLoader` pendant le chargement Tier 2.
+- **Base vide** : carnet vide annoncé (« Aucune idée pour l'instant »), pas de chiffres, pas d'idée phare ni de colonnes ; la barre de capture et les suggestions restent. Plus jamais les idées de démonstration (y compris en mode file://).
+- **Hors connexion / client absent** : la capture dit « Hors connexion : l'idée n'a pas été enregistrée. » ; un déplacement en échec affiche « Déplacement impossible, réessaie. ».
+- **Échec d'écriture** : rien n'est modifié à l'écran (l'état n'est mis à jour qu'après succès) ; la fiche affiche l'erreur et reste ouverte.
+- **Retour sur l'onglet** : l'onglet est monté avec la liste en mémoire (écritures comprises), puis relit la base (cache invalidé) : aucune écriture ne disparaît.
+- **Glisser sur sa propre colonne** : rien. Pendant un envoi : la carte n'est plus déplaçable (`pending`).
+- **Idée au statut historique `promoted`** : colonne Prête à l'affichage ; la déplacer écrit le nouveau statut et `idea_moved` rapporte `from_status: "promoted"`.
+- **Capture sans titre** (« #a #b ») : « Il faut au moins un titre avant les #libellés. »
+- **Suggestion ignorée** : masquée pour de bon (préférence locale).
 
 ## Limitations connues / TODO
-- [ ] **`touched_count` non persisté** : colonne absente du schéma. Le loader hardcode `touched_count: 1` à chaque build. Les affichages "×N" sont donc toujours "×1" sur les rows DB. La fake data (data-ideas.js) a des vraies valeurs, ce qui crée un écart perceptible.
-- [ ] **`last_touched` = `updated_at`** : pas de colonne dédiée. Chaque PATCH bump `updated_at` → y compris les changements de label. OK mais ça crée du "je viens de toucher cette idée" pour des micro-edits.
-- [ ] **`alignment` toujours = 3** : aucune colonne DB équivalente. La barre est affichée mais sans lien avec la donnée.
-- [ ] **`related_ids` vide pour les rows DB** : le loader le met à `[]`. Le champ existe dans la fake data (id1 → id2 → id3) mais pas en base — donc la section "Idées liées" du detail est toujours vide pour les vraies idées.
-- [ ] **`jarvis_prompt` et `jarvis_enriched` fake-only** : aucun champ DB équivalent → toujours vide sur une idée créée depuis le front. Conséquence : la flagship d'une vraie idée n'a pas de prompt socratique, et le detail/modal n'ont pas d'enrichissement Jarvis.
-- [x] ~~**`promoted_to_opp` mal branché**~~ → **fixé** : la DB n'a pas de colonne de liaison idée→opp. Le loader retourne maintenant toujours `promoted_to_opp: null`. Le marqueur de promotion reste `status='promoted'` (idée disparue des 5 colonnes). Pas de "↗ opp {id}" affiché tant qu'on n'ajoute pas une vraie colonne de liaison.
-- [x] ~~**Détail inline dead code**~~ → **supprimé** : `IdeaDetail` component + state `openId` + handler `handleSetLabels` + bloc de render retirés (~196 lignes). `handleAcceptSuggestion` ouvre maintenant le modal d'édition sur la nouvelle idée (cohérent avec `handleOpen`).
-- [ ] **`window.OPPS_DATA` fallback** : ligne 508, on fallback sur `window.OPPS_DATA` qui n'est défini nulle part (le vrai global est `OPPORTUNITIES_DATA`). Code mort.
-- [x] ~~**`teaser` dans la recherche**~~ → **fixé** : [panel-search.jsx:345](cockpit/panel-search.jsx:345) cherche maintenant sur `title,description,notes` (colonnes qui existent vraiment).
-- [ ] **`alert()`/`confirm()` partout** : pas de toast system. `handleArchive`, `handlePromote`, `handleSendToIdeas` font des confirm natifs. Mauvaise UX sur mobile.
-- [ ] **Suggestion-dismiss irréversible** : pas de bouton pour revoir les suggestions dismissées. Il faut vider le localStorage.
-- [ ] **Pas de déduplication fuzzy sur la création** : `existingTitles = Set(title.toLowerCase())` fait un match exact ; "Launch LoRA" vs "Lancer un LoRA" passent toutes les deux.
-- [ ] **Aucun pipeline n'alimente `business_ideas`** : contrairement au wiki (détection dans main.py) ou aux opportunités (weekly Claude), les idées ne sont jamais poussées automatiquement. Seul le bouton manuel "Envoyer au Carnet" depuis `opps` crée des rows.
-- [ ] **Pas de lien "voir les idées promues"** : quand tu promeus, l'idée disparaît du kanban (status='promoted' absent des 5 colonnes) mais il n'y a pas de filtre "archive / promues" pour les retrouver. Elles ne remontent que via l'indexation Jarvis ou un SELECT direct DB.
-- [ ] **Drag-and-drop natif HTML5** : ne marche pas sur tactile (mobile). Sur un iPhone, seule l'édition via modal est utilisable.
-- [ ] **Capture bar max-length** : pas de limite côté front → un user peut poster 10KB dans un seul titre (col `title` text, pas de contrainte DB).
-- [ ] **Catégories hardcoded côté front** ([panel-ideas.jsx:20-26](cockpit/panel-ideas.jsx:20) + [data-ideas.js:33-39](cockpit/data-ideas.js:33)) : ajouter une catégorie nécessite de toucher à 2 endroits + au mapping loader.
-- [x] ~~**`IDEAS_DATA.updated` hardcodé**~~ → **fixé** : `buildIdeasFromDB` calcule `max(updated_at)` sur les rows DB et `formatIdeasUpdated()` le formate en "Sam 24 avr · 14h30". Loader case "ideas" écrit `window.IDEAS_DATA.updated` après fetch. Tant que la DB est vide, la valeur fake reste affichée (comportement cohérent avec le fallback fake-data du reste du panel).
+- [ ] **Glisser-déposer inopérant au doigt** : sur téléphone, le déplacement passe par la fiche.
+- [ ] **Suggestion ignorée irréversible** sans vider la préférence locale.
+- [ ] **Pas de déduplication approchée** à la création (« Launch LoRA » et « Lancer un LoRA » coexistent).
+- [ ] **Impact / Effort jamais renseignés** : aucune interface ni pipeline n'écrit `market_size_estimate` / `competition_level` ; les barres n'apparaissent donc pas.
+- [ ] **Recherche globale** : `cockpit/panel-search.jsx` interroge une colonne `teaser` qui n'existe pas (signalé au chantier concerné, la recherche d'idées échoue en silence).
+- [x] ~~**Brief** : l'état « Tu as fait le tour » annonçait toujours « 2 idées qui dorment »~~ → **retiré (2026-11-24)** : l'état « à jour » du Brief ne montre plus d'idées.
+- [x] ~~**`IDEAS_DATA.updated` figé au 21 avril**~~ → **corrigé (2026-11-24)** : date de la dernière écriture des lignes, recalculée après chaque écriture.
+- [x] ~~**Écritures écrasées au retour sur l'onglet**~~ → **corrigé (2026-11-24)** : cache invalidé après chaque écriture réussie.
+- [x] ~~**La fiche remplaçait la description par les notes**~~ → **corrigé (2026-11-24)** : deux champs distincts.
+- [x] ~~**Idées de démonstration servies en production**~~ → **retirées (2026-11-24)**.
+- [x] ~~**Scores 3/5 et « touchée 1 fois » inventés**~~ → **retirés (2026-11-24)**.
+- [x] ~~**Détail en ligne mort (`IdeaDetail`)**~~ → **supprimé (2026-11-24)** : accepter une suggestion ouvre la fiche. La spec l'annonçait supprimé depuis avril, il ne l'était pas.
+- [x] ~~**`idea_moved` au mauvais format**~~ → **corrigé (2026-11-24)** : `{id, from_status, to_status}`, celui que lit le Miroir du soir.
+- [x] ~~**Texte de la palette perdu**~~ → **corrigé (2026-11-24)** par la palette elle-même, qui enregistre l'idée et rafraîchit le Carnet.
 
 ## Dernière MAJ
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-24 — rétro-doc + 4 fixes (promoted_to_opp, detail inline supprimé, teaser→notes, updated date branchée)
+2026-11-24 : raccourcis Ctrl+N et Ctrl+Maj+N remplacés par Alt+N (capture rapide, depuis tout onglet) et Alt+Maj+N (formulaire complet dans le Carnet, palette en mode idée ailleurs) ; le Brief ne renvoie plus vers le Carnet depuis son état « à jour ».
+2026-11-24 : plus d'idées de démonstration (le cadre seul reste dans `data-ideas.js`) et un carnet vide qui le dit ; date « mis à jour » calculée sur les lignes ; écritures précédées de `freshHeaders()` et suivies de l'invalidation du cache (une idée captée ne disparaît plus au retour) ; fiche avec description et notes séparées ; `idea_moved` au format `{id, from_status, to_status}`, Parquer compris ; événements documentés ; scores et compteur inventés retirés ; détail en ligne supprimé ; pastilles de signal ciblées ; cartes accessibles au clavier ; spec réécrite d'après le code (elle annonçait des correctifs absents : `formatIdeasUpdated`, suppression d'`IdeaDetail`, recherche `teaser`).
+2026-11-24 : retrait de l'onglet Opportunités et de l'analyse hebdo (ADR-58) et de l'assistant local (ADR-57) : promotion, branche « opportunités » des suggestions, réception « Envoyer au Carnet », boutons « Demander à Jarvis », champs `jarvis_prompt`, `jarvis_enriched`, `promoted_to_opp`. Raccourci Ctrl/Cmd+7.
+2026-04-24 : rétro-doc initiale.

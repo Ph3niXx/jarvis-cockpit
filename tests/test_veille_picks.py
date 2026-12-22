@@ -179,6 +179,93 @@ check("… sans accuser daily_digest, qui a bien livré",
 code_ok, _ = run_main(ARTICLES, '[{"id":"aaa","why":"tu suis ce modèle","confidence":"high"}]')
 check("journée nominale → code 0", code_ok, 0)
 
+
+# ── Nouvelles tentatives sur 503 / 429 ──────────────────────────
+# Le 503 « high demand » a laissé le 2026-11-16 sans sélection, faute de
+# second essai.
+class _Err(Exception):
+    def __init__(self, code, msg="UNAVAILABLE"):
+        self.code = code
+        super().__init__(f"{code} {msg}")
+
+
+class _ScriptedModels:
+    def __init__(self, script):
+        self.script, self.calls = list(script), 0
+
+    def generate_content(self, model=None, contents=None):
+        self.calls += 1
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return _FakeResp(item)
+
+
+def run_retry(script):
+    client = types.SimpleNamespace(models=_ScriptedModels(script))
+    waits, saved_sleep = [], veille_picks._sleep
+    veille_picks._sleep = waits.append
+    out = None
+    try:
+        with redirect_stdout(io.StringIO()):
+            out = veille_picks.generate_with_retry(client, "prompt").text
+    except Exception as exc:  # noqa: BLE001
+        out = exc
+    finally:
+        veille_picks._sleep = saved_sleep
+    return out, waits, client.models.calls
+
+
+check("503 puis succès → réponse après 10 s", run_retry([_Err(503), "ok"]), ("ok", [10], 2))
+out, waits, calls = run_retry([_Err(503), _Err(503), _Err(503)])
+check("503 trois fois → l'erreur remonte après 10 puis 30 s",
+      (isinstance(out, _Err), waits, calls), (True, [10, 30], 3))
+out, waits, calls = run_retry([_Err(400, "INVALID_ARGUMENT"), "jamais"])
+check("400 → aucune nouvelle tentative", (isinstance(out, _Err), waits, calls), (True, [], 1))
+out, waits, calls = run_retry([_Err(429, "RESOURCE_EXHAUSTED GenerateRequestsPerDay"), "jamais"])
+check("quota du jour épuisé → aucune nouvelle tentative", (waits, calls), ([], 1))
+
+
+# ── Un nouveau passage REMPLACE la sélection du jour ────────────
+# Depuis que daily_digest déclenche la sélection, chaque relance du digest la
+# relance aussi. L'upsert seul sur (pick_date, rank) laissait un rang 3 périmé
+# et levait sur la contrainte unique (pick_date, article_id) quand deux
+# articles échangeaient leur rang.
+def run_main_write(articles, gemini_script):
+    saved = (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete,
+             veille_picks.sb_upsert, veille_picks.genai.Client, veille_picks._sleep)
+    saved_key = os.environ.get("GEMINI_API_KEY")
+    writes = []
+    sys.argv = ["veille_picks.py", "--date", "2026-11-24"]
+    veille_picks.sb_env = lambda: ("https://fake.supabase.co", {})
+    veille_picks.sb_get = lambda url, headers, table, qs: articles if table == "articles" else []
+    veille_picks.sb_delete = lambda url, headers, table, qs: writes.append(("delete", table, qs))
+    veille_picks.sb_upsert = lambda url, headers, table, rows, oc: writes.append(
+        ("upsert", table, [(r["pick_date"], r["rank"], r["article_id"]) for r in rows]))
+    veille_picks.genai.Client = lambda api_key=None: types.SimpleNamespace(
+        models=_ScriptedModels(gemini_script))
+    veille_picks._sleep = lambda s: None
+    os.environ["GEMINI_API_KEY"] = "fake-key"
+    try:
+        with redirect_stdout(io.StringIO()):
+            code = veille_picks.main()
+    finally:
+        (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete,
+         veille_picks.sb_upsert, veille_picks.genai.Client, veille_picks._sleep) = saved
+        if saved_key is None:
+            os.environ.pop("GEMINI_API_KEY", None)
+        else:
+            os.environ["GEMINI_API_KEY"] = saved_key
+    return code, writes
+
+
+PICK_TWO = '[{"id":"bbb","why":"w1","confidence":"high"},{"id":"aaa","why":"w2","confidence":"low"}]'
+code_w, writes = run_main_write(ARTICLES, [_Err(503), PICK_TWO])
+check("un 503 isolé ne fait plus perdre la journée → code 0", code_w, 0)
+check("la sélection du jour est effacée PUIS réécrite",
+      writes, [("delete", "daily_picks", "pick_date=eq.2026-11-24"),
+               ("upsert", "daily_picks", [("2026-11-24", 1, "bbb"), ("2026-11-24", 2, "aaa")])])
+
 print()
 if failures:
     print(f"{failures} test(s) en échec")

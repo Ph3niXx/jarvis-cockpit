@@ -93,5 +93,55 @@ function PanelSection({ head, summary, hint, pinned = false, sectionClass = "", 
   );
 }
 
+// Barre d'onglets du bas, sous 760 px : les quatre onglets les plus ouverts
+// sur CET appareil (classement de window.cockpitNav, calcule une fois par
+// session par app.jsx pour que les boutons ne bougent pas sous le pouce) et
+// un bouton Plus qui ouvre le tiroir. Meme regle que PanelSection : au-dessus
+// du palier, rien n'est rendu, le DOM desktop ne change pas.
+//
+// Le contenu n'est jamais masque : styles-mobile.css reserve sous <main> la
+// hauteur de la barre plus la zone de securite du bas (--mtb-space), et
+// remonte au-dessus d'elle les elements fixes du bas (toasts, bascules).
+function MobileTabBar({ ids, activeId, onSelect, onMore, moreOpen }) {
+  const isMobile = useIsMobile();
+  if (!isMobile) return null;
+  const nav = window.cockpitNav;
+  const items = (ids || [])
+    .map((id) => (nav ? nav.findNavItem(id) : null))
+    .filter(Boolean);
+  const activeInBar = items.some((it) => it.id === activeId);
+  return (
+    <nav className="mtb" aria-label="Onglets favoris">
+      {items.map((it) => {
+        const active = it.id === activeId;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            className={"mtb-btn" + (active ? " is-active" : "")}
+            aria-current={active ? "page" : undefined}
+            onClick={() => onSelect(it.id)}
+          >
+            <Icon name={it.icon} size={20} stroke={1.75} />
+            <span className="mtb-label">{it.short || it.label}</span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        className={"mtb-btn mtb-btn--more" + (activeInBar ? "" : " is-active")}
+        aria-controls="cockpit-sidebar"
+        aria-expanded={!!moreOpen}
+        aria-label={activeInBar ? "Plus d'onglets" : "Plus d'onglets (onglet actuel dans la liste)"}
+        onClick={onMore}
+      >
+        <Icon name="more" size={20} stroke={1.75} />
+        <span className="mtb-label">Plus</span>
+      </button>
+    </nav>
+  );
+}
+
 window.useIsMobile = useIsMobile;
 window.PanelSection = PanelSection;
+window.MobileTabBar = MobileTabBar;

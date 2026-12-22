@@ -16,35 +16,28 @@ function useSbLocalState(key, defaultVal) {
   return [val, setVal];
 }
 
-// Compact sparkline (SVG) for API cost 7d
-function SbSparkline({ values, width = 48, height = 14 }) {
-  if (!values || !values.length) return null;
-  const max = Math.max(...values);
-  const min = Math.min(...values);
-  const span = Math.max(0.001, max - min);
-  const step = width / Math.max(1, values.length - 1);
-  const pts = values.map((v, i) => {
-    const x = i * step;
-    const y = height - 2 - ((v - min) / span) * (height - 4);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
-  const last = values[values.length - 1];
-  const lastX = (values.length - 1) * step;
-  const lastY = height - 2 - ((last - min) / span) * (height - 4);
-  return (
-    <svg className="sb-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-      <polyline points={pts} fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx={lastX} cy={lastY} r="1.6" fill="currentColor" />
-    </svg>
-  );
+// Repli si components-mobile.jsx manque : pas de mode tiroir.
+function sbNotMobile() { return false; }
+
+// Groupe de la sidebar qui contient un onglet (null si inconnu).
+function sbGroupOf(nav, id) {
+  const g = (nav || []).find((gr) => (gr.items || []).some((it) => it.id === id));
+  return g ? g.group : null;
 }
 
-function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = false, onMobileClose }) {
+function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = false, onMobileClose, onOpenPalette }) {
+  const nav = data.nav || [];
   const [openGroups, setOpenGroups] = useSbLocalState(
     "cockpit-sb-open-groups",
-    Object.fromEntries(data.nav.map((g, i) => [g.group, g.group === "Grille matinale" || i === 0]))
+    Object.fromEntries(nav.map((g, i) => [g.group, i === 0]))
   );
   const [collapsed, setCollapsed] = useSbLocalState(SB_COLLAPSED_KEY, false);
+  // Sous 760 px la sidebar est un tiroir : le mode rail mémorisé sur un grand
+  // écran ne s'y applique pas. Sinon le tiroir s'ouvrait en icônes seules,
+  // sans bouton pour en sortir.
+  const isMobile = (window.useIsMobile || sbNotMobile)();
+  const rail = collapsed && !isMobile;
+  const asideRef = React.useRef(null);
   const [explicit, setExplicit] = React.useState(() => {
     try { return localStorage.getItem("cockpit-theme-explicit") === "1"; }
     catch { return false; }
@@ -72,14 +65,31 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
     return () => { if (window.__cockpitToggleSidebar) delete window.__cockpitToggleSidebar; };
   }, []);
 
+  // Le groupe de l'onglet actif s'ouvre de lui-même : arriver sur un onglet
+  // par un lien, la palette, un raccourci ou la barre mobile ne doit pas le
+  // laisser caché dans un groupe replié. On peut toujours le refermer.
+  const activeGroup = sbGroupOf(nav, activeId);
+  React.useEffect(() => {
+    if (activeGroup) setOpenGroups((prev) => (prev && prev[activeGroup] ? prev : { ...prev, [activeGroup]: true }));
+  }, [activeGroup]);
+
+  // Tiroir ouvert : le focus y entre (sur l'onglet actif), pour le clavier
+  // et les lecteurs d'écran.
+  React.useEffect(() => {
+    if (!isMobile || !mobileOpen || !asideRef.current) return;
+    const el = asideRef.current.querySelector(".sb-link.is-active") || asideRef.current.querySelector(".sb-link");
+    if (el) { try { el.focus({ preventScroll: true }); } catch {} }
+  }, [isMobile, mobileOpen]);
+
   const renderLink = (item) => {
     const isActive = activeId === item.id;
     return (
       <li key={item.id}>
         <button
           className={`sb-link ${isActive ? "is-active" : ""}`}
-          onClick={() => onSelect(item.id)}
-          title={collapsed ? item.label : undefined}
+          onClick={() => onSelect(item.id, "sidebar")}
+          title={rail ? item.label : undefined}
+          aria-current={isActive ? "page" : undefined}
         >
           <Icon name={item.icon} size={15} stroke={1.75} />
           <span className="sb-link-label">{item.label}</span>
@@ -100,14 +110,17 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
   const kbdSym = (isMac || isIOS) ? '⌘' : 'Ctrl';
 
   const streak = Number.isFinite(data.stats.streak) ? data.stats.streak : null;
-  const costMonth = data.stats.cost_month || "—";
-  const costBudget = data.stats.cost_budget || "—";
-  const costHist = data.stats.cost_history_7d || [];
+
+  // Tiroir fermé sur mobile : hors de l'écran ET hors du parcours clavier.
+  const inertProps = isMobile && !mobileOpen ? { inert: "" } : {};
 
   return (
     <aside
-      className={`sb ${collapsed ? "is-collapsed" : ""} ${mobileOpen ? "is-mobile-open" : ""}`}
+      id="cockpit-sidebar"
+      ref={asideRef}
+      className={`sb ${rail ? "is-collapsed" : ""} ${mobileOpen ? "is-mobile-open" : ""}`}
       data-vibe-density={vibe.density}
+      {...inertProps}
     >
       <div className="sb-head">
         <div className="sb-brand">
@@ -129,15 +142,21 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
       </div>
 
       <nav className="sb-nav" aria-label="Navigation principale">
-        {data.nav.map((group) => {
-          const open = openGroups[group.group];
-          const hasHiddenUnread = !open && group.items.some(it => it.unread);
+        {nav.map((group) => {
+          const open = !!openGroups[group.group];
+          // En rail, les titres de groupe sont masqués et inertes : tous les
+          // onglets restent visibles, sinon ceux des groupes repliés étaient
+          // inatteignables sans quitter le rail.
+          const showItems = open || rail;
+          const hasHiddenUnread = !showItems && group.items.some(it => it.unread);
           return (
-            <div key={group.group} className={`sb-group ${open ? "is-open" : ""}`}>
+            <div key={group.group} className={`sb-group ${showItems ? "is-open" : ""}`}>
               <button
                 className="sb-group-label"
                 onClick={() => setOpenGroups({ ...openGroups, [group.group]: !open })}
-                aria-expanded={open}
+                aria-expanded={showItems}
+                tabIndex={rail ? -1 : undefined}
+                aria-hidden={rail ? "true" : undefined}
               >
                 <span className="sb-group-chev">
                   <Icon name="chevron_right" size={10} stroke={2.5} />
@@ -145,7 +164,7 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
                 <span>{group.group}</span>
                 {hasHiddenUnread && <span className="sb-group-hotdot" title="Nouvelles notifs" />}
               </button>
-              {open && (
+              {showItems && (
                 <ul className="sb-items">
                   {group.items.map((item) => renderLink(item))}
                 </ul>
@@ -157,7 +176,7 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
 
       {/* ═══════ FOOTER v2 ═══════ */}
       <div className="sb-foot">
-        {/* Row 1: Streak + next brief */}
+        {/* Row 1: Streak */}
         {streak === null ? (
           <div className="sb-foot-streak sb-foot-streak--empty">
             <span className="sb-foot-streak-icon" aria-hidden="true">
@@ -165,7 +184,6 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
             </span>
             <div className="sb-foot-streak-meta">
               <span>streak veille</span>
-              <span className="sb-foot-next">prochain 06:00</span>
             </div>
           </div>
         ) : streak === 0 ? (
@@ -191,22 +209,11 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
             </div>
             <div className="sb-foot-streak-meta">
               <span>streak veille</span>
-              <span className="sb-foot-next">prochain 06:00</span>
             </div>
           </div>
         )}
 
-        {/* Row 2: API cost + sparkline */}
-        <div className="sb-foot-cost">
-          <div className="sb-foot-cost-body">
-            <span className="sb-foot-cost-label">API</span>
-            <span className="sb-foot-cost-val">{costMonth}</span>
-            <span className="sb-foot-cost-budget">/ {costBudget}</span>
-          </div>
-          <SbSparkline values={costHist} />
-        </div>
-
-        {/* Row 3: Theme toggle + Ctrl+K hint */}
+        {/* Row 2: Theme toggle + palette (Ctrl+K) */}
         <div className="sb-foot-bottom">
           <div className={`sb-theme-toggle ${explicit ? "is-explicit" : "is-auto"}`} role="group" aria-label="Thème">
             <button
@@ -242,10 +249,32 @@ function Sidebar({ theme, activeId, onSelect, data, onThemeChange, mobileOpen = 
               <Icon name="clock" size={12} stroke={1.75} />
             </button>
           </div>
-          <div className="sb-foot-kbd">
-            <span className="sb-kbd">{kbdSym}</span>
-            <span className="sb-kbd">K</span>
-          </div>
+          {onOpenPalette ? (
+            <button
+              type="button"
+              className="sb-foot-kbd sb-foot-kbd--btn"
+              onClick={() => onOpenPalette()}
+              title={`Palette de commandes (${kbdSym}+K)`}
+              aria-label={`Rechercher et naviguer (${kbdSym}+K)`}
+            >
+              {isMobile ? (
+                <>
+                  <Icon name="search" size={13} stroke={1.75} />
+                  <span className="sb-foot-kbd-text">Rechercher</span>
+                </>
+              ) : (
+                <>
+                  <span className="sb-kbd">{kbdSym}</span>
+                  <span className="sb-kbd">K</span>
+                </>
+              )}
+            </button>
+          ) : (
+            <div className="sb-foot-kbd">
+              <span className="sb-kbd">{kbdSym}</span>
+              <span className="sb-kbd">K</span>
+            </div>
+          )}
         </div>
       </div>
     </aside>

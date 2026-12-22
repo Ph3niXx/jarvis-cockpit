@@ -1,8 +1,7 @@
-fastapi>=0.110.0
 feedparser==6.0.11
-google-genai>=1.0.0
-openai>=1.0.0
+# Borné : la 3.0 a changé l'API visée par défaut (v1, sans recherche Google) et
+# a cassé la recherche web du Brief le 2026-11-06. main.py force v1beta ; une
+# version majeure suivante se teste avant d'être acceptée.
+google-genai>=2.34,<4
 requests==2.32.3
-uvicorn[standard]>=0.27.0
-pywin32>=306; sys_platform == 'win32'
 pyyaml>=6.0

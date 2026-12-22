@@ -18,13 +18,6 @@
                      via le palier 720px existant de styles-evening.css ; seul
                      défaut réel = `.evening-foot .btn` sous 44px de haut,
                      corrigé ci-dessous (section « Miroir du soir »).
-     Jarvis          (audit 2026-08-21, lecture seule — pas d'accès appareil) :
-                     seul onglet de la vague 1 qui reçoit de la saisie ;
-                     `.jv-wrap` en min-height:720px dépassait la hauteur utile
-                     iPhone et 100vh ignorait la barre d'adresse Safari,
-                     textarea à 15px déclenchait le zoom Safari, `.jv-iconbtn`
-                     sous la cible tactile — corrigé ci-dessous (section
-                     « Jarvis »).
    Tous les autres n'ont PAS été vérifiés sous 760 px et se replient au
    mieux à 900-920 px, une largeur de tablette. Ne pas lire l'absence de
    règle ici comme « ce panel va bien » — c'est ce silence qui avait rendu
@@ -78,7 +71,7 @@
   /* styles.css impose `min-height: 100vh`, la grande viewport iOS : tant que
      la barre d'adresse retractable de Safari est affichee, le document reste
      ~50-60px plus haut que le viewport visuel, laissant un fond vide
-     defilable sous le composer Jarvis. 100dvh suit la barre retractable. */
+     defilable en bas de page. 100dvh suit la barre retractable. */
   .app { min-height: 100dvh; }
   .sb-mobile-trigger { display: flex; }
   .sb-mobile-backdrop { display: block; }
@@ -99,17 +92,33 @@
     transform: translateX(0);
     width: min(85vw, 320px);
   }
-  /* Force le layout étendu (pas rail) dans le drawer même si rail sauvé. */
-  .sb.is-collapsed.is-mobile-open .sb-logo-text,
-  .sb.is-collapsed.is-mobile-open .sb-nav-label,
-  .sb.is-collapsed.is-mobile-open .sb-group-title,
-  .sb.is-collapsed.is-mobile-open .sb-foot-expanded {
-    display: revert;
-  }
+  /* Le mode rail mémorisé ne s'applique plus au tiroir : sidebar.jsx ne pose
+     pas `is-collapsed` sous 760 px. Les anciens sélecteurs censés rétablir
+     les libellés (.sb-nav-label, .sb-group-title, .sb-foot-expanded)
+     visaient des classes qui n'existent pas : le tiroir s'ouvrait en icônes
+     seules. */
   .sb-rail-toggle { display: none; }
+  /* Hauteur réelle de l'écran (barre d'adresse escamotable comprise) : le
+     pied du tiroir, avec le bouton Rechercher, reste atteignable. */
+  .sb, .sb.is-collapsed { height: 100vh; height: 100dvh; }
+  .sb-foot { padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
 
-  /* Main : pleine largeur, place pour le hamburger flottant. */
-  .main { padding-top: 52px; }
+  /* Main : pleine largeur, place pour le hamburger flottant en haut, et pour
+     la barre d'onglets en bas (--mtb-space) : le contenu n'est jamais
+     masqué par elle.
+     overflow: hidden (et non le clip de styles.css) : sur téléphone, rien ne
+     colle. Un en-tête collant y mange l'écran, passerait sous le hamburger,
+     et les colonnes latérales empilées n'ont pas été conçues pour coller. */
+  .main {
+    /* env() vaut 0 dans Safari ; en application installée (viewport-fit=cover,
+       barre d'état translucide), il réserve la place de l'heure et de la caméra. */
+    padding-top: calc(52px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(var(--mtb-space) + 16px);
+    overflow: hidden;
+  }
+  .sb-mobile-trigger { top: calc(10px + env(safe-area-inset-top, 0px)); }
+  .sb, .sb.is-collapsed { padding-top: env(safe-area-inset-top, 0px); }
+  .app.has-recent-toggle .main { padding-bottom: calc(var(--mtb-space) + 16px); }
 
   /* ─── Top bar ─── */
   .top {
@@ -180,6 +189,15 @@
     font-size: 12.5px !important;
   }
 
+  /* ─── En-tête du Brief : deux lignes plutôt qu'un bandeau qui déborde ───
+     À 390 px, date, « Lecture audio » et « Tout marqué lu » tenaient sur une
+     seule ligne : 12 px hors de l'écran et des boutons écrits sur trois
+     lignes. Les boutons passent dessous, chacun sur une ligne de texte. */
+  .ph { flex-wrap: wrap; row-gap: 10px; padding: 12px 18px; }
+  .ph-left { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+  .ph-right { flex-wrap: wrap; gap: 8px; }
+  .ph-chip { white-space: nowrap; min-height: 40px; }
+
   /* ─── Home (hero-frame, top-grid, radar-box, blocks) ─── */
   .hero-frame { padding: 24px 18px !important; }
   .top-grid { grid-template-columns: 1fr !important; }
@@ -194,7 +212,6 @@
   .week-edito-nums { grid-template-columns: repeat(2, 1fr) !important; }
   .week-perso-grid { grid-template-columns: 1fr !important; }
   .week-split { grid-template-columns: 1fr !important; }
-  .week-summary { grid-template-columns: 1fr !important; }
 
   /* ─── Signaux ─── */
   .sig-grid { grid-template-columns: 1fr !important; }
@@ -203,9 +220,6 @@
      TROUS RÉELS — conteneurs sans breakpoint ≤760px dans leur
      .css dédié, ciblés sur leurs VRAIES classes (audit 2026-05-22).
      ═══════════════════════════════════════════════════════════ */
-
-  /* Musique — KPIs (repeat(4,1fr), aucun @media) → 2 colonnes */
-  .mz-kpis { grid-template-columns: repeat(2, 1fr); }
 
   /* Forme — grille composition (restait 3 cols jusqu'à 540px) */
   .fm-hero-comp-grid { grid-template-columns: 1fr; }
@@ -216,8 +230,6 @@
   /* Profil — splits calés à 720px : on les replie aussi sur la cible 760 */
   .pf2-head,
   .pf2-z4,
-  .pf2-tri-head,
-  .pf2-tri-row,
   .pf2-cm-head,
   .pf2-cm-row { grid-template-columns: 1fr; }
   .pf2-toolbar { flex-direction: column; align-items: stretch; }
@@ -229,16 +241,13 @@
   .id-detail-meta-row { grid-template-columns: 1fr; }
   .id-capture { flex-wrap: wrap; }
 
-  /* Wiki — switcher de mode de création (hors du bloc responsive wiki) */
-  .wiki-create-modes { grid-template-columns: 1fr; }
-
   /* Radar — stats de toolbar sans flex-wrap → débordement */
   .radar-toolbar-stats { flex-wrap: wrap; }
 
-  /* ─── Bouton flottant tone toggle ─── */
+  /* ─── Bouton flottant tone toggle ─── (au-dessus de la barre d'onglets) */
   .vl-tone-toggle {
     position: fixed !important;
-    bottom: 14px !important;
+    bottom: calc(var(--mtb-space) + 12px) !important;
     right: 14px !important;
     font-size: 11px !important;
   }
@@ -251,8 +260,7 @@
   }
 
   /* ─── Card actions : pleine opacité au tactile (pas de hover) ─── */
-  .top-card .top-actions,
-  .sig-card-ask {
+  .top-card .top-actions {
     opacity: 1 !important;
   }
 
@@ -261,8 +269,7 @@
     min-height: 40px;
     padding: 8px 12px;
   }
-  .card-action--bookmark,
-  .card-action--ask {
+  .card-action--bookmark {
     width: 44px !important;
     height: 44px !important;
   }
@@ -350,63 +357,6 @@
     align-items: center;
   }
   .ps-body { padding-bottom: 24px; }
-
-  /* ─── Jarvis — le seul onglet de la vague 1 qui recoit de la saisie ───
-     styles-jarvis.css ne descend qu'a 880 px, et ce palier ne fait qu'une
-     chose : passer .jv-wrap en une colonne et masquer .jv-memory. Le reste
-     de la mise en page reste celle du bureau.
-
-     Ne PAS toucher au defilement : .jv-scroll porte deja
-     `flex:1; min-height:0; overflow-y:auto` (styles-jarvis.css:268) et
-     .jv-chat est deja `flex column; min-height:0` (l.31). .jv-feed n'est
-     PAS le conteneur de defilement — c'est une boite centree de 720 px a
-     l'interieur de .jv-scroll. Y poser overflow-y creerait un second
-     scroller imbrique.
-
-     Les quatre regles ci-dessous traitent des defauts constates par lecture
-     du CSS existant, pas des suppositions. */
-
-  /* LE defaut de mise en page. .jv-wrap impose `height: calc(100vh - 41px)`
-     ET `min-height: 720px` (styles-jarvis.css:16-17). Sur un iPhone le
-     min-height depasse la hauteur utile et pousse le composer sous la ligne
-     de flottaison ; et 100vh ignore la barre d'adresse retractable de Safari,
-     la ou 100dvh la suit.
-     Les 52 px soustraits sont le `padding-top` que .main recoit sous 760 px
-     (styles-mobile.css:112) pour degager le hamburger flottant : .jv-wrap
-     n'est pas un enfant du viewport mais un descendant de .main (app.jsx:696),
-     et .app est une grille dont la rangee auto grandit avec son contenu
-     (styles.css:62-65). Sans cette soustraction, .main demande 52px + 100dvh,
-     la page depasse le viewport et le composer repasse sous la ligne de
-     flottaison — le defaut meme que cette regle corrige.
-     COUPLAGE : si le 52 px de styles-mobile.css:112 change, celui-ci doit
-     changer avec lui.
-     AUTRE COUPLAGE, latent : PipelineHealthBanner (app.jsx:697) se rend
-     au-dessus du panel, dans .main, avec une hauteur conditionnelle — si une
-     ligne de data.pipeline_health liste un jour "jarvis" dans ses `panels`
-     (docs/architecture/pipelines.yaml), le bandeau s'affiche et le calc()
-     ci-dessus cesse d'etre exact. Aujourd'hui aucun pipeline ne le fait, donc
-     le bandeau est absent sur Jarvis et ce couplage est invisible. Ne pas
-     changer la regle pour l'anticiper — juste le savoir si l'arithmetique
-     se met a deconner un jour. */
-  .jv-wrap { height: calc(100dvh - 52px); min-height: 0; }
-
-  /* En colonne unique, la bordure droite de la colonne chat devient un trait
-     vertical orphelin colle au bord de l'ecran. */
-  .jv-chat { border-right: none; }
-
-  /* 36 px de padding de chaque cote (l.286 et l.505) ne laissent que 318 px
-     de contenu sur un ecran de 390. L'inset bas est ce qui empeche le bouton
-     d'envoi de passer sous la barre d'accueil en PWA plein ecran. */
-  .jv-feed { padding: 0 16px; }
-  .jv-composer-wrap { padding: 10px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
-
-  /* Le textarea est a 15 px (l.568) — un pixel sous le seuil. Safari zoome
-     sur tout champ de saisie sous 16 px et ne dezoome jamais ensuite. 16px
-     n'est pas un choix esthetique, c'est le seuil exact. */
-  .jv-composer textarea { font-size: 16px; }
-
-  /* .jv-iconbtn fait 32x32 (l.110) : sous la cible tactile minimale. */
-  .jv-iconbtn, .jv-send { min-width: 44px; min-height: 44px; }
 }
 
 /* Très petits écrans (≤380px) : paddings resserrés */
@@ -416,7 +366,6 @@
   .panel-page { padding-left: 14px !important; padding-right: 14px !important; }
   .vl-hero-metrics { grid-template-columns: 1fr !important; }
   .week-stats-row { grid-template-columns: 1fr !important; }
-  .mz-kpis { grid-template-columns: 1fr; }
 }
 
 
@@ -450,4 +399,108 @@
   .jr-action-label { white-space: normal; }
 
   .panel-jobs-radar { padding: 20px 14px 48px; }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   BARRE D'ONGLETS MOBILE (components-mobile.jsx::MobileTabBar)
+   Sous 760 px seulement, au pouce : les 4 onglets les plus ouverts sur
+   l'appareil + Plus (le tiroir). Le hamburger du haut reste, pour qui le
+   cherche là.
+   --mtb-space = hauteur de la barre + zone de sécurité du bas (barre
+   d'accueil de l'iPhone). Tout ce qui est fixé en bas s'empile au-dessus.
+   La zone de sécurité ne vaut quelque chose qu'avec viewport-fit=cover
+   dans la balise viewport de la page ; sans, elle vaut 0 et la barre reste
+   correcte, posée au ras de l'écran.
+   z-index 45 : au-dessus du contenu (l'en-tête du Brief est à 40), sous le
+   tiroir de l'Historique (50), les fenêtres (60 et plus), le fond du tiroir
+   (90) et la palette (300).
+   ═══════════════════════════════════════════════════════════════ */
+@media (max-width: 760px) {
+  :root {
+    --mtb-h: 58px;
+    --mtb-space: calc(var(--mtb-h) + env(safe-area-inset-bottom, 0px));
+  }
+  .mtb {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 45;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    height: var(--mtb-space);
+    padding: 0 max(4px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(4px, env(safe-area-inset-left, 0px));
+    background: var(--bg2);
+    border-top: 1px solid var(--bd);
+    box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.06);
+  }
+  .mtb-btn {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 2px 4px;
+    color: var(--tx2);
+    font-family: var(--font-body);
+    font-size: 11px;
+    line-height: 1.15;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mtb-btn > svg { flex-shrink: 0; }
+  .mtb-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Onglet actif : icône et repère en couleur de marque, libellé en --tx
+     gras (la couleur de marque sur --bg2 tombe à 4,14:1 en Dawn, sous le
+     seuil d'un petit texte). */
+  .mtb-btn.is-active { color: var(--tx); }
+  .mtb-btn.is-active > svg { color: var(--brand); }
+  .mtb-btn.is-active .mtb-label { font-weight: 600; }
+  .mtb-btn.is-active::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 28%; right: 28%;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: var(--brand);
+  }
+  .mtb-btn:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: -4px;
+    border-radius: 10px;
+  }
+  .mtb-btn:active { background: var(--bg3, var(--bg)); }
+
+  /* Éléments fixés en bas : au-dessus de la barre. */
+  .ck-toast-root { bottom: calc(var(--mtb-space) + 12px); }
+  .ph-undo-toast { bottom: calc(var(--mtb-space) + 12px); }
+  .jr-toast { bottom: calc(var(--mtb-space) + 12px); }
+  .st-toast { bottom: calc(var(--mtb-space) + 12px); }
+
+  /* Pastille d'aide clavier : sans clavier physique elle ne sert à rien, et
+     elle tombait sur la barre. Le « ? » d'un clavier branché marche encore. */
+  .kbd-fab { display: none; }
+
+  /* Filtre « Récent · 24h » : dans la bande libre du haut, en face du
+     hamburger, à la même hauteur que lui. Le contenu commence sous cette
+     bande et rien ne colle sur téléphone : il ne recouvre rien. */
+  .recent-toggle {
+    top: 10px; right: 12px; bottom: auto; left: auto;
+    min-height: 40px;
+  }
+
+  /* Palette Ctrl+K, ouverte au doigt depuis le tiroir : pleine largeur,
+     options à 44 px, pas de rappel des touches. */
+  .cp-overlay { padding: 10px; }
+  .cp-panel { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+  .cp-item { min-height: 44px; }
+  .cp-close { width: 40px; height: 40px; }
+  .cp-foot { display: none; }
 }

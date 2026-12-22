@@ -1,4 +1,7 @@
-jarvis/intel/*.md
+# Sorties locales de l'ancienne chaine signals/veille, retiree le 2026-11-24
+# (ADR-57). Le dossier n'a plus de fichier suivi, mais des copies locales
+# peuvent rester : ce depot est PUBLIC, la regle reste tant qu'elles existent.
+jarvis/intel/
 
 # Python
 **/__pycache__/
@@ -42,3 +45,10 @@ snapshot_*.json
 
 # Captures de session (debris de travail, pas du contenu)
 screenshots/
+
+# Copies des donnees personnelles — ce depot est PUBLIC (ADR-68).
+# pipelines/backup_supabase.py refuse deja d'ecrire dans le depot (--out),
+# et l'export « Mes donnees, chez moi » de l'onglet Sante s'enregistre sur
+# l'appareil : ceinture et bretelles si l'un ou l'autre atterrit ici.
+backup/
+cockpit-mes-donnees-*.json

@@ -88,7 +88,7 @@
 .pf2-head-energy-bar div { height: 100%; background: var(--fresh); }
 .pf2-head-energy strong { color: var(--tx); font-family: var(--font-sans); font-size: 13px; text-transform: none; letter-spacing: 0; }
 
-/* ── Dernière uncomfortable question ───────────── */
+/* ── Identité déclarée (bandeau cliquable sous la barre d'outils) ── */
 .pf2-last-uq {
   margin-top: 20px;
   padding: 18px 22px;
@@ -108,7 +108,6 @@
   color: var(--tx2);
 }
 .pf2-last-uq-date { color: var(--tx3); font-size: 10px; margin-top: 4px; }
-.pf2-last-uq-target { color: var(--brand); margin-top: 4px; font-size: 10px; }
 .pf2-last-uq-q {
   font-family: var(--font-serif);
   font-size: 17px;
@@ -118,22 +117,6 @@
   letter-spacing: -0.005em;
   margin-bottom: 12px;
   text-wrap: pretty;
-}
-.pf2-last-uq-a {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--tx);
-  line-height: 1.5;
-  padding-left: 14px;
-  border-left: 1px solid var(--bd);
-}
-.pf2-last-uq-a::before { content: "→ "; color: var(--tx3); }
-.pf2-last-uq-resolution {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--fresh);
-  margin-top: 8px;
-  padding-left: 14px;
 }
 
 /* ══ ZONE HEADER shared ══════════════════════════ */
@@ -271,139 +254,7 @@
 .pf2-term-foot strong { color: #d8dfd4; font-weight: 500; }
 .pf2-term-foot .ok { color: #7fd99a; }
 
-/* ══ ZONE 2 — TRIANGULATION ══════════════════════ */
-.pf2-tri-head {
-  display: grid;
-  grid-template-columns: 1.5fr 1.3fr 1.3fr 1.3fr;
-  gap: 16px;
-  padding: 10px 14px;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-bottom: none;
-  border-radius: 4px 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-}
-.pf2-tri-head span:not(:first-child) { padding-left: 10px; border-left: 1px solid var(--bd); }
-.pf2-tri {
-  border: 1px solid var(--bd);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  background: var(--bg);
-}
-.pf2-tri-row {
-  display: grid;
-  grid-template-columns: 1.5fr 1.3fr 1.3fr 1.3fr;
-  gap: 16px;
-  padding: 16px 14px;
-  border-top: 1px solid var(--bd);
-  align-items: start;
-  transition: background 120ms;
-  cursor: pointer;
-}
-.pf2-tri-row:first-child { border-top: none; }
-.pf2-tri-row:hover { background: var(--bg2); }
-
-.pf2-tri-field {
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--tx);
-  letter-spacing: -0.01em;
-}
-.pf2-tri-field-age {
-  font-size: 10px;
-  color: var(--tx3);
-  margin-top: 4px;
-  display: block;
-}
-.pf2-tri-level {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 2px 8px;
-  border-radius: 2px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.pf2-tri-level[data-l="aligned"] { color: var(--fresh); background: color-mix(in srgb, var(--fresh) 10%, transparent); }
-.pf2-tri-level[data-l="drift"] { color: var(--drift); background: color-mix(in srgb, var(--drift) 14%, transparent); }
-.pf2-tri-level[data-l="critical"] { color: var(--critical); background: color-mix(in srgb, var(--critical) 12%, transparent); }
-
-.pf2-tri-col {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--tx);
-  line-height: 1.5;
-  padding-left: 12px;
-  border-left: 1px solid var(--bd);
-}
-.pf2-tri-col.is-divergent {
-  color: var(--drift);
-  position: relative;
-}
-.pf2-tri-col.is-critical {
-  color: var(--critical);
-}
-.pf2-tri-col.is-muted { color: var(--tx3); font-style: italic; }
-
-.pf2-tri-action {
-  grid-column: 1 / -1;
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  color: var(--tx);
-  padding: 10px 14px 0;
-  margin-top: 4px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  border-top: 1px dashed var(--bd);
-}
-.pf2-tri-action::before {
-  content: "↪";
-  color: var(--tx3);
-  font-family: var(--font-mono);
-}
-.pf2-tri-action.is-resolved { color: var(--fresh); }
-.pf2-tri-action.is-resolved::before { content: "✓"; color: var(--fresh); }
-.pf2-tri-action button {
-  margin-left: auto;
-  padding: 4px 10px;
-  border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--bd));
-  background: transparent;
-  color: var(--brand);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border-radius: 3px;
-  cursor: pointer;
-  transition: all 120ms;
-}
-.pf2-tri-action button:hover { background: var(--brand); color: #fff; }
-
-.pf2-tri-foot {
-  padding: 10px 14px;
-  border-top: 1px solid var(--bd);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx2);
-  letter-spacing: 0.03em;
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  background: var(--bg2);
-}
-.pf2-tri-foot strong { color: var(--tx); }
-.pf2-tri-foot .crit { color: var(--critical); font-weight: 500; }
-.pf2-tri-foot .drift-c { color: var(--drift); font-weight: 500; }
-
-/* ══ ZONE 3 — COMMITMENTS ════════════════════════ */
+/* ══ ZONE 2 · COMMITMENTS ════════════════════════ */
 .pf2-cm-head, .pf2-cm-row {
   display: grid;
   grid-template-columns: 2fr 130px 2fr 140px 90px 90px;
@@ -470,7 +321,7 @@
 .pf2-cm-status[data-s="stale"] { color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, transparent); }
 .pf2-cm-status[data-s="done"] { color: var(--muted); background: var(--bg2); }
 
-/* ══ ZONE 4 — DRAWER + HISTORY ═══════════════════ */
+/* ══ ZONE 3 · DRAWER + HISTORY ═══════════════════ */
 .pf2-z4 {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -585,7 +436,6 @@
   margin-top: 4px;
 }
 .pf2-hist-source[data-s="self"] { color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); }
-.pf2-hist-source[data-s="nightly_learner"] { color: var(--fresh); background: color-mix(in srgb, var(--fresh) 10%, transparent); }
 .pf2-hist-diff {
   display: none;
   grid-column: 1 / -1;
@@ -602,170 +452,7 @@
 .pf2-hist-diff-to::before { content: "+ "; }
 .pf2-hist-diff-from::before { content: "- "; text-decoration: none; display: inline; }
 
-/* ══ ZONE 2 — FACTS (profile_facts) ═══════════════ */
-.pf2-empty {
-  padding: 24px;
-  border: 1px dashed var(--bd);
-  border-radius: 4px;
-  background: var(--bg2);
-  color: var(--tx2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-}
-.pf2-empty code { background: var(--bg); padding: 2px 6px; border-radius: 2px; font-size: 11px; }
-
-.pf2-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
-}
-.pf2-fact-group {
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg);
-  overflow: hidden;
-}
-.pf2-fact-group-head {
-  padding: 10px 14px;
-  background: var(--bg2);
-  border-bottom: 1px solid var(--bd);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.pf2-fact-type {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 2px;
-  color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-}
-.pf2-fact-type[data-t="goal"] { color: var(--fresh); background: color-mix(in srgb, var(--fresh) 12%, transparent); }
-.pf2-fact-type[data-t="skill"] { color: var(--drift); background: color-mix(in srgb, var(--drift) 14%, transparent); }
-.pf2-fact-type[data-t="constraint"] { color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, transparent); }
-.pf2-fact-count {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx3);
-}
-.pf2-fact-items { padding: 4px 0; max-height: 380px; overflow-y: auto; }
-.pf2-fact-item {
-  padding: 10px 14px;
-  border-bottom: 1px dashed var(--bd);
-}
-.pf2-fact-item:last-child { border-bottom: none; }
-.pf2-fact-text {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  color: var(--tx);
-  line-height: 1.45;
-  margin-bottom: 4px;
-}
-.pf2-fact-meta {
-  display: flex;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--tx3);
-  letter-spacing: 0.03em;
-}
-.pf2-fact-source {
-  padding: 1px 6px;
-  background: var(--bg2);
-  border-radius: 2px;
-  color: var(--tx2);
-}
-
-/* ══ ZONE 3 — ENTITIES ═══════════════════════════ */
-.pf2-ent-filters {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-.pf2-ent-filter {
-  padding: 6px 12px;
-  border: 1px solid var(--bd);
-  background: transparent;
-  border-radius: 3px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx2);
-  cursor: pointer;
-  transition: all 120ms;
-  letter-spacing: 0.04em;
-}
-.pf2-ent-filter:hover { border-color: var(--tx2); color: var(--tx); }
-.pf2-ent-filter.is-active { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-.pf2-ent-filter-count {
-  margin-left: 6px;
-  font-size: 9.5px;
-  opacity: 0.7;
-}
-
-.pf2-ent-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-}
-.pf2-ent-card {
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  padding: 14px;
-  background: var(--bg);
-  transition: border-color 120ms;
-}
-.pf2-ent-card:hover { border-color: var(--tx2); }
-.pf2-ent-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
-}
-.pf2-ent-type {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx3);
-}
-.pf2-ent-card[data-type="person"] .pf2-ent-type { color: var(--brand); }
-.pf2-ent-card[data-type="tool"] .pf2-ent-type { color: var(--fresh); }
-.pf2-ent-card[data-type="project"] .pf2-ent-type { color: var(--drift); }
-.pf2-ent-card[data-type="company"] .pf2-ent-type { color: var(--critical); }
-.pf2-ent-mentions {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx);
-  font-weight: 500;
-}
-.pf2-ent-name {
-  font-family: var(--font-serif);
-  font-size: 16px;
-  color: var(--tx);
-  font-weight: 500;
-  margin-bottom: 4px;
-  letter-spacing: -0.01em;
-}
-.pf2-ent-desc {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  color: var(--tx2);
-  line-height: 1.4;
-  margin-bottom: 8px;
-}
-.pf2-ent-foot {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  color: var(--tx3);
-  letter-spacing: 0.03em;
-}
-
-/* ══ ZONE 4 — EDITOR ═══════════════════════════ */
+/* ══ ZONE 3 · EDITOR ═══════════════════════════ */
 .pf2-field-edit {
   padding: 12px 0;
   border-bottom: 1px dashed var(--bd);
@@ -905,86 +592,6 @@
 .pf2-term-line.pf2-editable:hover { background: rgba(255, 255, 255, 0.02); }
 .pf2-last-uq.pf2-editable:hover { border-left-color: var(--brand); }
 
-/* ══ Uncomfortable Question block ═══════════════ */
-.pf2-uq-open {
-  margin-top: 16px;
-  padding: 20px 24px;
-  border: 1px solid var(--bd);
-  border-left: 3px solid var(--brand);
-  background: color-mix(in srgb, var(--brand) 4%, var(--bg2));
-}
-.pf2-uq-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--brand);
-  margin-bottom: 4px;
-}
-.pf2-uq-date { color: var(--tx3); font-size: 10px; }
-.pf2-uq-question {
-  font-family: var(--font-serif);
-  font-size: 18px;
-  font-style: italic;
-  color: var(--tx);
-  line-height: 1.45;
-  margin: 14px 0 12px;
-}
-.pf2-uq-list { display: flex; flex-direction: column; gap: 12px; }
-.pf2-uq-item {
-  padding: 14px 18px;
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg);
-}
-.pf2-uq-item.is-resolved { opacity: 0.75; background: var(--bg2); }
-.pf2-uq-meta {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  margin-bottom: 8px;
-}
-.pf2-uq-pill {
-  padding: 2px 7px;
-  border-radius: 2px;
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: color-mix(in srgb, var(--drift) 12%, transparent);
-  color: var(--drift);
-}
-.pf2-uq-pill-ok { background: color-mix(in srgb, var(--fresh) 12%, transparent); color: var(--fresh); }
-.pf2-uq-q {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-style: italic;
-  color: var(--tx);
-  line-height: 1.45;
-  margin-bottom: 6px;
-}
-.pf2-uq-a { font-family: var(--font-mono); font-size: 12px; color: var(--tx); margin-top: 6px; padding-left: 10px; border-left: 1px solid var(--bd); }
-.pf2-uq-res { font-family: var(--font-mono); font-size: 11px; color: var(--fresh); margin-top: 4px; }
-
-/* ══ Fact "faux" button ═══════════════ */
-.pf2-fact-false {
-  margin-left: auto;
-  border: 1px solid var(--bd);
-  background: transparent;
-  color: var(--tx3);
-  padding: 2px 8px;
-  border-radius: 2px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: all 120ms;
-}
-.pf2-fact-false:hover { border-color: var(--critical); color: var(--critical); }
-
 /* ══ Commitment row (editing) ═══════════════ */
 .pf2-cm-row.is-editing {
   grid-template-columns: 1fr;
@@ -1017,17 +624,12 @@
   .pf2-last-uq { grid-template-columns: 1fr; gap: 12px; }
   .pf2-term-line { grid-template-columns: 140px 1fr; }
   .pf2-term-line .pf2-term-tokens, .pf2-term-line .pf2-term-status { grid-column: 2; justify-self: start; }
-  .pf2-facts { grid-template-columns: 1fr; }
-  .pf2-ent-grid { grid-template-columns: 1fr; }
   .pf2-cm-head, .pf2-cm-row { grid-template-columns: 1fr; gap: 6px; padding: 14px; }
   .pf2-cm-head { display: none; }
-  .pf2-tri-head, .pf2-tri-row { grid-template-columns: 1fr; gap: 8px; }
-  .pf2-tri-head span { display: none; }
-  .pf2-tri-col { border-left: none; padding-left: 0; }
   .pf2-toolbar { flex-direction: column; align-items: stretch; }
 }
 
-/* Zone 08 — Préférences UI : toggle discret */
+/* Zone 04 · Préférences UI : toggle discret */
 .prof-toggle {
   display: inline-flex;
   align-items: center;

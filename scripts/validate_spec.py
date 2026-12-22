@@ -6,15 +6,22 @@ Valide jarvis/spec.json :
 - depends_on référencent des features qui existent
 - progress cohérent avec status (done => 100, backlog => 0)
 - Dates ISO valides
+- Synchro des onglets : les ids de la sidebar (cockpit/nav.js), les dom_id
+  des entrées actives (status différent de "archived") de docs/specs/index.json
+  et les ids de jarvis/spec.json::cockpit_tabs forment le même ensemble
 
 Exit code 0 si tout est OK, 1 sinon.
 """
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
 
-SPEC_PATH = Path(__file__).parent.parent / "jarvis" / "spec.json"
+REPO_ROOT = Path(__file__).parent.parent
+SPEC_PATH = REPO_ROOT / "jarvis" / "spec.json"
+INDEX_PATH = REPO_ROOT / "docs" / "specs" / "index.json"
+NAV_PATH = REPO_ROOT / "cockpit" / "nav.js"
 
 VALID_PHASE_STATUS = {"done", "in_progress", "backlog", "blocked"}
 VALID_FEATURE_STATUS = {"done", "in_progress", "backlog", "blocked"}
@@ -193,6 +200,131 @@ def validate(spec: dict) -> list[str]:
     return errors
 
 
+def strip_js_comments(src: str) -> str:
+    """Retire les commentaires // et /* */ situés hors des chaînes (suffisant pour nav.js)."""
+    out = []
+    i, n = 0, len(src)
+    quote = None
+    while i < n:
+        c = src[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+            i += 1
+            continue
+        if c in "\"'`":
+            quote = c
+            out.append(c)
+            i += 1
+            continue
+        if src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j == -1 else j
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            i = n if j == -1 else j + 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def read_nav_ids(nav_path: Path) -> list[str] | None:
+    """Ids des onglets déclarés dans window.COCKPIT_NAV, dans l'ordre ; None si le tableau est introuvable."""
+    src = strip_js_comments(nav_path.read_text(encoding="utf-8"))
+    start = src.find("window.COCKPIT_NAV")
+    if start == -1:
+        return None
+    return re.findall(r"\{\s*id\s*:\s*[\"']([^\"']+)[\"']", src[start:])
+
+
+def spec_tab_ids(spec: dict) -> list[str]:
+    """Ids de jarvis/spec.json::cockpit_tabs (les erreurs de structure sont signalées par validate)."""
+    ctabs = spec.get("cockpit_tabs")
+    groups = ctabs.get("groups") if isinstance(ctabs, dict) else None
+    ids = []
+    for group in groups if isinstance(groups, list) else []:
+        tabs = group.get("tabs") if isinstance(group, dict) else None
+        for tab in tabs if isinstance(tabs, list) else []:
+            if isinstance(tab, dict) and isinstance(tab.get("id"), str):
+                ids.append(tab["id"])
+    return ids
+
+
+def compare_to_nav(label: str, ids: list[str], nav_ids: list[str], hint_extra: str, hint_missing: str) -> list[str]:
+    errors = []
+    extra = sorted(set(ids) - set(nav_ids))
+    missing = sorted(set(nav_ids) - set(ids))
+    if extra:
+        errors.append(f"{label} : {len(extra)} onglet(s) absent(s) de cockpit/nav.js : {', '.join(extra)} ({hint_extra})")
+    if missing:
+        errors.append(f"{label} : {len(missing)} onglet(s) de cockpit/nav.js manquant(s) : {', '.join(missing)} ({hint_missing})")
+    return errors
+
+
+def validate_tab_sync(spec: dict, index_path: Path = INDEX_PATH, nav_path: Path = NAV_PATH) -> tuple[list[str], int]:
+    """Compare les onglets de la sidebar, de l'index des specs et du catalogue spec.json.
+
+    cockpit/nav.js est la référence : un onglet retiré y disparaît, son entrée
+    d'index passe au statut "archived" et il sort de cockpit_tabs. Renvoie les
+    erreurs et le nombre d'onglets de la sidebar.
+    """
+    errors = []
+    if not nav_path.exists():
+        return [f"Synchro des onglets impossible : {nav_path.name} introuvable ({nav_path})"], 0
+    nav_ids = read_nav_ids(nav_path)
+    if not nav_ids:
+        return ["cockpit/nav.js : aucun onglet lu dans window.COCKPIT_NAV (format inattendu ?), synchro des onglets impossible"], 0
+    dup_nav = sorted({i for i in nav_ids if nav_ids.count(i) > 1})
+    if dup_nav:
+        errors.append(f"cockpit/nav.js : id(s) en double : {', '.join(dup_nav)}")
+
+    try:
+        with open(index_path, encoding="utf-8") as f:
+            index = json.load(f)
+    except FileNotFoundError:
+        return errors + [f"Synchro des onglets impossible : docs/specs/index.json introuvable ({index_path})"], len(nav_ids)
+    except json.JSONDecodeError as e:
+        return errors + [f"docs/specs/index.json : JSON invalide ({e})"], len(nav_ids)
+    entries = index.get("tabs") if isinstance(index, dict) else None
+    if not isinstance(entries, list):
+        return errors + ["docs/specs/index.json : liste 'tabs' absente"], len(nav_ids)
+
+    active = []
+    for k, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            errors.append(f"docs/specs/index.json : tabs[{k}] n'est pas un objet")
+            continue
+        if entry.get("status") == "archived":
+            continue
+        dom_id = entry.get("dom_id")
+        if not isinstance(dom_id, str) or not dom_id:
+            errors.append(f"docs/specs/index.json : entrée active « {entry.get('slug', k)} » sans dom_id")
+            continue
+        active.append(dom_id)
+    dup_idx = sorted({i for i in active if active.count(i) > 1})
+    if dup_idx:
+        errors.append(f"docs/specs/index.json : dom_id en double parmi les entrées actives : {', '.join(dup_idx)}")
+
+    errors += compare_to_nav(
+        "docs/specs/index.json (entrées actives, dom_id)", active, nav_ids,
+        "onglet retiré : passer son entrée au statut \"archived\"",
+        "ajouter une entrée active dont le dom_id est l'id de nav.js",
+    )
+    errors += compare_to_nav(
+        "jarvis/spec.json (cockpit_tabs)", spec_tab_ids(spec), nav_ids,
+        "onglet retiré : le sortir de cockpit_tabs",
+        "ajouter l'onglet dans cockpit_tabs.groups[].tabs",
+    )
+    return errors, len(nav_ids)
+
+
 def main() -> None:
     if not SPEC_PATH.exists():
         fail([f"Spec file not found: {SPEC_PATH}"])
@@ -204,6 +336,8 @@ def main() -> None:
         fail([f"Invalid JSON: {e}"])
 
     errors = validate(spec)
+    sync_errors, n_nav_tabs = validate_tab_sync(spec)
+    errors += sync_errors
     if errors:
         fail(errors)
 
@@ -216,6 +350,7 @@ def main() -> None:
         groups = ctabs.get("groups") or []
         n_tabs = sum(len(g.get("tabs", [])) for g in groups)
         summary += f", {len(groups)} cockpit groups, {n_tabs} cockpit tabs"
+    summary += f" ; synchro onglets OK ({n_nav_tabs} ids identiques dans nav.js, index.json et spec.json)"
     print(summary)
 
 

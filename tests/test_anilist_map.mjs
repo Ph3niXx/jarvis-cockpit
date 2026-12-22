@@ -125,5 +125,54 @@ check("pruneDanglingEdges: une arete manga->tombstone est elaguee",
 check("pruneDanglingEdges: une arete anime->tombstone reste elaguee (non-regression)",
   PRUNE_GRAPH[300].relations.edges, []);
 
+// ── Dates floues : ce qui était vraiment connu ─────────────────
+// fuzzyDate complete le mois et le jour manquants par 1 (la colonne est une
+// date) ; fuzzyPrecision le dit. Jumeau : anime_tracker_sync.fuzzy_precision.
+check("fuzzyDate: annee seule completee au 1er janvier (inchange)",
+  A.fuzzyDate({ year: 2027, month: null, day: null }), "2027-01-01");
+check("fuzzyPrecision: annee seule", A.fuzzyPrecision({ year: 2027, month: null, day: null }), "year");
+check("fuzzyPrecision: annee et mois", A.fuzzyPrecision({ year: 2027, month: 4, day: null }), "month");
+check("fuzzyPrecision: date complete", A.fuzzyPrecision({ year: 2027, month: 4, day: 9 }), "day");
+check("fuzzyPrecision: rien => null", A.fuzzyPrecision({ year: null }), null);
+
+// ── « Regarder » : liens de diffusion ─────────────────────────
+// Forme relevée en direct sur un titre public le 2026-11-24 : titres
+// « Episode N - … », URLs en http, ordre des épisodes non garanti, services
+// mêlés (dont des géo-bloqués en France) et liens INFO/SOCIAL à ignorer.
+const STREAM = {
+  streamingEpisodes: [
+    { title: "Episode 10 - Le retour", url: "http://www.crunchyroll.com/watch/AAA/le-retour", site: "Crunchyroll" },
+    { title: "Episode 9 - Le depart", url: "http://www.crunchyroll.com/watch/BBB/le-depart", site: "Crunchyroll" },
+    { title: "Episode 9 - Mirror", url: "https://www.hulu.com/watch/zzz", site: "Hulu" },
+  ],
+  externalLinks: [
+    { url: "https://example.jp/", site: "Official Site", type: "INFO", isDisabled: false },
+    { url: "http://www.hulu.com/serie", site: "Hulu", type: "STREAMING", isDisabled: false },
+    { url: "https://www.netflix.com/title/1", site: "Netflix", type: "STREAMING", isDisabled: false },
+    { url: "https://www.crunchyroll.com/series/X", site: "Crunchyroll", type: "STREAMING", isDisabled: false },
+  ],
+};
+check("pickStreamingLink: le lien de l'episode demande, chez un service joignable",
+  A.pickStreamingLink(STREAM, 9), { url: "http://www.crunchyroll.com/watch/BBB/le-depart", site: "Crunchyroll", episode: 9 });
+check("pickStreamingLink: episode absent => page de la serie, service prefere d'abord",
+  A.pickStreamingLink(STREAM, 11), { url: "https://www.crunchyroll.com/series/X", site: "Crunchyroll", episode: null });
+check("pickStreamingLink: seulement des services geo-bloques => rien (bouton masque)",
+  A.pickStreamingLink({ streamingEpisodes: [STREAM.streamingEpisodes[2]],
+    externalLinks: [STREAM.externalLinks[1]] }, 9), null);
+check("pickStreamingLink: lien desactive ignore",
+  A.pickStreamingLink({ externalLinks: [{ ...STREAM.externalLinks[2], isDisabled: true }] }, 1), null);
+check("pickStreamingLink: schema non http(s) refuse (contenu tiers)",
+  A.pickStreamingLink({ streamingEpisodes: [{ title: "Episode 1", url: "javascript:alert(1)", site: "Crunchyroll" }],
+    externalLinks: [{ url: "data:text/html,x", site: "Netflix", type: "STREAMING" }] }, 1), null);
+check("pickStreamingLink: fiche absente => null", A.pickStreamingLink(null, 1), null);
+check("safeUrl: https garde, ftp refuse, texte libre refuse",
+  [A.safeUrl("https://a.b/c"), A.safeUrl("ftp://a.b"), A.safeUrl("pas une url")], ["https://a.b/c", null, null]);
+const COMPACT = A.compactStreaming(STREAM);
+check("compactStreaming: ne garde que les services joignables",
+  [COMPACT.streamingEpisodes.map((s) => s.site), COMPACT.externalLinks.map((l) => l.site)],
+  [["Crunchyroll", "Crunchyroll"], ["Netflix", "Crunchyroll"]]);
+check("compactStreaming: la forme reduite rend le meme lien que la forme brute",
+  A.pickStreamingLink(COMPACT, 9), A.pickStreamingLink(STREAM, 9));
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

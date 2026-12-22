@@ -7,7 +7,7 @@ en tant qu'API vit dans igdb_client.py. Verrouille par tests/test_igdb_map.py.
 Spec : docs/superpowers/specs/2026-08-12-gaming-tracker-igdb-design.md
 """
 from __future__ import annotations
-from datetime import datetime, timezone
+from datetime import date as _date, datetime, timezone
 
 COVER_BASE = "https://images.igdb.com/igdb/image/upload/t_cover_big/"
 
@@ -151,12 +151,57 @@ def upcoming_events(fresh_rows, today):
             for r in fresh_rows if is_upcoming(r, today)]
 
 
-def diff_game_events(old_by_igdb_id, fresh_rows, today=None):
+# Statuts d'un jeu jouable mais pas fini. « rumored » n'y est pas : une rumeur
+# dont IGDB efface le statut n'est pas une sortie, et sa vraie sortie passe
+# par la date (chemin 1 de diff_game_events).
+PRE_RELEASE_STATUS = ("alpha", "beta", "early_access")
+# Au-dela, un « sorti » n'est plus une nouvelle : le rattrapage (run manque,
+# ou titres sortis avant ce correctif) s'arrete a un mois.
+RELEASED_CATCHUP_DAYS = 30
+
+
+def _days_between(a, b):
+    """Jours calendaires de a a b (dates ISO). None si l'une est illisible."""
+    try:
+        return (_date.fromisoformat(str(b)[:10]) - _date.fromisoformat(str(a)[:10])).days
+    except (TypeError, ValueError):
+        return None
+
+
+def has_come_out(row, today):
+    """Vrai quand le JOUR de sortie est connu et atteint.
+
+    Une date approximative ne dit jamais « sorti ». IGDB encode « 2026 » au
+    31 decembre, « Q1 2023 » au 31 mars et « mars 2016 » au 1er mars (releve
+    en base le 2026-11-24) : le 1er janvier 2027, un jeu toujours annonce
+    « 2026 » a glisse, il n'est pas sorti ; et le 2 mars, un jeu annonce
+    « mars » ne l'est pas davantage. IGDB passe a une date au jour quand le
+    jeu sort. Les impasses (annule, retire, serveurs fermes) ne sortent pas.
+    """
+    if row.get("igdb_status") in TERMINAL_STATUS:
+        return False
+    if row.get("release_precision") != "day":
+        return False
+    released_on = row.get("first_release_date")
+    return bool(released_on) and str(released_on) <= str(today)
+
+
+def diff_game_events(old_by_igdb_id, fresh_rows, today=None, known_upcoming=None):
     """Compare l'etat DB aux lignes fraiches -> [(event_type, title, event_date, igdb_id)].
 
     Ne couvre que les TRANSITIONS (date qui tombe, sortie, annulation). Ce qui
     est simplement « pas encore sorti » releve de upcoming_events(), qui n'a
     pas besoin d'un etat anterieur pour le dire.
+
+    `known_upcoming` : ids IGDB des titres deja annonces comme « a venir »
+    (evenement announced ou date_announced en base). C'est ce qui permet de
+    dire « sorti » quand leur jour tombe. Jusqu'au 2026-11-24, `released`
+    n'etait emis que sur une bascule de `igdb_status` vers « released » ; or
+    IGDB laisse ce champ vide sur les jeux a venir, et map_status() le lit
+    deja « released » : 0 evenement released sur 13 lignes de game_releases,
+    alors que 4 titres annonces etaient sortis. Facultatif, pour les appels
+    historiques : sans lui, un titre dont la date stockee est aujourd'hui ou
+    plus tard (donc encore a venir au run precedent) suffit.
 
     L'appelant est responsable de NE PAS appeler cette fonction pour une
     franchise dont bootstrapped_at est null : au premier peuplement, tous
@@ -164,6 +209,7 @@ def diff_game_events(old_by_igdb_id, fresh_rows, today=None):
     """
     if today is None:
         today = datetime.now(timezone.utc).date().isoformat()
+    known = set(known_upcoming or ())
     events = []
     for row in fresh_rows:
         gid = row["igdb_id"]
@@ -178,11 +224,29 @@ def diff_game_events(old_by_igdb_id, fresh_rows, today=None):
             # serait faux.
             continue
 
+        # 1. Un titre connu comme a venir atteint son jour de sortie. Pas pour
+        #    un jeu que l'utilisateur possede deja sur Steam (il le sait), ni
+        #    au-dela d'un mois (ce n'est plus une nouvelle).
+        old_date = old.get("first_release_date")
+        was_upcoming = gid in known or bool(old_date and str(old_date) >= str(today))
+        age = _days_between(date, today)
+        released = (has_come_out(row, today) and was_upcoming
+                    and not old.get("steam_appid")
+                    and age is not None and age <= RELEASED_CATCHUP_DAYS)
+        # 2. Un acces anticipe (ou une alpha, une beta) passe en version
+        #    finale. La date doit etre atteinte : un statut efface sur un jeu
+        #    qui sort en 2027 n'est pas une sortie, c'est IGDB qui vide le champ.
+        if (not released and old.get("igdb_status") in PRE_RELEASE_STATUS
+                and row.get("igdb_status") == "released"
+                and date and str(date) <= str(today)):
+            released = True
+
         # `label` nu, sans prefixe : cf. upcoming_events(). event_type porte
-        # deja la nature de l'evenement, event_date deja sa date.
-        if not old.get("first_release_date") and date:
+        # deja la nature de l'evenement, event_date deja sa date. Une date qui
+        # apparait le jour meme de la sortie ne dit qu'une chose : « sorti ».
+        if not released and not old_date and date:
             events.append(("date_announced", label, date, gid))
-        if old.get("igdb_status") != "released" and row.get("igdb_status") == "released":
+        if released:
             events.append(("released", label, date, gid))
         if old.get("igdb_status") != "cancelled" and row.get("igdb_status") == "cancelled":
             events.append(("cancelled", label, None, gid))

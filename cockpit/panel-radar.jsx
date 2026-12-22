@@ -9,7 +9,7 @@ function isoWeekRadar(d){
   return 1 + Math.round(((t - firstThursday) / 86400000 - 3 + (firstThursday.getDay() + 6) % 7) / 7);
 }
 
-function PanelRadar({ data, onNavigate }) {
+function PanelRadar({ data }) {
   const a = window.APPRENTISSAGE_DATA;
   const axes = a.radar.axes;
   const summary = a.radar.summary;
@@ -35,7 +35,7 @@ function PanelRadar({ data, onNavigate }) {
           Ton niveau IA, <em className="serif-italic">axe par axe</em>
         </h1>
         <p className="panel-hero-sub">
-          Moyenne générale <strong>{summary.avg}/100</strong> — <strong>{summary.level_global}</strong>. Les scores bougent quand tu complètes des challenges IA (+0,5 pt par challenge passé à 70%+). Clique un axe pour le détail, l'historique 12 semaines et les recos associées.
+          Moyenne générale <strong>{summary.avg}/100</strong> · <strong>{summary.level_global}</strong>. Clique un axe pour le détail et l'historique 12 semaines.
         </p>
       </div>
 
@@ -73,7 +73,6 @@ function PanelRadar({ data, onNavigate }) {
         strongest={strongest}
         weakest={weakest}
         topGainer={topGainer}
-        onNavigate={onNavigate}
       />
     </div>
   );
@@ -82,7 +81,7 @@ function PanelRadar({ data, onNavigate }) {
 // ─────────────────────────────────────────────────────────
 // VARIANTE A : Spider chart éditorial (Dawn)
 // ─────────────────────────────────────────────────────────
-function RadarSpider({ axes, summary, selectedAxis, onSelectAxis, selected, strongest, weakest, topGainer, onNavigate }) {
+function RadarSpider({ axes, summary, selectedAxis, onSelectAxis, selected, strongest, weakest, topGainer }) {
   const W = 680;
   const H = 520;
   const CX = W / 2;
@@ -133,7 +132,7 @@ function RadarSpider({ axes, summary, selectedAxis, onSelectAxis, selected, stro
             <p className="radar-narrative-body">
               {strongest ? (
                 <>Tu domines sur <strong>{strongest.label}</strong> ({strongest.score}/100, niveau {strongest.level.toLowerCase()}). C'est là où tu peux rayonner auprès de tes pairs.</>
-              ) : "Radar vide — complète un premier challenge pour lancer ton historique."}
+              ) : "Radar vide : aucun score enregistré."}
             </p>
           </div>
           <div className="radar-narrative-item">
@@ -243,7 +242,7 @@ function RadarSpider({ axes, summary, selectedAxis, onSelectAxis, selected, stro
       {/* Colonne droite : liste des axes ou détail */}
       <aside className="radar-aside radar-aside--right">
         {selected ? (
-          <AxisDetail axis={selected} onClose={() => onSelectAxis(null)} onNavigate={onNavigate} />
+          <AxisDetail axis={selected} onClose={() => onSelectAxis(null)} />
         ) : (
           <AxisList axes={axes} onSelect={onSelectAxis} />
         )}
@@ -321,7 +320,7 @@ function AxisSparkline({ history }) {
   );
 }
 
-function AxisDetail({ axis, onClose, onNavigate }) {
+function AxisDetail({ axis, onClose }) {
   const trend = axis.delta_30d > 0 ? "up" : axis.delta_30d < 0 ? "down" : "flat";
   const gap = axis.target - axis.score;
   return (
@@ -359,30 +358,6 @@ function AxisDetail({ axis, onClose, onNavigate }) {
         </div>
       </div>
       <AxisSparkline history={axis.history_12w} />
-      <blockquote className="radar-detail-note">
-        <span className="radar-detail-note-mark">Note de Jarvis</span>
-        <span className="radar-detail-note-text">{axis.note}</span>
-      </blockquote>
-      <div className="radar-detail-actions">
-        <button
-          className="btn btn--primary btn--sm"
-          onClick={() => {
-            try { localStorage.setItem("recos-prefill-axis", axis.axis || axis.id); } catch {}
-            if (onNavigate) onNavigate("recos");
-          }}
-        >
-          <Icon name="arrow_right" size={12} stroke={2} /> Voir recos
-        </button>
-        <button
-          className="btn btn--ghost btn--sm"
-          onClick={() => {
-            try { localStorage.setItem("challenges-prefill-axis", axis.axis || axis.id); } catch {}
-            if (onNavigate) onNavigate("challenges");
-          }}
-        >
-          <Icon name="trophy" size={12} stroke={1.75} /> Défi cet axe
-        </button>
-      </div>
     </div>
   );
 }

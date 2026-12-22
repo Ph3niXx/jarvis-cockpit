@@ -1,7 +1,7 @@
 {
   "name": "AI Cockpit",
   "short_name": "AI Cockpit",
-  "description": "Cockpit IA personnel — veille quotidienne et assistant",
+  "description": "Cockpit IA personnel : veille quotidienne, suivi de la chaîne, offres d'emploi et médiathèque",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#F5EFE4",

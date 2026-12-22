@@ -70,7 +70,7 @@ Table dédiée (séparée de `articles`), schéma proche mais avec une colonne `
   - Groupement par discipline (classification côté pipeline sur le feed URL)
   - Déduplication par `url` via `on_conflict=url`
   - Upsert dans `sport_articles`
-- **Pipelines daily/weekly/Jarvis** : aucune interaction.
+- **Pipeline daily (veille IA)** : aucune interaction.
 
 ## Appels externes
 - **Supabase REST** : `T2.sport()` via `q("sport_articles", ...)`. Mémoïsé par `once("sport_articles")`.
@@ -107,6 +107,7 @@ Table dédiée (séparée de `articles`), schéma proche mais avec une colonne `
 - [ ] **Gaming/anime/news gardent encore la palette manuelle + catégories hardcoded** : pourra être migré sur le même pattern `v.categories` + hash fallback quand on y passera.
 
 ## Dernière MAJ
+2026-11-24 : la ligne des pipelines sans interaction ne cite plus l'analyse hebdo ni l'assistant local, supprimés (ADR-57, ADR-58). L'onglet ne change pas.
 2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
 2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
 2026-04-23 — fix feed-fake sur 4 panels + hash-colors sport + catégories dynamiques (local, non pushé)

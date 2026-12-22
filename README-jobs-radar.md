@@ -75,6 +75,6 @@ Le seed produit :
 
 ## Bugs connus / améliorations V2
 
-- Le bouton « Enrichir l'Intel → » dans le menu kebab est visible mais disabled — brancher sur Jarvis quand la feature arrive
+- Le bouton « Enrichir l'Intel → » dans le menu kebab est visible mais disabled
 - Les `tendances.ratios_category` affichés dans le banner sont calculés depuis les offres actives (pas depuis le jsonb du scan) — le scan Cowork peut les pré-calculer plus finement
 - Pas de pagination : limit 300 offres dans le feed. Si ça grossit, ajouter un offset + « Charger plus »

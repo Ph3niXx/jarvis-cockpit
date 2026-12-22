@@ -9,7 +9,7 @@ mixte
 Prolongement du Brief pour qui veut plus que les 3 incontournables de la home et souhaite : (1) les relire dans une vue typo magazine, (2) filtrer par section (LLMs, Agents, Régulation…), (3) exporter la sélection en markdown (copie presse-papier) pour Slack / notes. Le panel est Tier 1 (data pré-chargée au boot, aucun fetch propre).
 
 ## Parcours utilisateur
-1. Clic sidebar "Top du jour" (ou raccourci "Lire les 3 incontournables" depuis le Brief).
+1. Clic sidebar "Top du jour", raccourci "Lire les 3 incontournables" depuis le Brief, ou raccourci clavier Ctrl/Cmd+8.
 2. La vue apparaît immédiatement — les articles du jour sont déjà en mémoire.
 3. Lecture du titre éditorial "Les N lectures incontournables, triées par impact métier" et de sa sous-ligne explicative.
 4. Clic sur une pill de section pour filtrer le top (LLMs / Agents / Régulation…) — chaque pill affiche son compteur d'articles.
@@ -68,8 +68,6 @@ Aucun autre table. Pas de fetch propre au panel (Tier 1 only).
 - **Daily pipeline** ([main.py](main.py)) — cron `0 6 * * 1-5` dans [daily_digest.yml](.github/workflows/daily_digest.yml) :
   - Fetch RSS → enrichissement Gemini → `POST articles` par batch de 50 ([main.py:797](main.py:797))
   - L'ordre d'insertion détermine le top puisque `buildTop` lit `articles.slice(0, 3)` sur `order=date_fetched.desc` — c'est donc les **3 derniers articles fetchés** et pas un vrai score d'impact.
-- **Weekly pipeline** : aucune interaction avec ce panel.
-- **Jarvis (local)** : aucune interaction.
 
 ## Appels externes
 - **Supabase REST** : partagé avec la Home via `loadArticlesToday()` — aucun appel dédié au panel Top.
@@ -102,6 +100,8 @@ Aucun autre table. Pas de fetch propre au panel (Tier 1 only).
 - [ ] **`isoWeekTop` dupliqué** : même logique d'ISO week que dans [data-loader.js:40-50](cockpit/lib/data-loader.js:40) environ — à mutualiser dans `cockpit/lib/`.
 
 ## Dernière MAJ
+2026-11-24 : le raccourci clavier passe de Ctrl/Cmd+2 à Ctrl/Cmd+8 (liste des raccourcis 1 à 8 refaite après le retrait des onglets Jarvis et Opportunités, ADR-57 et ADR-58). Retrait des lignes « Weekly pipeline » et « Jarvis (local) », pipelines supprimés.
+
 2026-07-26 — la veille qui apprend. Le « Top du jour » n'était pas un top : `buildTop()` prenait `order=date_fetched.desc` puis `.slice(0, 3)` — les trois derniers articles aspirés par le crawler — et leur affectait `Math.max(60, 94 - i * 6)` affiché comme un score de pertinence. En face : 40 000 articles en base et `link_clicked` à 24 événements au total, le dernier le 25 avril. Remplacé par une vraie sélection (`pipelines/veille_picks.py`, cron 06:30 UTC, tables `daily_picks` / `article_feedback`, migration `sql/025_veille_learning.sql`) avec un motif par article et un vote 👍/👎 qui recalibre `user_profile.veille_pref_rules`. Boucle calquée sur Jobs Radar, la seule du cockpit dont on ait la preuve qu'elle ajuste réellement quelque chose. Le score fabriqué a été retiré de ses trois points d'affichage (Top, Brief, Historique).
 
 2026-04-26 — tag temps de lecture estimé "X min" (230 mots/min, titre + résumé) sur chaque carte feat hero et side. Helper `estimateReadingTime` partagé via `window` depuis home.jsx.

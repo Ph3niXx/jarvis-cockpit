@@ -2,21 +2,26 @@ name: AI Cockpit Pipeline
 
 on:
   schedule:
-    # Quotidien tous les jours à 6h UTC (8h Paris)
-    - cron: '0 6 * * *'
+    # Tous les jours à 03:23 UTC (04:23 à Paris l'hiver, 05:23 l'été).
+    # Minute non ronde, en pleine nuit : GitHub retarde d'abord les crons du
+    # début d'heure (« High load times include the start of every hour », doc
+    # GitHub Actions). Mesuré sur l'ancien `0 6 * * *` : départ entre 06:37 et
+    # 07:24 UTC mi-août, médiane 14:06 UTC en novembre (7 à 9 h de retard),
+    # donc un Brief prêt vers 15 h à Paris. veille-picks.yml démarre à la fin
+    # de ce workflow (workflow_run), quelle que soit l'heure.
+    - cron: '23 3 * * *'
   workflow_dispatch:  # Lancement manuel
 
 jobs:
   daily-digest:
     runs-on: ubuntu-latest
-    # `feedparser.parse()` (main.py) n'a pas de timeout : un seul des 43 flux
-    # servi par un serveur qui n'envoie jamais de réponse suspend le job jusqu'au
-    # plafond GitHub de 6 h, en brûlant le quota Actions et en masquant la panne.
-    # Valeur mesurée sur les 120 derniers runs (2026-04-29 → 2026-08-21,
-    # 115 verts) : médiane 1 min 47, p90 2 min 38, pire run vert 4 min 35.
-    # 15 min laisse donc ~3× de marge au run sain le plus lent — la même valeur
-    # que backup-supabase et lastfm-sync, les autres jobs qui enchaînent fetch
-    # réseau et appels d'API — tout en divisant par 24 le coût d'un blocage.
+    # Le délai par flux (30 s, main.py) et la borne des appels Gemini (plus
+    # aucun appel après 9 min de run) tiennent le run sous ce plafond. Valeur
+    # mesurée sur les 120 runs du 2026-04-29 au 2026-08-21 (115 verts) : médiane
+    # 1 min 47, p90 2 min 38, pire run vert 4 min 35. 15 min laisse ~3× de marge
+    # au run sain le plus lent (la même valeur que backup-supabase,
+    # anime-tracker-sync et tmdb-tracker-sync, d'autres jobs qui enchaînent
+    # fetch réseau et appels d'API), tout en divisant par 24 le coût d'un blocage.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -32,10 +37,15 @@ jobs:
       - name: Run daily pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # Mail facultatif : sans ces trois secrets l'étape est sautée, et un
+          # login refusé n'est qu'un avertissement (le run reste vert).
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECIPIENT_EMAIL: ${{ secrets.RECIPIENT_EMAIL }}
+          # Journal dans l'ordre réel : sans lui, la sortie standard était
+          # bufferisée et la trace d'erreur s'affichait avant les étapes.
+          PYTHONUNBUFFERED: "1"
         run: python main.py

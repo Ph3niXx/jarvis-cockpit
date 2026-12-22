@@ -1,10 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════
-   CARNET D'IDÉES — L'incubateur
+   CARNET D'IDÉES : l'incubateur
    ─────────────────────────────────────────────
-   Hiérarchie : hero → capture bar → flagship (ready-to-promote) →
-   view switcher → pipeline | gallery | matrix effort×impact
-   Distinction visuelle vs Opportunités : cards "post-it",
-   ton brut et personnel, aging visible (dust sur les vieilles)
+   Hiérarchie : hero → barre de capture → suggestions → idée phare →
+   choix de vue → pipeline | galerie
+   Cartes « post-it », ton brut et personnel.
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── Hero meta strip ────────────────────────────────────── */
@@ -34,7 +33,7 @@
 .id-herometa-val--fresh { color: var(--positive); }
 .id-herometa-val--ready { color: var(--brand); }
 
-/* ── Capture bar — ajouter rapide ───────────────────────── */
+/* ── Capture bar : ajouter rapide ───────────────────────── */
 .id-capture {
   margin: 36px 0 0;
   padding: 20px 24px;
@@ -139,29 +138,6 @@
   color: var(--tx2);
   margin: 0 0 18px;
 }
-.id-flagship-prompt {
-  padding: 14px 16px;
-  background: var(--bg2);
-  border-left: 3px solid var(--brand);
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--tx);
-  font-style: italic;
-  margin-bottom: 20px;
-  position: relative;
-}
-.id-flagship-prompt::before {
-  content: "Jarvis demande";
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  display: block;
-  margin-bottom: 6px;
-  font-weight: 500;
-  font-style: normal;
-}
 
 .id-flagship-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
@@ -250,7 +226,7 @@
   margin-bottom: 8px;
 }
 
-/* Signal chip reused — shared styling w/ opp */
+/* Signal chip reused : shared styling w/ opp */
 .id-sig-chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 10px;
@@ -399,29 +375,6 @@
 }
 .id-labfilters-clear:hover { border-color: var(--tx); color: var(--tx); }
 
-/* Label editor in detail panel */
-.id-lab-editor {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--bd);
-  min-height: 44px;
-}
-.id-lab-input {
-  border: none;
-  background: transparent;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--tx);
-  outline: none;
-  min-width: 100px;
-  padding: 4px 6px;
-  flex: 1;
-}
-.id-lab-input::placeholder { color: var(--tx3); font-style: italic; }
 
 /* Labels on cards (pipeline + gallery) */
 .id-pipe-card-labels {
@@ -526,7 +479,6 @@
   color: var(--tx3);
 }
 .id-suggest--signal .id-suggest-kicker { color: var(--positive); }
-.id-suggest--opportunity .id-suggest-kicker { color: var(--brand); }
 .id-suggest-title {
   font-family: var(--font-serif);
   font-size: 15px;
@@ -639,7 +591,7 @@
   display: inline-block;
   background: var(--tx3);
 }
-/* Marqueurs de catégorie — teintes éditoriales (clair) + variantes claires
+/* Marqueurs de catégorie : teintes éditoriales (clair) + variantes claires
    en thème sombre pour rester visibles sur le fond Obsidian. */
 .id-pipe-card-cat[data-cat="business"] { background: #2f2a24; }
 .id-pipe-card-cat[data-cat="side"]     { background: #5a4634; }
@@ -672,18 +624,6 @@
   text-transform: uppercase;
 }
 .id-pipe-card-age { color: var(--tx2); }
-.id-pipe-card-touched { display: flex; align-items: center; gap: 3px; }
-.id-pipe-card-promoted {
-  display: inline-flex; align-items: center; gap: 4px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  padding: 2px 6px;
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-  color: var(--tx);
-  border-radius: 2px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 
 /* ═══ GALLERY VIEW (mur de post-its) ════════════════════ */
 .id-gallery {
@@ -785,156 +725,89 @@
   background: transparent;
   border: 1px dashed var(--tx3);
 }
-/* ═══ EXPANDED DETAIL (inside any card click) ═══════════ */
-.id-detail {
-  padding: 24px 28px;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-top: none;
-  display: grid;
-  grid-template-columns: 1.4fr 1fr;
-  gap: 28px;
-}
-.id-detail-section-label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: 10px;
-  font-weight: 500;
-}
-.id-detail-body {
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--tx);
-  margin: 0 0 18px;
-}
-.id-detail-origin {
-  font-size: 12.5px;
-  color: var(--tx2);
-  font-style: italic;
-  margin-bottom: 18px;
-  padding: 10px 12px;
-  background: var(--bg);
-  border-left: 2px solid var(--bd);
-}
-.id-detail-prompt {
-  padding: 12px 14px;
-  background: var(--bg);
-  border-left: 3px solid var(--brand);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--tx);
-  font-style: italic;
-  margin-bottom: 16px;
-}
-.id-detail-prompt::before {
-  content: "Jarvis";
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  display: block;
-  margin-bottom: 4px;
-  font-style: normal;
-  font-weight: 500;
-}
 
-.id-detail-enrich {
-  background: var(--bg);
-  border: 1px solid var(--bd);
-  padding: 14px 16px;
-  margin-bottom: 16px;
-}
-.id-detail-enrich-head {
-  display: flex; align-items: center; gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: 12px;
-  font-weight: 500;
-}
-.id-detail-enrich-head::before {
-  content: ""; width: 8px; height: 8px;
-  border-radius: 50%;
-  background: var(--brand);
-}
-.id-detail-enrich-row {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 10px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--tx2);
-  padding: 6px 0;
-  border-top: 1px dashed var(--bd);
-}
-.id-detail-enrich-row:first-of-type { border-top: none; }
-.id-detail-enrich-label {
-  color: var(--tx3);
+/* ═══ Ajouts 2026-11-24 : capture, états vides, accessibilité ═══ */
+.id-capture-go { font-size: 12px; padding: 6px 14px; }
+.id-capture-detailed { font-size: 12px; padding: 6px 12px; }
+.id-capture-input:focus-visible { outline: none; }
+.id-capture:focus-within { border-color: var(--brand); background: var(--bg2); }
+.id-capture-msg {
   font-family: var(--font-mono);
   font-size: 11px;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
-.id-detail-enrich-val strong { color: var(--tx); font-weight: 500; }
+.id-capture-msg--ok  { color: var(--positive); }
+.id-capture-msg--err { color: var(--alert); }
 
-.id-detail-actions {
-  display: flex; gap: 8px; flex-wrap: wrap;
-  grid-column: 1 / -1;
-  padding-top: 16px;
-  border-top: 1px dashed var(--bd);
-}
-
-.id-detail-related {
-  margin-top: 14px;
-}
-.id-detail-related-item {
-  display: block;
-  padding: 8px 0;
-  border-top: 1px dashed var(--bd);
-  font-size: 12.5px;
-  color: var(--tx2);
-  cursor: pointer;
-  transition: color 120ms;
-}
-.id-detail-related-item:hover { color: var(--tx); }
-.id-detail-related-item:first-child { border-top: none; }
-.id-detail-related-kicker {
+.id-viewswitch-count {
+  margin-left: auto;
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tx3);
-  margin-right: 8px;
+  font-size: 11px;
+  color: var(--tx2);
+  letter-spacing: 0.04em;
 }
 
-.id-detail-meta-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  padding: 14px 16px;
-  background: var(--bg);
-  border: 1px solid var(--bd);
-  margin-bottom: 14px;
+/* Pastille de libellé cliquable (filtre) : c'est un bouton. */
+button.id-lab-chip { font: inherit; font-family: var(--font-mono); font-size: 10.5px; color: var(--tx); }
+button.id-lab-chip:focus-visible,
+.id-viewswitch-btn:focus-visible,
+.id-sig-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.id-pipe-card:focus-visible,
+.id-note:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.id-pipe-col-empty {
+  color: var(--tx3);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  padding: 12px 4px;
+  font-style: italic;
 }
-.id-detail-meta-cell {
+
+/* Carnet vide : un état honnête, pas des idées de démonstration. */
+.id-empty {
+  margin: 28px 0 8px;
+  padding: 22px 24px;
+  border: 1px solid var(--bd);
+  background: var(--bg2);
+}
+.id-empty-kicker {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tx2);
+  margin-bottom: 6px;
+}
+.id-empty-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--tx);
+  text-wrap: pretty;
+}
+
+/* Modale : menu « Déplacer vers » et bouton Parquer. */
+.id-modal-moves { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.id-modal-moves-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
   color: var(--tx3);
   text-transform: uppercase;
 }
-.id-detail-meta-val {
-  display: block;
-  font-family: var(--font-serif);
-  font-size: 18px;
-  color: var(--tx);
-  margin-top: 3px;
-  letter-spacing: -0.01em;
-  text-transform: none;
+.id-modal-move { font-size: 11px; padding: 5px 10px; }
+.id-modal-park {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--bd);
+}
+.tk-metadata-score-name { width: 80px; flex: none; }
+.tk-metadata-score-num { width: 28px; flex: none; text-align: right; }
+
+@media (max-width: 600px) {
+  .id-viewswitch-count { margin-left: 0; width: 100%; }
+  .id-capture { padding: 14px 14px; gap: 10px; }
+  .id-capture-hint { display: none; }
 }

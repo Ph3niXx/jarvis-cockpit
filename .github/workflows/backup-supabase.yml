@@ -1,4 +1,40 @@
-name: Sauvegarde — données saisies
+name: Sauvegarde chiffrée des données saisies
+
+# Sauvegarde hebdomadaire des données que rien ne sait refabriquer
+# (pipelines/backup_supabase.py), CHIFFRÉE avant de quitter le runner.
+#
+# Pourquoi chiffrer : le dépôt est public, et un artefact de run d'un dépôt
+# public se télécharge depuis n'importe quel compte GitHub. Jusqu'au 2026-09-20,
+# ce workflow déposait le dump en clair, conservé 90 jours. Les archives encore
+# en ligne ont été supprimées le 2026-11-24. Le workflow est désactivé sur GitHub
+# et doit le rester tant que le secret BACKUP_PASSPHRASE n'est pas posé : sans
+# lui, le run s'arrête à sa première étape, avant toute lecture en base.
+#
+# ── Restaurer une archive (sur le PC, Git Bash ou WSL) ────────────────────────
+#   1. Ouvrir le run dans l'onglet Actions, télécharger l'artefact
+#      « supabase-backup-chiffre-<n> » (un .zip) et le dézipper : il contient
+#      backup.tar.gz.enc. Vérifier son empreinte, affichée dans le résumé du run :
+#        sha256sum backup.tar.gz.enc
+#   2. Déchiffrer. openssl demande la phrase de passe : celle du secret
+#      BACKUP_PASSPHRASE, que GitHub ne réaffiche jamais (la garder dans un
+#      gestionnaire de mots de passe, sinon l'archive est perdue) :
+#        openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -in backup.tar.gz.enc -out backup.tar.gz
+#   3. Extraire :
+#        tar -xzf backup.tar.gz
+#      On obtient un dossier backup/ : un <table>.json par table, et
+#      manifest.json (compteurs, tables en échec, noms des clés d'API retirées,
+#      à ressaisir depuis leur console d'origine).
+#   Les fichiers déchiffrés sont en clair : les garder hors du dépôt.
+#
+# ── Réactiver ─────────────────────────────────────────────────────────────────
+#   1. Créer le secret BACKUP_PASSPHRASE (Settings > Secrets and variables >
+#      Actions), long et aléatoire, par exemple : openssl rand -base64 32
+#   2. Actions > « Sauvegarde chiffrée des données saisies » > Enable workflow.
+#   3. Run workflow, puis vérifier le vert et la présence de l'artefact.
+#
+# Conservation : 14 jours, soit deux archives à tout moment. Une archive
+# chiffrée reste téléchargeable par tous : sa sécurité tient entièrement à la
+# phrase de passe. ADR « sauvegarde chiffrée » dans docs/architecture/decisions.md.
 
 on:
   schedule:
@@ -17,6 +53,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # Avant TOUT le reste : sans phrase de passe, aucune ligne n'est lue, donc
+      # aucun clair n'existe jamais sur le runner.
+      - name: Refuser de tourner sans phrase de passe
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error title=BACKUP_PASSPHRASE absent::Le secret BACKUP_PASSPHRASE n'est pas posé : rien n'a été lu ni publié. Le créer (Settings > Secrets and variables > Actions), cf. docs/secrets.md."
+            exit 1
+          fi
+          # L'archive est publique : une phrase courte se casse hors ligne.
+          if [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
+            echo "::error title=BACKUP_PASSPHRASE trop courte::Au moins 20 caractères (openssl rand -base64 32 en donne 44)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Setup Python
@@ -27,36 +79,79 @@ jobs:
       - name: Install dependencies
         run: pip install requests
 
-      - name: Dump user-authored tables
+      # Le clair est écrit dans $RUNNER_TEMP, hors de l'arbre du dépôt : le
+      # script refuse d'ailleurs un dossier situé dans le dépôt.
+      - name: Lire les tables (en clair, hors du dépôt)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-        run: python pipelines/backup_supabase.py --out backup
+        run: python pipelines/backup_supabase.py --out "$RUNNER_TEMP/backup"
 
-      - name: Upload backup artifact
+      # La phrase de passe passe par l'environnement (-pass env:), jamais par la
+      # ligne de commande, qui se lit dans la liste des processus.
+      - name: Chiffrer l'archive et effacer le clair
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/backup.tar.gz" -C "$RUNNER_TEMP" backup
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt \
+            -pass env:BACKUP_PASSPHRASE \
+            -in "$RUNNER_TEMP/backup.tar.gz" -out "$RUNNER_TEMP/out/backup.tar.gz.enc"
+          # Une archive qu'on n'a jamais relue n'existe pas : la déchiffrer et la
+          # lister avec la commande de la procédure d'en-tête, avant de publier.
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 \
+            -pass env:BACKUP_PASSPHRASE \
+            -in "$RUNNER_TEMP/out/backup.tar.gz.enc" | tar -tzf - > /dev/null
+          rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/backup.tar.gz"
+          SUM=$(sha256sum "$RUNNER_TEMP/out/backup.tar.gz.enc" | cut -d' ' -f1)
+          SIZE=$(du -h "$RUNNER_TEMP/out/backup.tar.gz.enc" | cut -f1)
+          {
+            echo "### Sauvegarde chiffrée"
+            echo ""
+            echo "- Taille : $SIZE"
+            echo "- SHA-256 : \`$SUM\`"
+            echo "- Conservation : 14 jours"
+            echo "- Restauration : en-tête de .github/workflows/backup-supabase.yml"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Ceinture et bretelles : même si une étape a échoué entre le dump et le
+      # chiffrement, aucun clair ne survit au job.
+      - name: Effacer le clair, même en cas d'échec
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/backup" "$RUNNER_TEMP/backup.tar.gz"
+
+      # SEUL le fichier chiffré part. Jamais le dossier backup/.
+      - name: Publier l'archive chiffrée (14 jours)
         uses: actions/upload-artifact@v4
         with:
-          name: supabase-backup-${{ github.run_number }}
-          path: backup/
-          retention-days: 90
+          name: supabase-backup-chiffre-${{ github.run_number }}
+          path: ${{ runner.temp }}/out/backup.tar.gz.enc
+          retention-days: 14
           if-no-files-found: error
+          # Déjà compressée puis chiffrée : recompresser ne gagne rien.
+          compression-level: 0
 
       # Une sauvegarde dont l'échec passe inaperçu n'est pas une sauvegarde.
-      # L'issue est unique et se rouvre/commente à chaque semaine en échec.
+      # L'issue est unique et se commente à chaque semaine en échec.
       - name: Signal failure via a GitHub issue
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Sans checkout (échec dès la première étape), gh ne devine pas le dépôt.
+          GH_REPO: ${{ github.repository }}
         run: |
           TITLE="[backup] La sauvegarde hebdomadaire a échoué"
           URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           EXISTING=$(gh issue list --state open --search "$TITLE in:title" --json number --jq '.[0].number')
           if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "Nouvel échec le $(date -u +%Y-%m-%d) — $URL"
+            gh issue comment "$EXISTING" --body "Nouvel échec le $(date -u +%Y-%m-%d) : $URL"
           else
-            BODY=$(printf '%s\n\n%s\n\n%s' \
+            BODY=$(printf '%s\n\n%s\n\n%s\n\n%s' \
               "Le workflow backup-supabase a échoué. Aucune sauvegarde n'a été produite cette semaine." \
               "Run : $URL" \
+              "Si la première étape est rouge, le secret BACKUP_PASSPHRASE manque ou est trop court : rien n'a été lu en base ni publié (cf. docs/secrets.md)." \
               "Cette issue reste ouverte tant que le problème persiste ; referme-la après un run réussi.")
             gh issue create --title "$TITLE" --body "$BODY"
           fi

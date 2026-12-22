@@ -2,7 +2,10 @@
    Stacks & Limits (pastilles, couleurs de statut) pour que l'utilisateur ne
    réapprenne rien. */
 
-.sa-panel { padding: var(--space-6) 0 var(--space-8); }
+/* Marges latérales du gabarit commun (--panel-pad-x : 64, 40 puis 24 px) :
+   sans elles, la page collait à la sidebar sur ordinateur et au bord de
+   l'écran sur téléphone. */
+.sa-panel { padding: var(--space-6) var(--panel-pad-x, 24px) var(--space-8); }
 
 .sa-hero { margin-bottom: var(--space-6); }
 .sa-hero-eyebrow {
@@ -64,12 +67,19 @@
 .sa-row.is-resting .sa-dot,
 .sa-row.is-unknown_freshness .sa-dot,
 .sa-row.is-unknown .sa-dot { background: var(--tx3); }
+/* Run rouge, données à jour : un anneau rouge, pas une pastille pleine. La
+   panne existe, mais rien n'est figé à l'écran. */
+.sa-row.is-degraded .sa-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--alert); }
+/* Pause déclarée : un anneau neutre. Une décision, pas une alarme. */
+.sa-row.is-paused .sa-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--tx3); }
 .sa-name { color: var(--tx); font-weight: 500; }
 .sa-state {
   font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .04em; color: var(--tx2);
 }
 .sa-row.is-failing .sa-state { color: var(--alert); font-weight: 600; }
 .sa-row.is-stale   .sa-state { color: var(--neutral); font-weight: 600; }
+.sa-row.is-degraded .sa-state { color: var(--alert); }
+.sa-row.is-paused  .sa-state { color: var(--tx3); }
 .sa-age { margin-left: auto; font-size: var(--text-xs); color: var(--tx3); font-variant-numeric: tabular-nums; }
 .sa-link { flex: none; color: var(--tx3); text-decoration: none; }
 .sa-link:hover { color: var(--tx); }
@@ -83,8 +93,47 @@
 .sa-effect { color: var(--tx2); }
 .sa-fix    { color: var(--tx); }
 .sa-fix-arrow { color: var(--brand); font-weight: 600; }
+.sa-fix-label { font-weight: 600; }
+
+/* Section dont la seule alerte est un run rouge à données fraîches. */
+.sa-section.is-watch .sa-section-state { color: var(--tx); font-weight: 600; }
+
+/* ── Mes données, chez moi ──────────────────────────────── */
+.sa-export {
+  border: 1px solid var(--bd); border-radius: var(--radius);
+  background: var(--bg2);
+  padding: var(--space-4); margin-bottom: var(--space-6);
+}
+/* Dernière copie trop vieille : le cadre passe à l'ambre, le texte reste
+   lisible (l'ambre sur fond clair n'a pas le contraste d'un texte). */
+.sa-export.is-due { border-color: var(--neutral); background: var(--neutral-tint); }
+.sa-export-head { display: flex; align-items: center; gap: var(--space-2); color: var(--tx); }
+.sa-export-title { font-size: var(--text-md); font-weight: 600; color: var(--tx); margin: 0; }
+.sa-export-lede { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--tx2); }
+.sa-export-last { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--tx); }
+.sa-export.is-due .sa-export-last { font-weight: 600; }
+.sa-export-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+}
+.sa-export-btn { cursor: pointer; }
+.sa-export-btn:disabled { opacity: .55; cursor: not-allowed; }
+.sa-export-status { font-size: var(--text-sm); color: var(--tx2); min-width: 0; }
+.sa-export-status.is-done { color: var(--positive); }
+.sa-export-status.is-partial { color: var(--tx); font-weight: 500; }
+.sa-export-status.is-error { color: var(--alert); }
+.sa-export-bar {
+  margin-top: var(--space-3); height: 4px; border-radius: 2px;
+  background: var(--bd); overflow: hidden;
+}
+.sa-export-fill { height: 100%; background: var(--brand); transition: width 200ms ease; }
 
 @media (max-width: 720px) {
   .sa-row-head { flex-wrap: wrap; }
   .sa-age { margin-left: 0; width: 100%; }
+}
+@media (max-width: 760px) {
+  /* Cible tactile : 44 px, comme le reste du cockpit sur téléphone. */
+  .sa-export-btn { min-height: 44px; }
+  .sa-export-status { flex-basis: 100%; }
 }

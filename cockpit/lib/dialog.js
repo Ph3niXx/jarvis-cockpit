@@ -1,5 +1,5 @@
 // Dialog — toasts + confirm + prompt themés, remplacent alert/confirm/prompt natifs.
-// API impérative exposée sur window (comme snooze.js), sans dépendance React :
+// API impérative exposée sur window, sans dépendance React :
 //   cockpitToast(message, { kind })            -> non bloquant (info|success|error)
 //   cockpitConfirm(message, { danger, ... })   -> Promise<boolean>
 //   cockpitPrompt(message, defaultValue)       -> Promise<string|null>

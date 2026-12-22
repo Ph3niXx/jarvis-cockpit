@@ -11,7 +11,7 @@ Panel le plus dense du cockpit. Centralise tout ce qui tombe des flux RSS veille
 ⚠️ Ce panel **partage le composant** `PanelVeille` avec 4 autres routes (`sport`, `gaming_news`, `anime`, `news`) via un système de props/corpus. Le corpus "updates" pointe sur `window.VEILLE_DATA`.
 
 ## Parcours utilisateur
-1. Clic sidebar "Veille IA" — un loader s'affiche pendant deux à trois secondes le temps de charger les 30 derniers jours d'articles.
+1. Clic sidebar "Veille IA" (ou raccourci clavier Ctrl/Cmd+5) : un loader s'affiche pendant deux à trois secondes le temps de charger les 30 derniers jours d'articles.
 2. La page apparaît avec le hero (dernière release mise en avant), la grille d'acteurs suivis, les tendances transverses et le feed chronologique.
 3. L'utilisateur combine les filtres : par acteur (clic sur une carte d'acteur ou une pill), par type (Release / Framework / Cas prod / Papier / Deal / Régulation / Analyse), par période (24h / 7j / 30j).
 4. Clic sur une carte de tendance pour filtrer en plus le feed sur les mots-clés de la tendance.
@@ -29,7 +29,7 @@ Panel le plus dense du cockpit. Centralise tout ce qui tombe des flux RSS veille
 - **Triple filtre** : trois groupes de pills (acteur / type / période 24h-7j-30j) combinables, avec bouton de réinitialisation quand le filtre vide la vue.
 - **Actions par article** : marquer lu/non-lu, archiver pour masquer définitivement, ouvrir dans un nouvel onglet. Un bouton « Tout marquer lu » vide la pile d'un coup.
 - **Toggle de densité** : un flottant en bas à droite pour basculer entre un affichage éditorial aéré et un affichage dense.
-- **Filtre global "Récent · 24h"** : quand le filtre du shell (en haut à droite du cockpit) est actif, le feed ne montre que les articles publiés ou récupérés depuis moins de 24 heures ; les autres se masquent silencieusement. Identique sur tous les onglets de veille (Claude, Sport, Gaming, Anime, News, Veille outils).
+- **Filtre global "Récent · 24h"** : quand le bouton du filtre est actif (en bas à gauche du contenu sur ordinateur, dans la bande du haut sur téléphone), le feed ne montre que les articles publiés ou récupérés depuis moins de 24 heures ; les autres se masquent silencieusement. Le filtre ne s'active jamais tout seul et garde le choix d'une visite à l'autre. Identique sur les flux de veille Claude, Sport, Gaming (news), Anime et Actualités ; le bouton n'apparaît pas sur Veille outils ni sur les onglets hors veille, le Brief excepté.
 
 ## Front — structure UI
 Fichier : [cockpit/panel-veille.jsx](cockpit/panel-veille.jsx), monté par [app.jsx:476-477](cockpit/app.jsx:476) avec props `corpus="VEILLE_DATA"`, `title="Veille IA"`, `actorsLabel="labos + éditeurs"`, `prodSection={null}` (la section "Agents en production" mockée a été supprimée le 2026-04-27).
@@ -93,14 +93,13 @@ Mapping section → type (hardcoded) dans [data-loader.js:2605-2614](cockpit/lib
 Le `feed` est toujours reconstruit depuis `articles` (même si vide).
 
 ## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) — cron `0 6 * * 1-5` :
-  - Fetch RSS → Gemini enrichit (extract tags, section, date_published)
-  - `POST articles` par batch de 50 ([main.py:797](main.py:797))
+- **Daily pipeline** ([main.py](main.py)), cron `23 3 * * *` (tous les jours, 03:23 UTC depuis le 2026-11-24 ; avant `0 6 * * *`, parti avec 7 à 9 h de retard en novembre) :
+  - Fetch des 43 flux RSS, délai de 30 s par flux. Aucun enrichissement Gemini des articles : `section` et `tags` viennent du flux déclaré dans `RSS_FEEDS`, `date_published` de l'entrée RSS.
+  - Sauvegarde **avant** tout appel Gemini : `POST articles?on_conflict=url` par batch de 50 (ignore-duplicates). Une panne Gemini ne peut plus coûter la récolte du jour.
+  - Un flux indisponible (429, 5xx, délai, 0 entrée) n'est plus qu'un avertissement du run ; seul un flux réellement mort (404, 410, XML invalide) et nouveau le rougit.
   - La `section` détermine le `type` affiché via `SECTION_TO_TYPE` côté front
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) : aucune interaction directe.
-- **Jarvis (local)** : aucune.
 
-Pas de pipeline qui alimente `actors` ou `trends` — `actors` est dérivé des `articles` (top 12 sources avec momentum), `trends` du `signal_tracking`.
+Pas de pipeline qui alimente `actors` ou `trends` : `actors` est dérivé des `articles` (top 12 sources avec momentum), `trends` du `signal_tracking`, dont les chiffres sont depuis le 2026-11-24 des nombres d'articles de la semaine citant le terme en mot entier (RAG : 2 au lieu de 23 sur la semaine du 16 novembre).
 
 ## Appels externes
 - **Supabase REST** : `T2.veille()` via `q("articles", ...)`. Partagé avec `history` (même clé de cache via `once()`).
@@ -146,6 +145,9 @@ Pas de pipeline qui alimente `actors` ou `trends` — `actors` est dérivé des 
 - [ ] **Couleurs acteurs dérivées d'un hash** : conflits de couleurs possibles avec beaucoup de sources similaires. Palette de 10 couleurs.
 
 ## Dernière MAJ
+2026-11-24 : le bouton du filtre « Récent · 24h » quitte le haut à droite du cockpit pour le bas à gauche du contenu sur ordinateur et la bande du haut sur téléphone ; il ne s'affiche que sur le Brief et les six flux de veille (pas sur Veille outils, que la spec citait à tort), et ne s'active plus tout seul.
+2026-11-24 : côté pipeline, collecte planifiée en pleine nuit (cron 03:23 UTC, que GitHub peut encore retarder) et articles sauvegardés avant tout appel Gemini ; un flux indisponible ne rougit plus le run ; tendances alimentées par un comptage en mot entier. Spec corrigée : pas d'enrichissement Gemini des articles, cron quotidien (pas `1-5`).
+2026-11-24 : nouveau raccourci Ctrl/Cmd+5 vers l'onglet (liste des raccourcis 1 à 8 refaite après le retrait des onglets Jarvis et Opportunités, ADR-57 et ADR-58 ; c'était Ctrl/Cmd+3). Retrait des lignes « Weekly pipeline » et « Jarvis (local) », pipelines supprimés.
 2026-04-27 — section "Agents en production" supprimée (grille mock BNP/Axa/SG/Allianz qui ne reflétait pas l'actualité réelle). `prodSection={null}` sur la route, suppression du bloc grille dans `panel-veille.jsx`, du `prod_cases` dans `data-veille.js`, du CSS `.vl-prod-grid/.vl-prod-card/...`. Le mode `prodTableMode` reste utilisé par la route `anime` (sorties à venir, données réelles via Jikan).
 2026-04-26 — feed cards exposent `data-recent="1"` quand `date_h <= 24` ; le filtre global du shell (`:root[data-filter-recent="1"]`) masque en CSS les cards `data-recent="0"`. Pas de re-fetch, pas de re-render, pure CSS.
 2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.

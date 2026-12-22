@@ -1,14 +1,11 @@
 // ═══════════════════════════════════════════════════════════════
-// STACKS_DATA — Claude + Gemini + GitHub + Supabase
+// STACKS_DATA · Gemini + GitHub + Supabase
 // ─────────────────────────────────────────────
-// Vue quotas / coûts / usage. Gros consommateur multi-projets.
+// Vue quotas / usage. Gros consommateur multi-projets.
 // ═══════════════════════════════════════════════════════════════
 
 (function () {
   const TODAY = new Date("2026-04-27");
-  const DAY_OF_MONTH = TODAY.getDate(); // 27
-  const DAYS_IN_MONTH = 30;
-  const MONTH_PROGRESS = DAY_OF_MONTH / DAYS_IN_MONTH; // 0.9
 
   // ── Helper : série 30j ─────────────────────────────────────────
   function gen30(base, variance, spike = null) {
@@ -23,65 +20,6 @@
       return { date: d.toISOString().slice(0, 10), value: Math.max(0, +v.toFixed(2)) };
     });
   }
-
-  // ── CLAUDE ─────────────────────────────────────────────────────
-  const claude_usage_30d = gen30(4.2, 2.8, 18); // ~4€/jour avec spike jour 18
-  const claude_cost_mtd = claude_usage_30d.reduce((a, x) => a + x.value, 0);
-  const claude_projected = claude_cost_mtd / MONTH_PROGRESS;
-
-  const claude = {
-    id: "claude",
-    service: "Claude API",
-    provider: "Anthropic",
-    plan: "Pay-as-you-go",
-    type: "paid",
-    color: "#d97757",
-    status: "safe",
-    last_used: "il y a 3 min",
-    // Limite auto-imposée (soft budget)
-    quotas: [
-      {
-        label: "Budget mensuel",
-        unit: "€",
-        used: +claude_cost_mtd.toFixed(2),
-        limit: 120,
-        reset: "1er mai",
-        projected: +claude_projected.toFixed(2),
-        type: "budget",
-        critical_above: 0.85,
-      },
-      {
-        label: "Input tokens · mois",
-        unit: "M tok",
-        used: 47.3,
-        limit: null,
-        raw_used: "47 283 412",
-        type: "usage",
-      },
-      {
-        label: "Output tokens · mois",
-        unit: "M tok",
-        used: 8.7,
-        limit: null,
-        raw_used: "8 741 287",
-        type: "usage",
-      },
-    ],
-    breakdown: [
-      { label: "claude-sonnet-4.5", calls: 2847, tokens_in_M: 28.4, tokens_out_M: 5.2, cost: 58.40 },
-      { label: "claude-haiku-4.5", calls: 4182, tokens_in_M: 17.1, tokens_out_M: 3.1, cost: 11.87 },
-      { label: "claude-opus-4", calls: 147, tokens_in_M: 1.8, tokens_out_M: 0.4, cost: 32.50 },
-    ],
-    series_30d: claude_usage_30d,
-    series_unit: "€/jour",
-    rate_limits: {
-      requests_per_min: { used: 127, limit: 4000 },
-      tokens_per_min: { used: 285000, limit: 400000 },
-    },
-    alerts: [
-      { level: "info", text: "Spike le 15 avril — debug agent Jarvis, +12€ en 2h" },
-    ],
-  };
 
   // ── GEMINI ─────────────────────────────────────────────────────
   const gemini_usage_30d = gen30(340, 180);
@@ -133,7 +71,7 @@
       },
     ],
     breakdown: [
-      { label: "gemini-2.5-pro", calls: "287 / 50 auj", note: "over limit — fallback Claude activé" },
+      { label: "gemini-2.5-pro", calls: "287 / 50 auj", note: "over limit" },
       { label: "gemini-2.5-flash", calls: "847 / 1500 auj" },
       { label: "gemini-1.5-flash-8b", calls: "2 142 · 30j" },
     ],
@@ -280,9 +218,8 @@
       },
     ],
     breakdown: [
-      { label: "jarvis-memory (table principale)", size_mb: 287, rows: "1.2M" },
+      { label: "articles (table principale)", size_mb: 287, rows: "1.2M" },
       { label: "veille-cache", size_mb: 142, rows: "487K" },
-      { label: "embeddings (pgvector)", size_mb: 47, rows: "34K" },
       { label: "audit_log", size_mb: 8, rows: "18K" },
       { label: "autres tables", size_mb: 3, rows: "2K" },
     ],
@@ -294,7 +231,7 @@
     ],
   };
 
-  const services = [claude, gemini, github, supabase];
+  const services = [gemini, github, supabase];
 
   // ── Totals / KPIs ──────────────────────────────────────────────
   const totals = {
@@ -304,9 +241,6 @@
     critical_count: services.filter((s) => s.status === "critical").length,
     warn_count: services.filter((s) => s.status === "warn").length,
     safe_count: services.filter((s) => s.status === "safe").length,
-    cost_mtd: +(claude_cost_mtd).toFixed(2),
-    cost_projected: +(claude_projected).toFixed(2),
-    cost_budget: 120,
     total_alerts: services.reduce((a, s) => a + (s.alerts?.length || 0), 0),
     critical_alerts: services.reduce(
       (a, s) => a + (s.alerts?.filter((al) => al.level === "critical").length || 0),
@@ -316,8 +250,6 @@
 
   window.STACKS_DATA = {
     today: TODAY.toISOString().slice(0, 10),
-    day_of_month: DAY_OF_MONTH,
-    days_in_month: DAYS_IN_MONTH,
     services,
     totals,
   };

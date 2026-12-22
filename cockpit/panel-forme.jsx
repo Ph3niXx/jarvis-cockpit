@@ -13,7 +13,10 @@ const { useState: useFmState, useMemo: useFmMemo, useEffect: useFmEffect } = Rea
 const FORME_TAB_KEY = "forme.tab";
 
 // ── Sparkline util ──────────────────────────────────
-function Sparkline({ data, w = 64, h = 24, color, range }) {
+// Préfixe Fm : tous les scripts Babel partagent la portée globale, et un
+// `Sparkline` déclaré ici écrasait celui de home.jsx (cartes de signaux du
+// Brief sans courbe). tests/test_global_names.mjs interdit le retour.
+function FmSparkline({ data, w = 64, h = 24, color, range }) {
   if (!data || data.length < 2) return null;
   const vals = data.map((d) => d.value);
   const min = range ? range[0] : Math.min(...vals);
@@ -693,7 +696,7 @@ function PanelForme({ data, onNavigate }) {
                 <div className="fm-hero-comp-cell">
                   <div className="fm-hero-comp-key">Poids</div>
                   <div className="fm-hero-comp-val">{FD.today.weight.toFixed(1)}<small>kg</small></div>
-                  {spark && spark.weight.length > 1 && <Sparkline data={spark.weight} color="var(--brand)" w={80} h={20} />}
+                  {spark && spark.weight.length > 1 && <FmSparkline data={spark.weight} color="var(--brand)" w={80} h={20} />}
                   {FD.today.weight_delta_month != null && (
                     <div className={`fm-hero-comp-delta ${FD.today.weight_delta_month < 0 ? "up" : FD.today.weight_delta_month > 0 ? "down" : "flat"}`}>
                       {FD.today.weight_delta_month > 0 ? "+" : ""}{FD.today.weight_delta_month.toFixed(1)} kg / 30j
@@ -705,7 +708,7 @@ function PanelForme({ data, onNavigate }) {
                 <div className="fm-hero-comp-cell">
                   <div className="fm-hero-comp-key">Masse grasse</div>
                   <div className="fm-hero-comp-val">{FD.today.fat_pct.toFixed(1)}<small>%</small></div>
-                  {spark && spark.fat.length > 1 && <Sparkline data={spark.fat} color="#b43a3a" w={80} h={20} />}
+                  {spark && spark.fat.length > 1 && <FmSparkline data={spark.fat} color="#b43a3a" w={80} h={20} />}
                   {FD.today.fat_delta_month != null && (
                     <div className={`fm-hero-comp-delta ${FD.today.fat_delta_month < 0 ? "up" : "down"}`}>
                       {FD.today.fat_delta_month > 0 ? "+" : ""}{FD.today.fat_delta_month.toFixed(1)} pt / 30j
@@ -717,7 +720,7 @@ function PanelForme({ data, onNavigate }) {
                 <div className="fm-hero-comp-cell">
                   <div className="fm-hero-comp-key">Muscle</div>
                   <div className="fm-hero-comp-val">{FD.today.muscle_kg.toFixed(1)}<small>kg</small></div>
-                  {spark && spark.muscle.length > 1 && <Sparkline data={spark.muscle} color="#2d7a4e" w={80} h={20} />}
+                  {spark && spark.muscle.length > 1 && <FmSparkline data={spark.muscle} color="#2d7a4e" w={80} h={20} />}
                   {FD.today.muscle_delta_month != null && (
                     <div className={`fm-hero-comp-delta ${FD.today.muscle_delta_month > 0 ? "up" : FD.today.muscle_delta_month < 0 ? "down" : "flat"}`}>
                       {FD.today.muscle_delta_month > 0 ? "+" : ""}{FD.today.muscle_delta_month.toFixed(1)} kg / 30j

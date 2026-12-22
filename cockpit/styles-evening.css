@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════
-   COCKPIT — MIROIR DU SOIR
-   Récap réflexif quotidien 19h. Mise en page douce, lecture lente.
+   COCKPIT · MIROIR DU SOIR
+   Récap réflexif quotidien, écrit le soir et relu le lendemain.
+   Mise en page douce, lecture lente.
    ═══════════════════════════════════════════════════════════════ */
 
 .evening {
@@ -68,6 +69,12 @@
 .evening-body strong {
   font-weight: 600;
   color: var(--tx);
+}
+
+/* Journée silencieuse : le gabarit de la routine, affiché en retrait. */
+.evening--silent .evening-body {
+  color: var(--tx2);
+  font-style: italic;
 }
 
 .evening-loading-text,

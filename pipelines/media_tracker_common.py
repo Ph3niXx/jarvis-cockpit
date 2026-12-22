@@ -7,9 +7,14 @@ spécifique à une API reste dans le pipeline qui la porte.
 
 Extrait de pipelines/anime_tracker_sync.py sans réécriture — voir
 tests/test_media_tracker_common.py qui verrouille le comportement.
+
+CONFIDENTIALITÉ : le dépôt est public, les journaux d'Actions aussi. Les
+pipelines n'impriment que des identifiants opaques et des compteurs
+(log_label) ; les titres ne sortent qu'avec --verbose, en local.
 """
 import os
 import sys
+from datetime import datetime, timezone
 
 import requests
 
@@ -45,9 +50,60 @@ def sb_patch(url, headers, table, qs, body):
     r.raise_for_status()
 
 
+def sb_delete(url, headers, table, qs):
+    r = requests.delete(f"{url}/rest/v1/{table}?{qs}", headers=headers, timeout=30)
+    r.raise_for_status()
+
+
+def has_column(url, headers, table, column):
+    """Vrai si `column` existe dans `table`.
+
+    Sert à écrire une colonne ajoutée par une migration pas encore appliquée
+    (sql/039_media_date_precision.sql) SANS casser le sync : PostgREST répond
+    400 sur une colonne inconnue, et un upsert qui la porterait échouerait en
+    entier. Tant que la migration n'est pas là, le sync se comporte comme avant.
+    """
+    r = requests.get(f"{url}/rest/v1/{table}?select={column}&limit=1", headers=headers, timeout=30)
+    if r.status_code == 200:
+        return True
+    if r.status_code == 400:
+        return False
+    r.raise_for_status()
+    return False
+
+
+# ── Journaux publics ────────────────────────────────────────────
+def short_id(value):
+    """Début d'un uuid : assez pour retrouver la ligne en base, opaque ailleurs."""
+    return str(value or "?").replace("-", "")[:8]
+
+
+def log_label(franchise, verbose=False):
+    """Libellé d'une franchise dans les journaux.
+
+    Par défaut un identifiant opaque (début de l'uuid Supabase) : les journaux
+    d'Actions d'un dépôt public sont lisibles par tout compte GitHub, et une
+    liste de titres y republiait chaque jour la bibliothèque. Le titre ne sort
+    qu'avec --verbose, pour un diagnostic local.
+    """
+    fid = f"franchise {short_id(franchise.get('id'))}"
+    if not verbose:
+        return fid
+    title = franchise.get("title_english") or franchise.get("title_romaji")
+    return f"{fid} ({title})" if title else fid
+
+
 # ── Détection d'événements ──────────────────────────────────────
 def diff_events(franchise, old_by_source_id, fresh_rows):
-    """Compare l'état DB aux lignes fraîches -> [(event_type, title, event_date, source_id)]."""
+    """Compare l'état DB aux lignes fraîches -> [(event_type, title, event_date, source_id)].
+
+    `date_announced` part quand une date apparaît, et aussi quand une date
+    floue (mois ou année seuls) devient une date au jour, à condition que les
+    deux lignes portent start_date_precision (sql/039). Sans la colonne, rien
+    ne change : un report de date ne redéclenche toujours rien.
+    La date n'est plus recopiée en fin de titre (« Date annoncée : X », un tiret, la date ISO) :
+    elle vit dans event_date et s'affichait deux fois dans le Brief.
+    """
     events = []
     for row in fresh_rows:
         sid = row["source_id"]
@@ -61,5 +117,33 @@ def diff_events(franchise, old_by_source_id, fresh_rows):
         if old.get("airing_status") != "RELEASING" and row.get("airing_status") == "RELEASING":
             events.append(("airing_started", f"Diffusion commencée : {label}", row.get("start_date"), sid))
         if not old.get("start_date") and row.get("start_date"):
-            events.append(("date_announced", f"Date annoncée : {label} — {row['start_date']}", row["start_date"], sid))
+            events.append(("date_announced", f"Date annoncée : {label}", row["start_date"], sid))
+        elif (row.get("start_date") and row.get("start_date_precision") == "day"
+              and old.get("start_date_precision") in ("month", "year")):
+            events.append(("date_announced", f"Date précisée : {label}", row["start_date"], sid))
     return events
+
+
+def release_rows(franchise_id, events, id_by_sid, old_by_source_id, now_iso=None):
+    """Lignes media_releases à écrire -> (à insérer, à rafraîchir).
+
+    Une date PRÉCISÉE réutilise le type date_announced, déjà présent pour
+    l'entrée (UNIQUE(entry_id, event_type)) : une insertion qui ignore les
+    doublons la perdrait. Elle part donc dans le second lot, écrit en fusion,
+    avec detected_at remis à maintenant et acknowledged à faux : l'événement
+    réapparaît dans le bandeau et dans le Brief.
+    """
+    now_iso = now_iso or datetime.now(timezone.utc).isoformat()
+    fresh, refreshed = [], []
+    for (etype, title, edate, sid) in events:
+        entry_id = id_by_sid.get(sid)
+        if not entry_id:
+            continue
+        row = {"franchise_id": franchise_id, "entry_id": entry_id, "event_type": etype,
+               "title": title, "event_date": edate}
+        old = old_by_source_id.get(sid)
+        if etype == "date_announced" and old is not None and old.get("start_date"):
+            refreshed.append({**row, "detected_at": now_iso, "acknowledged": False})
+        else:
+            fresh.append(row)
+    return fresh, refreshed

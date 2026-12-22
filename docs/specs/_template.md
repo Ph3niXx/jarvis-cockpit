@@ -41,9 +41,9 @@ Format bullet : **[Nom]** : [ce que l'utilisateur voit] + [ce qu'il peut faire] 
 <Tables Supabase concernées, colonnes clés, volumétrie>
 
 ## Back — pipelines qui alimentent
-- Daily pipeline → <étapes/modules concernés>
-- Weekly pipeline → <idem>
-- Jarvis (local) → <idem>
+- Daily pipeline (main.py) → <étapes/modules concernés>
+- Pipelines dédiés (pipelines/*.py, GitHub Actions) → <idem>
+- Routines distantes / Edge Functions → <idem>
 
 ## Appels externes
 <API externes, endpoints, clés utilisées, fréquence>

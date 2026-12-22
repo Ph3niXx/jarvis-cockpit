@@ -22,6 +22,10 @@ permissions:
 jobs:
   health:
     runs-on: ubuntu-latest
+    # Un contrôle normal dure moins d'une minute (une vingtaine de briques, deux
+    # à trois appels chacune). Sans plafond, un appel bloqué occuperait le
+    # runner six heures, la valeur par défaut de GitHub.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 

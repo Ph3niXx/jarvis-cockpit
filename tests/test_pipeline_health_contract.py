@@ -25,6 +25,19 @@ Six extensions, six façons de mal tourner :
    déjà en base survivait : un pipeline retiré restait `failing` pour toujours
    dans le bandeau, sans plus aucun run pour le repasser au vert.
 
+Quatre de plus le 2026-11-24 :
+
+7. Un run rouge dont les données sont à jour n'est plus `failing` mais
+   `degraded` : daily_digest annonçait des « données figées » sur douze
+   onglets alors que ses articles étaient du jour.
+8. Une pause déclarée (`status: paused`) se montre au lieu de disparaître :
+   Strava était absent de Santé depuis août.
+9. Tant que la migration sql/040 n'est pas appliquée, la base refuse ces
+   deux statuts et un seul refus fait échouer TOUT l'upsert : le contrôle
+   doit alors réécrire dans l'ancien vocabulaire, pas geler la table.
+10. Une brique figée dit si GitHub a désactivé son workflow, au lieu de
+    supposer que « le cron ne se déclenche plus ».
+
 Run: python tests/test_pipeline_health_contract.py
 """
 import sys
@@ -113,7 +126,7 @@ KO_RUN = {"last_run_at": "2026-08-20T06:04:00+00:00", "last_run_conclusion": "fa
           "last_success_at": "2026-05-01T06:04:00+00:00", "consecutive_failures": 3}
 
 check("aucun run decisif => unknown", ph.verdict(NO_RUN, None, None), "unknown")
-check("run en echec => failing", ph.verdict(KO_RUN, 1.0, 30), "failing")
+check("run en echec, donnee perimee => failing", ph.verdict(KO_RUN, 99.0, 30), "failing")
 check("run vert, donnee fraiche => ok", ph.verdict(OK_RUN, 1.0, 30), "ok")
 check("run vert, donnee perimee => stale", ph.verdict(OK_RUN, 99.0, 30), "stale")
 check("run vert, pas de seuil => ok (jamais sanctionne)",
@@ -180,8 +193,8 @@ row2 = ph.build_row(
     NO_RUN, last_seen=None, age_hours=200.0, status="stale", now="NOW",
 )
 check("remediation absente => None", row2["remediation"], None)
-check("cause d'une routine distante figee",
-      row2["last_error"], "Aucune écriture dans job_scans depuis 200.0 h")
+check("cause d'une routine distante figee (en jours au-dela de 48 h)",
+      row2["last_error"], "Aucune écriture dans job_scans depuis 8 j")
 
 
 print("-- build_row : les cinq champs d'execution transitent integralement")
@@ -234,7 +247,7 @@ row4 = ph.build_row(SANS_TABLE, OK_RUN, last_seen=None, age_hours=None,
                     status="stale", now="NOW", run_age_hours=400.0)
 check("la cause designe le declencheur disparu, pas la table",
       row4["last_error"],
-      "Aucun run depuis 400.0 h (seuil : 192 h) — le cron ne se déclenche plus")
+      "Aucun run depuis 16 j (seuil : 8 j) : le cron ne se déclenche plus")
 # La colonne n'existe pas dans pipeline_health (migrations 023 + 032) : l'y
 # envoyer ferait echouer tout l'upsert en PGRST204. Le seuil sert au verdict
 # et a la phrase de cause, il ne transite pas en base.
@@ -248,7 +261,7 @@ row5 = ph.build_row(
     OK_RUN, last_seen=None, age_hours=99.0, status="stale", now="NOW",
     run_age_hours=2.0)
 check("run recent : la cause reste la table qui ne bouge plus",
-      row5["last_error"], "Runs au vert mais articles n'a rien reçu depuis 99.0 h")
+      row5["last_error"], "Runs au vert mais articles n'a rien reçu depuis 4 j")
 
 
 print("-- build_row : le compteur d'echecs ne se fait pas passer pour exact")
@@ -375,6 +388,285 @@ try:
           ph.prune_health("https://sb.test", "key", ["daily_digest"]), [])
 finally:
     ph.requests.delete = real_delete
+
+
+print("-- verdict : run rouge, donnees a jour => degraded (le cas daily_digest)")
+
+# Releve du 2026-11-21 : daily_digest rouge depuis septembre (flux muet puis
+# mail refuse), articles du jour a 16.6 h pour un seuil de 30 h. La ligne
+# disait « failing » et le Brief annoncait « 1 source figee » chaque jour.
+check("run rouge, donnee sous le seuil => degraded", ph.verdict(KO_RUN, 16.6, 30), "degraded")
+check("run rouge, donnee pile au seuil => degraded (seuil inclus)",
+      ph.verdict(KO_RUN, 30.0, 30), "degraded")
+check("run rouge, donnee au-dela du seuil => failing", ph.verdict(KO_RUN, 30.1, 30), "failing")
+# Sans seuil, « a jour » ne veut rien dire : withings_sync (pilote par
+# l'activite, max_age_hours nul) reste une panne franche.
+check("run rouge, fraicheur jamais sanctionnee => failing",
+      ph.verdict(KO_RUN, 1.0, None), "failing")
+check("run rouge, aucune mesure de fraicheur => failing",
+      ph.verdict(KO_RUN, None, 30), "failing")
+check("run rouge, donnee fraiche, meme tres vieux run => degraded",
+      ph.verdict(KO_RUN, 2.0, 30, run_age_hours=5000.0, max_run_age_hours=192), "degraded")
+check("data_is_fresh exige seuil ET mesure",
+      [ph.data_is_fresh(1.0, 30), ph.data_is_fresh(None, 30), ph.data_is_fresh(1.0, None)],
+      [True, False, False])
+
+
+print("-- verdict : une pause declaree prime sur tout")
+
+check("pause + run rouge => paused, pas failing",
+      ph.verdict(KO_RUN, 900.0, None, paused=True), "paused")
+check("pause + aucun run => paused, pas unknown",
+      ph.verdict(NO_RUN, None, None, paused=True), "paused")
+check("routine distante en pause => paused",
+      ph.verdict(NO_RUN, None, 96, remote=True, has_probe=True, paused=True), "paused")
+check("sans pause, rien ne change", ph.verdict(OK_RUN, 1.0, 30, paused=False), "ok")
+
+
+print("-- build_row : les phrases des deux nouveaux statuts")
+
+DIGEST = {"id": "daily_digest", "name": "Veille IA quotidienne", "remote": False,
+          "health": {"domain": "veille_ia", "panels": ["brief"], "table": "articles",
+                     "date_column": "fetch_date", "max_age_hours": 30}}
+PLAFOND_KO = {**KO_RUN, "consecutive_failures": ph.RUNS_TO_INSPECT}
+row_d = ph.build_row(DIGEST, PLAFOND_KO, last_seen="2026-11-21", age_hours=16.6,
+                     status="degraded", now="NOW")
+check("degraded : le statut est ecrit tel quel", row_d["status"], "degraded")
+check("degraded : la cause garde le compte d'echecs",
+      row_d["last_error"].startswith("Dernier run : failure (au moins 15 échecs d'affilée)"), True)
+check("degraded : la cause dit que les donnees sont a jour, chiffres compris",
+      row_d["last_error"].endswith(
+          "Données à jour malgré tout : articles a reçu des lignes il y a 16,6 h (seuil : 30 h)"),
+      True)
+
+STRAVA = {"id": "strava_sync", "name": "Strava activités", "remote": False, "paused": True,
+          "health": {"domain": "perso", "panels": ["perf"], "table": "strava_activities",
+                     "date_column": "start_date", "paused_since": "2026-08-25",
+                     "paused_reason": "les appels à l'API Strava sont\n  réservés aux abonnés.",
+                     "remediation": "Souscrire un abonnement."}}
+row_p = ph.build_row(STRAVA, KO_RUN, last_seen="2026-06-30", age_hours=3500.0,
+                     status="paused", now="NOW")
+check("paused : depuis quand et pourquoi, sur une ligne",
+      row_p["last_error"],
+      "En pause depuis le 25 août 2026 : les appels à l'API Strava sont réservés aux abonnés.")
+check("paused : le geste de reprise est recopie", row_p["remediation"], "Souscrire un abonnement.")
+check("paused : la derniere donnee reste datee", row_p["data_last_seen"], "2026-06-30")
+check("pause sans date", ph.pause_sentence({"paused_reason": "Raison."}), "En pause : Raison.")
+check("pause sans raison", ph.pause_sentence({}), "En pause (cron retiré, reprise manuelle)")
+
+
+print("-- build_row : un workflow desactive se nomme")
+
+BACKUP = {"id": "backup_supabase", "name": "Sauvegarde", "remote": False,
+          "health": {"domain": "socle", "panels": [], "impact": "x", "max_run_age_hours": 192}}
+row_w = ph.build_row(BACKUP, OK_RUN, last_seen=None, age_hours=None, status="stale",
+                     now="NOW", run_age_hours=1571.1, workflow_state="disabled_manually")
+check("desactive a la main : la vraie cause, pas une supposition",
+      row_w["last_error"],
+      "Workflow désactivé à la main sur GitHub : aucun run depuis 65 j. "
+      "Le réactiver dans l'onglet Actions du dépôt")
+row_i = ph.build_row(BACKUP, OK_RUN, last_seen=None, age_hours=None, status="stale",
+                     now="NOW", run_age_hours=1571.1, workflow_state="disabled_inactivity")
+check("desactive par GitHub pour inactivite : dit comme tel",
+      "60 jours sans activité" in row_i["last_error"], True)
+row_a = ph.build_row(BACKUP, OK_RUN, last_seen=None, age_hours=None, status="stale",
+                     now="NOW", run_age_hours=1571.1, workflow_state="active")
+check("workflow actif : la phrase du declencheur reste",
+      row_a["last_error"], "Aucun run depuis 65 j (seuil : 8 j) : le cron ne se déclenche plus")
+row_r = ph.build_row({"id": "r", "name": "R", "remote": True,
+                      "health": {"domain": "business", "panels": ["jobs"], "table": "job_scans"}},
+                     NO_RUN, last_seen=None, age_hours=200.0, status="stale", now="NOW",
+                     workflow_state="disabled_manually")
+check("une routine distante n'a pas de workflow a incriminer",
+      row_r["last_error"], "Aucune écriture dans job_scans depuis 8 j")
+
+
+print("-- fmt_hours / fmt_date_fr")
+
+check("heures entieres sans decimale", ph.fmt_hours(30), "30 h")
+check("virgule decimale", ph.fmt_hours(16.6), "16,6 h")
+check("jours au-dela de 48 h", ph.fmt_hours(48.0), "2 j")
+check("valeur absente", ph.fmt_hours(None), "?")
+check("jamais zero heure", ph.fmt_hours(0.2), "moins d'1 h")
+check("date lisible", ph.fmt_date_fr("2026-08-25"), "25 août 2026")
+check("date illisible rendue telle quelle", ph.fmt_date_fr("bientôt"), "bientôt")
+
+
+print("-- github_workflow_state")
+
+class FakeJSON:
+    def __init__(self, payload):
+        self._payload = payload
+    def raise_for_status(self):
+        pass
+    def json(self):
+        return self._payload
+
+seen_urls = []
+ph.requests.get = lambda url, headers=None, params=None, timeout=None: (
+    seen_urls.append(url) or FakeJSON({"state": "disabled_manually"}))
+try:
+    check("etat lu sur l'API",
+          ph.github_workflow_state("o/r", "tok", ".github/workflows/backup-supabase.yml"),
+          "disabled_manually")
+    check("par le nom de fichier du workflow",
+          seen_urls[-1], "https://api.github.com/repos/o/r/actions/workflows/backup-supabase.yml")
+    check("sans fichier de workflow, aucun appel",
+          (ph.github_workflow_state("o/r", "tok", ""), len(seen_urls)), (None, 1))
+    ph.requests.get = boom
+    check("API muette => None", ph.github_workflow_state("o/r", "tok", "x.yml"), None)
+finally:
+    ph.requests.get = real_get
+
+
+print("-- load_pipelines : la pause entre, le brouillon reste dehors")
+
+import tempfile  # noqa: E402
+
+PAUSE_YAML = """
+pipelines:
+  - id: en_pause
+    status: paused
+    workflow_file: ".github/workflows/tests.yml"
+    health: {domain: perso, panels: [perf], paused_reason: "Raison."}
+  - id: brouillon
+    status: draft
+    health: {domain: perso, panels: [perf]}
+  - id: actif
+    status: active
+    health: {domain: socle, panels: [], impact: "x"}
+external_routines:
+  - id: routine_en_pause
+    status: paused
+    health: {domain: business, panels: [jobs]}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "pipelines.yaml"
+    path.write_text(PAUSE_YAML, encoding="utf-8")
+    ph.PIPELINES_YAML = path
+    try:
+        loaded = {p["id"]: p for p in ph.load_pipelines()}
+    finally:
+        ph.PIPELINES_YAML = real_yaml
+check("pause et actif charges, brouillon exclu", sorted(loaded),
+      ["actif", "en_pause", "routine_en_pause"])
+check("la pause est marquee", (loaded["en_pause"]["paused"], loaded["actif"]["paused"]), (True, False))
+check("une routine distante peut etre en pause",
+      (loaded["routine_en_pause"]["remote"], loaded["routine_en_pause"]["paused"]), (True, True))
+
+
+print("-- upsert_health : la contrainte CHECK se reconnait")
+
+class FakePost:
+    def __init__(self, status, text):
+        self.status_code = status
+        self.text = text
+
+real_post = ph.requests.post
+try:
+    ph.requests.post = lambda *a, **k: FakePost(
+        400, '{"code":"23514","message":"new row for relation \\"pipeline_health\\" violates '
+             'check constraint \\"pipeline_health_status_check\\""}')
+    try:
+        ph.upsert_health("https://sb.test", "key", [{"pipeline_id": "x", "status": "degraded"}])
+        got = "aucune exception"
+    except ph.StatusVocabularyError:
+        got = "StatusVocabularyError"
+    check("violation de CHECK => StatusVocabularyError", got, "StatusVocabularyError")
+
+    ph.requests.post = lambda *a, **k: FakePost(500, "boom")
+    try:
+        ph.upsert_health("https://sb.test", "key", [{"pipeline_id": "x", "status": "ok"}])
+        got = "aucune exception"
+    except ph.StatusVocabularyError:
+        got = "StatusVocabularyError"
+    except RuntimeError:
+        got = "RuntimeError"
+    check("toute autre erreur reste une RuntimeError", got, "RuntimeError")
+finally:
+    ph.requests.post = real_post
+
+
+print("-- legacy_rows : l'ancien vocabulaire, sans rien inventer")
+
+MIX = [{"pipeline_id": "a", "status": "degraded"}, {"pipeline_id": "b", "status": "paused"},
+       {"pipeline_id": "c", "status": "stale"}, {"pipeline_id": "d", "status": "ok"}]
+legacy = ph.legacy_rows(MIX)
+check("degraded redevient failing, la pause est ecartee",
+      [(r["pipeline_id"], r["status"]) for r in legacy],
+      [("a", "failing"), ("c", "stale"), ("d", "ok")])
+check("les lignes d'origine ne sont pas modifiees", MIX[0]["status"], "degraded")
+
+
+print("-- main : le repli si la migration 040 manque, et l'alarme sans les nouveaux statuts")
+
+CATALOGUE = [
+    {"id": "daily_digest", "name": "Veille", "remote": False, "paused": False,
+     "workflow_file": "daily_digest.yml",
+     "health": {"domain": "veille_ia", "panels": ["brief"], "table": "articles",
+                "date_column": "fetch_date", "max_age_hours": 30}},
+    {"id": "strava_sync", "name": "Strava", "remote": False, "paused": True,
+     "workflow_file": "strava-sync.yml",
+     "health": {"domain": "perso", "panels": ["perf"], "paused_reason": "Raison."}},
+    {"id": "withings_sync", "name": "Withings", "remote": False, "paused": False,
+     "workflow_file": "withings-sync.yml",
+     "health": {"domain": "perso", "panels": ["perf"], "table": "withings_measurements",
+                "date_column": "measure_date"}},
+]
+calls = {"upsert": [], "prune": None, "alert": None}
+
+
+def fake_upsert(url, key, rows):
+    calls["upsert"].append([r["status"] for r in rows])
+    if any(r["status"] in ("degraded", "paused") for r in rows):
+        raise ph.StatusVocabularyError("23514")
+
+
+saved = {name: getattr(ph, name) for name in (
+    "load_pipelines", "collect_run_info", "data_freshness", "previous_degraded",
+    "upsert_health", "prune_health", "sync_alert_issue", "github_workflow_state")}
+saved_argv = sys.argv
+import os  # noqa: E402
+saved_env = {k: os.environ.get(k) for k in
+             ("SUPABASE_URL", "SUPABASE_SERVICE_KEY", "GITHUB_TOKEN", "GITHUB_REPOSITORY")}
+try:
+    ph.load_pipelines = lambda: CATALOGUE
+    ph.collect_run_info = lambda repo, tok, wf: KO_RUN
+    ph.data_freshness = lambda url, key, table, col, flt=None: (
+        ph.datetime.now(ph.timezone.utc) if table == "articles"
+        else ph.parse_ts("2026-04-23"))
+    ph.previous_degraded = lambda url, key: {"daily_digest", "withings_sync"}
+    ph.upsert_health = fake_upsert
+    ph.prune_health = lambda url, key, ids: calls.__setitem__("prune", sorted(ids)) or []
+    ph.sync_alert_issue = lambda repo, tok, rows, degraded, previously_degraded=None: \
+        (calls.__setitem__("alert", (sorted(degraded), {r["pipeline_id"]: r["status"] for r in rows})),
+         calls.__setitem__("previously", sorted(previously_degraded or [])))
+    ph.github_workflow_state = lambda *a: None
+    sys.argv = ["pipeline_health.py"]
+    os.environ.update({"SUPABASE_URL": "https://sb.test", "SUPABASE_SERVICE_KEY": "k",
+                       "GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r"})
+    code = ph.main()
+finally:
+    for name, fn in saved.items():
+        setattr(ph, name, fn)
+    sys.argv = saved_argv
+    for k, v in saved_env.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+check("le controle sort en 0", code, 0)
+check("premier essai avec les nouveaux statuts, second dans l'ancien vocabulaire",
+      calls["upsert"], [["degraded", "paused", "failing"], ["failing", "failing"]])
+check("l'elagage epargne ce qui a ete ecrit, et seulement ca",
+      calls["prune"], ["daily_digest", "withings_sync"])
+check("l'alarme ne compte que failing et stale", calls["alert"][0], ["withings_sync"])
+check("repli : un degraded relu comme failing ne declenche pas de transition",
+      calls["previously"], ["withings_sync"])
+check("l'alerte voit quand meme les vrais statuts du jour",
+      calls["alert"][1], {"daily_digest": "degraded", "strava_sync": "paused",
+                          "withings_sync": "failing"})
 
 
 print()

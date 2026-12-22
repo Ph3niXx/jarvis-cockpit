@@ -1,116 +1,129 @@
 # Brief du jour
 
-> Page d'atterrissage matinale : synthèse IA du jour + top 3 + signaux faibles + radar gap + semaine en cours, en une seule page de consultation.
+> Écran d'atterrissage : un poste de pilotage (chaîne, Jobs, ce soir, agenda des sorties, miroir de la veille), puis la synthèse IA entière, la dernière sélection datée et les signaux de la semaine.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-C'est le premier écran à l'ouverture du cockpit (route `"brief"`, panel par défaut dans [app.jsx:154](cockpit/app.jsx:154)). Il rassemble quatre vues synthétiques pour décider quoi lire en priorité ce matin sans scroller 20 onglets : **hero** (paragraphe de synthèse + stats macro), **top 3 incontournables**, **4 signaux faibles** (new/rising en priorité), **radar compétences** avec le prochain gap à combler, et **bilan de la semaine** en heatmap barres.
+C'est le premier écran à l'ouverture du cockpit (route `"brief"`, panel par défaut de [app.jsx](cockpit/app.jsx)) et le seul ouvert tous les jours (272 ouvertures en 90 jours). L'usage réel l'a montré : on y atterrit, puis on part vers la chaîne Once Upon a Nerd (53 départs sur 30 jours), Jobs Radar (8) ou la Médiathèque (2). Le Brief porte donc d'abord un **poste de pilotage** qui résume ces trois univers en cartes cliquables, puis la veille IA : **synthèse** du dernier brief valide (paragraphe entier et liste « Ce qui change pour toi »), **dernière sélection** raisonnée, datée, et **signaux de la semaine** avec leur courbe sur huit semaines. Toute mention de temps (« d'hier », « cette semaine », une heure) vient de la date portée par la donnée : le brief n'arrive pas à heure fixe (GitHub retarde le pipeline de plusieurs heures), et l'écran n'en promet aucune.
 
 ## Parcours utilisateur
-1. À l'ouverture du cockpit, la page Brief du jour s'affiche par défaut — les données du matin sont déjà chargées avant que l'interface apparaisse.
-2. Si des licences suivies ont du nouveau — annonce, date connue, sortie ou annulation —, un encart discret tout en haut de page (au-dessus même de la synthèse du jour, dans les deux vues) le résume : jusqu'à trois événements, chacun avec sa pastille de type. Un clic sur la coche le marque comme vu ; un bouton dédié arrête le suivi de la licence concernée pour ne plus recevoir d'alerte sur ses suites. Sans nouveauté, rien ne s'affiche.
-3. L'utilisateur lit le paragraphe de synthèse en tête de page pour se situer sur l'actualité IA du jour. Lorsqu'il revient en moins de 18 h et que de nouvelles publications sont arrivées depuis, le titre principal bascule directement en "X nouveautés depuis Yh" et liste les premiers articles non vus (source, titre tronqué, score de pertinence) ; un bouton "Lire les X nouveautés" amène droit au Top du jour, et la synthèse éditoriale complète reste accessible derrière un bouton repliable "Voir le brief macro complet".
-4. Option : clic sur **Lecture audio** pour faire lire la synthèse à voix haute en français, mains-libres en début de journée.
-5. Clic sur "Lire les 3 incontournables" pour basculer vers le Top du jour, ou clic direct sur une carte du top pour ouvrir l'article en onglet externe (marqué lu automatiquement).
-6. Scan des quatre signaux faibles (nouveau / en hausse / stable / en baisse) pour voir ce qui bouge dans la veille.
-7. Coup d'œil au radar compétences et à l'encart "Ton prochain gap à combler" qui propose un challenge associé en un clic.
-8. Lecture finale du bilan de la semaine : heatmap 7 jours des articles lus par jour et compteurs (articles lus, gardés, streak).
-9. Bouton "Tout marquer lu" pour valider les trois incontournables comme lus d'un coup ; un bandeau discret en bas d'écran confirme l'action et propose un "Annuler" pendant six secondes au cas où le clic était involontaire.
-10. Option : pour un article intéressant mais pas pour ce matin, clic sur le bouton horloge "Reporter" → la carte se grise et l'article ressort en tête du top trois jours plus tard.
-11. Quand l'utilisateur revient cinq fois par jour et que le format macro lui prend trop de place, un petit bouton "Compact" en haut à droite du hero le réduit immédiatement à un format dense. Sa préférence est conservée d'une visite à l'autre — un clic sur "Plein" suffit à retrouver le format découverte.
+1. À l'ouverture du cockpit, le Brief du jour s'affiche par défaut ; le poste de pilotage se remplit un instant après, sans retarder la page.
+2. Coup d'œil au poste de pilotage, en tête de page. La carte Chaîne dit comment l'épisode d'hier démarre sur chaque réseau (vues à J+1, au-dessus, dans la norme ou en dessous des épisodes précédents), signale ce qui cloche (publication en échec, post supprimé, réseau resté à 0 vue) et jusqu'à quand des posts sont programmés. La carte Jobs Radar compte les offres à trancher depuis la dernière visite de l'onglet et les candidatures restées sans nouvelle. À partir de 17 h, la carte Ce soir reprend la proposition de la Médiathèque. L'agenda aligne les prochaines sorties (épisodes, premières, films, jeux) avec leur compte à rebours. Le miroir de la veille se déplie d'un clic. Un clic sur une carte ouvre l'onglet concerné ; une carte sans rien à dire n'apparaît pas.
+3. Lecture de la synthèse : le sur-titre dit de quel jour elle date (« Synthèse du jour », « Brief d'hier ») et combien d'articles elle couvre ; le titre est la date du brief ; le paragraphe est affiché en entier, suivi de la liste « Ce qui change pour toi ». Si le dernier brief a échoué, la synthèse précédente est servie et le sur-titre le dit. Sur téléphone, la synthèse se replie après six lignes derrière « Lire toute la synthèse ».
+4. Option : clic sur **Lecture audio** pour entendre la synthèse et sa liste en français, mains libres.
+5. Lecture de la sélection : le bloc dit de quand elle date (« Sélection d'hier · la nouvelle arrive dans la journée »). Un clic sur une carte ou sur son titre ouvre l'article dans un nouvel onglet et la marque lue ; pouce haut ou pouce bas, avec le motif du rejet.
+6. Quand toute la sélection est lue, le bloc laisse place à « Tu as lu toute la sélection d'hier. », avec « Revoir la sélection » et « Parcourir la veille ».
+7. Scan des signaux de la semaine : nouveaux d'abord, puis en hausse, chacun avec sa courbe sur huit semaines et son écart à la semaine précédente.
+8. Bouton « Tout marqué lu » pour valider la sélection d'un coup ; un bandeau confirme et propose « Annuler » pendant six secondes.
+9. Quand le format plein prend trop de place, le bouton « Compact » du hero le réduit (trois lignes de synthèse) ; la préférence est conservée, « Plein » la rétablit.
+10. En visite récurrente (moins de 18 h après la précédente) avec des articles nouveaux, le titre devient « N nouveautés depuis X h », leurs titres sont listés et la synthèse complète reste derrière « Voir la synthèse complète ».
 
 ## Fonctionnalités
-- **Vote sur la sélection du jour** : chaque article retenu porte le motif pour lequel il a été choisi, et deux boutons pouce haut / pouce bas. Le pouce bas demande *pourquoi* — déjà vu, pas mon sujet, trop superficiel, rien d'actionnable — parce qu'un rejet sans motif n'apprend presque rien. Ces verdicts réécrivent les règles de sélection des jours suivants.
-- **Vue Morning Card** : un toggle "Morning Card / Brief complet" persiste le mode choisi. En Morning Card, la page n'affiche que trois choses numérotées (article du jour, signal qui monte, prochain gap à combler) avec un seul CTA chacune — format minute pour les matins serrés. Bascule libre vers le Brief complet à tout moment.
-- **Sorties jeux vidéo** : au-dessus de la synthèse du jour, dans les deux vues (Morning Card et Brief complet), un encart signale les nouveautés des licences suivies — jusqu'à trois événements affichés à la fois, chacun avec une pastille qui précise s'il s'agit d'une annonce, d'une date connue, d'une sortie ou d'une annulation. Un événement reste visible un mois après sa détection, une annonce de jeu restant pertinente plus longtemps qu'une sortie d'épisode. Un bouton coche marque l'événement comme vu ; un second arrête le suivi de la licence concernée, qui cesse alors d'alerter sur ses prochaines suites. Sans nouveauté, l'encart ne s'affiche pas. **Sept événements sont en attente au 2026-08-13**, tous des jeux à venir dans des licences suivies — de Marvel's Wolverine à une suite de Mass Effect encore sans date.
-- **Synthèse du jour** : un paragraphe éditorial en tête de page qui résume l'actualité IA du jour, avec deux raccourcis vers le Top du jour et la Veille complète. Quand l'utilisateur revient au cockpit après plus d'une demi-heure, le sur-titre bascule en "Depuis ta dernière visite — Xh" et compte les nouveaux articles arrivés depuis, pour positionner la lecture comme un delta plutôt qu'un récap quotidien.
-- **Mode "nouveautés" — visite récurrente** : si la dernière visite remonte à moins de 18 h et qu'au moins un nouvel article est tombé depuis, le titre principal bascule en "X nouveautés depuis Yh." et la page liste directement les premiers articles non vus (source en capitales, titre tronqué et score de pertinence) — jusqu'à quatre éléments visibles, plus un indicateur "+ N plus" en cas de fournée plus volumineuse. Le bouton d'action principal change pour "Lire les X nouveautés" et amène droit au Top du jour. La synthèse éditoriale classique du matin reste accessible derrière un bouton repliable "Voir le brief macro complet" pour qui veut quand même la relire.
-- **Lecture audio** : un bouton qui lit la synthèse à voix haute en français, avec une estimation du temps de lecture. Utile pour démarrer la journée mains-libres.
-- **À traiter depuis hier** : un grand chiffre dominant en couleur d'accent en colonne de droite du hero, qui agrège les articles non lus et rappelle le nombre de signaux à regarder. Bouton "Commencer la revue" qui amène directement sur le Top du jour. L'heure du prochain brief reste affichée en métadonnée discrète sous le bloc.
-- **Top 3 incontournables** : les trois articles à lire en priorité ce matin, chacun avec son score, sa source, son résumé et ses tags. Un clic sur la carte ouvre l'article et le marque lu — la carte se replie alors automatiquement en une ligne d'environ 56 px (titre tronqué + pastille "✓ Lu" en accent positif), libérant l'espace au-dessus de la ligne de flottaison. Les trois cartes lues prennent ainsi ~170 px au lieu de ~660 px. Un clic-droit (ou appui long sur mobile) sur une carte lue la repasse en non-lue avec animation inverse. Les boutons "Garder", "Demander à Jarvis" et "Reporter" restent visibles en filigrane sur chaque carte (pleine opacité au survol et en tactile) pour rester découvrables sans avoir à survoler.
-- **État "à jour" — zéro positif** : quand l'utilisateur a tout lu/reporté ET que le compteur global d'articles à traiter retombe à zéro, le bloc Top du jour laisse la place à un message valorisant "Tu as fait le tour. Bravo." accompagné de deux idées du carnet (catégorie incubation/maturation, les plus anciennes en haut) cliquables pour basculer directement vers le Carnet d'idées. Un bouton "Ouvrir le carnet" complète. Évite l'écueil des cards grisées identiques quand il ne reste plus rien à faire et redirige l'attention vers le travail de fond.
-- **Reporter un article (snooze)** : un bouton horloge sur chaque carte du top permet de mettre l'article de côté pour 3 jours quand il est intéressant mais pas prioritaire ce matin. La carte se grise immédiatement, l'article disparaît du top à la prochaine ouverture du cockpit, puis remonte automatiquement en tête du top le jour J pour rappel.
-- **Filtre global "Récent · 24h"** : un bouton flottant en haut à droite du cockpit ("Tout" / "Récent · 24h") ne montre que les éléments apparus depuis moins de 24 heures — top-cards datés <24h et signaux flagués "nouveau" ; les autres restent silencieux. En visite récurrente (entre 30 min et 18 h après la dernière), le filtre s'active **automatiquement par défaut** pour ne montrer que ce qui a changé. Si l'utilisateur a explicitement basculé le toggle dans la dernière heure, sa préférence prime ; sinon le défaut "récent" s'applique. Quand le filtre est actif sans que le hero soit en mode delta, un microcopy "Mode récent · seuls les articles < 24h sont visibles. [Voir tout]" apparaît juste sous le hero pour rendre l'état découvrable et donner un escape rapide.
-- **Signaux faibles** : les quatre tendances à surveiller, chacune avec sa courbe sur huit semaines et son delta, pour voir d'un coup d'œil si elle monte, stagne ou redescend.
-- **Radar compétences** : une vue circulaire des axes IA avec les lacunes mises en évidence par des points plus gros, pour repérer les zones à travailler.
-- **Prochain gap à combler** : un bloc à côté du radar qui désigne l'axe le plus faible et propose un raccourci direct vers un challenge ciblé.
-- **Bilan de la semaine** : une mini-heatmap Lundi→Dimanche du nombre d'articles lus chaque jour, complétée par trois compteurs (articles lus, gardés, streak courante).
-- **Tout marquer lu** : un bouton unique pour marquer les trois incontournables comme lus d'un coup, quand on a déjà consulté l'actualité ailleurs. Un bandeau flottant confirme l'action et propose un bouton "Annuler" pendant six secondes pour revenir en arrière en cas de clic involontaire ; passé ce délai, le marquage est définitif.
-- **Signature coûts** : en pied de page, rappel des modèles IA qui alimentent la page (brief quotidien + analyses hebdo) et coût du mois rapporté au budget mensuel.
-- **Sidebar — état zero du streak** : tant que l'utilisateur n'a encore lu aucun article aujourd'hui, le compteur "X j de veille" du pied de sidebar laisse place à un message d'amorçage en italique « Premier jour. Lis 1 article pour démarrer. » au lieu d'afficher un démoralisant « 0 j ». Dès la première lecture, le compteur reprend sa forme classique avec le nombre de jours consécutifs.
-- **Toggle compact/plein du hero** : un petit bouton "Compact / Plein" en pastille discrète dans le coin haut-droit du hero permet de réduire la synthèse à environ 60 % de sa hauteur (titre, paragraphe et padding ramenés à un format plus dense) ou de revenir au format macro initial. Le choix est mémorisé et ré-appliqué à chaque ouverture du cockpit, utile quand on consulte la home plusieurs fois par jour et qu'on n'a plus besoin du format découverte.
+- **Poste de pilotage** : en tête de page, dans les deux vues, une rangée de cartes qui résume ce qu'on vient chercher après l'atterrissage : la chaîne, Jobs Radar, la soirée, les sorties à venir et le miroir de la veille. Il se remplit juste après l'affichage, sans le retarder ; une carte dont la source est vide ou injoignable ne s'affiche pas, et chaque carte ouvre son onglet d'un clic.
+- **Carte Chaîne** : l'épisode publié depuis au moins douze heures (« celui d'hier »), réseau par réseau : ses vues à J+1 (ou « en N h » tant que la journée n'est pas écoulée), un verdict face aux trois épisodes précédents (au-dessus, dans la norme, en dessous) et le statut des posts non publiés. Dessous, les alertes en cours sur trois jours (publication en échec, post supprimé de Buffer, réseau resté à 0 vue, collecte arrêtée) et le stock de posts programmés, avec la date du dernier ; une alerte prévient quand il reste deux jours ou moins.
+- **Carte Jobs Radar** : le nombre d'offres à trancher (score de 7 et plus, arrivées depuis la dernière visite de l'onglet, sept jours au plus), les candidatures sans nouvelle depuis plus de 30 jours et la date du dernier scan. Rien à trancher ni à relancer : la carte disparaît.
+- **Carte Ce soir** : à partir de 17 h et jusqu'à 2 h, la proposition de la Médiathèque (ce qui vient de sortir, ce qu'il faut reprendre, de quoi sortir du lot), avec l'épisode suivant et sa durée, pour le temps disponible choisi ce soir-là dans la Médiathèque.
+- **Agenda des sorties** : une seule frise jeux, anime, films et séries, triée par date d'événement, avec compte à rebours (« demain 18:30 », « dans 17 j ») : prochains épisodes, premières, films et jeux des licences suivies. Seules les dates connues au jour près y entrent ; une licence mise de côté ou plus suivie n'y apparaît pas. Elle remplace les deux anciens encarts de sorties, qui filtraient sur la date de détection et restaient vides.
+- **Miroir de la veille** : le dernier miroir du soir, replié sur sa première phrase, se déplie d'un clic et mène au Miroir du soir. Il n'apparaît pas quand le miroir est le texte « Journée silencieuse » ou qu'il a plus de deux jours.
+- **Synthèse du brief** : le paragraphe de synthèse du dernier brief, en entier, suivi de la liste « Ce qui change pour toi », chapeau en gras pour chaque point. Le titre est la date du brief, le sur-titre dit s'il s'agit du brief du jour ou d'hier, combien d'articles il couvre et son temps de lecture réel. Sur téléphone et en format compact, la synthèse se replie derrière « Lire toute la synthèse ».
+- **Brief en échec** : un brief que la génération a raté (service saturé) n'est jamais affiché comme synthèse ; le Brief sert le dernier brief valide et le dit (« le brief du mardi 24 novembre a échoué »).
+- **Dernière sélection, datée** : les articles choisis pour toi, avec leur « pourquoi toi », leur confiance, leur source et leurs tags. Le matin, c'est la sélection d'hier, annoncée comme telle avec « la nouvelle arrive dans la journée » ; après 18 h sans nouvelle sélection, l'écran le constate au lieu de promettre. Sans sélection récente, les derniers articles arrivés, sans score. Un clic sur une carte ou sur son titre ouvre l'article et le replie en une ligne ; un clic droit le repasse en non lu.
+- **Vote sur la sélection** : deux boutons pouce haut et pouce bas sur chaque article choisi. Le pouce bas demande pourquoi (déjà vu, pas mon sujet, trop superficiel, rien d'actionnable), parce qu'un rejet sans motif n'apprend presque rien. Le vote est rattaché au jour de la sélection votée et réécrit les règles de sélection des jours suivants.
+- **État « à jour »** : seulement quand une sélection existe et qu'elle est entièrement lue, le bloc laisse place à « Tu as lu toute la sélection d'hier. », avec « Revoir la sélection » et « Parcourir la veille ». Plus d'idées de démonstration.
+- **Signaux de la semaine** : les quatre signaux de la semaine la plus récente, nouveaux d'abord puis en hausse, chacun avec son nombre de mentions, sa courbe sur huit semaines (point final creux tant que la semaine est en cours) et son écart réel à la semaine précédente. Le compteur du hero ne compte que cette semaine-là.
+- **Filtre global « Récent · 24h »** : un bouton qui ne montre que ce qui a changé. Il n'apparaît que sur le Brief et les flux de veille, en bas à gauche du contenu sur ordinateur et dans la bande du haut sur téléphone. Il ne s'active jamais tout seul : seul un clic le change, et ce choix est gardé d'une visite à l'autre, sans expiration. Sur le Brief, il garde visibles les articles de moins de 24 heures et la dernière sélection tant qu'elle n'est pas lue ; il ne masque plus les signaux de la semaine, qui gardent leur courbe. Une ligne sous le hero rappelle que le filtre est actif, avec « Voir tout ».
+- **En-tête sur téléphone** : l'en-tête de la page (semaine, titre, date, lecture audio, tout marquer lu) passe sur deux lignes au lieu de déborder.
+- **Mode « nouveautés »** : si la dernière visite remonte à moins de 18 h et qu'au moins un nouvel article est arrivé, le titre devient « N nouveautés depuis X h » et liste les premiers articles non vus ; le bouton principal descend sur la sélection, la synthèse complète reste derrière « Voir la synthèse complète ».
+- **Lecture audio** : un bouton qui lit le titre, la synthèse et sa liste à voix haute en français, avec une estimation de la durée d'écoute.
+- **À lire** : en colonne de droite du hero, le nombre d'articles non lus de la dernière journée arrivée (« articles d'hier non lus »), les signaux à regarder de la semaine, et l'heure réelle d'arrivée du dernier brief (« Dernier brief reçu hier à 17:59 »), à la place de l'ancienne promesse d'un brief à 06:00.
+- **Vue Morning Card** : un sélecteur « Morning Card / Brief complet », mémorisé, réduit la page à deux choses numérotées au plus (l'article en tête de sélection et le signal qui monte), chacune avec un seul bouton. Le poste de pilotage reste au-dessus.
+- **Tout marquer lu** : un bouton qui marque la sélection lue d'un coup ; un bandeau propose « Annuler » pendant six secondes.
+- **Format compact ou plein** : une pastille « Compact / Plein » en haut à droite du hero réduit la synthèse à trois lignes, la liste derrière son bouton ; le choix est mémorisé d'une visite à l'autre.
+- **Signature du brief** : en pied de page, le modèle qui rédige le brief quotidien (Gemini Flash-Lite).
+- **Série de lecture** : le compteur de jours de veille du pied de barre latérale compte les jours de l'utilisateur, une lecture après minuit comptant pour le jour même ; à zéro, il affiche un message d'amorçage plutôt que « 0 j ».
 
 ## Front — structure UI
-Fichier : [cockpit/home.jsx](cockpit/home.jsx) — 424 lignes, monté par le router dans [app.jsx:365](cockpit/app.jsx:365).
+Fichier : [cockpit/home.jsx](cockpit/home.jsx), monté par le router d'[app.jsx](cockpit/app.jsx). Styles propres au Brief dans [cockpit/styles-brief.css](cockpit/styles-brief.css), chargé juste après `styles.css` (les classes historiques `.hero`, `.top-card`, `.sig-card` restent dans `styles.css`).
 
-Classes-racines :
+Ordre de la page et classes-racines :
 - `.home` (wrapper, reçoit `data-theme-vibe={theme.id}`)
-- `.ph` — page header (eyebrow semaine + titre + date + chips actions)
-- `.hero > .hero-frame` (2 cols : `.hero-col-main` / `.hero-col-side`)
-- `.block` — sections génériques ; `.block--two` pour la 2-col Signaux+Radar
-- `.top-grid` — 3 cards top
-- `.sig-grid` — 4 signaux
-- `.radar-box > .radar-svg-wrap + .radar-next`
-- `.hwk-wrap > .hwk + .hwk-kpi` — heatmap semaine + KPIs
+- `.ph` : en-tête (semaine, titre, date, Lecture audio, Tout marqué lu)
+- `.pilot > .pilot-grid > .pilot-card.pilot-card--{channel,jobs,tonight,agenda,mirror}` : poste de pilotage. Grille `auto-fit` de cartes de 260 px minimum ; le miroir (`<details>` natif) occupe toute la largeur. Liseré coloré à gauche par carte, rouge `--alert` quand la carte porte une alerte (`.is-alert`).
+- `.home-toggle` : bascule Morning Card / Brief complet (sous le poste de pilotage, qui reste visible dans les deux vues)
+- `.hero > .hero-frame` (`.hero-col-main` / `.hero-col-side`) ; la synthèse vit dans `.brief-synth` (`.brief-synth-body` + `.brief-points` + bouton `.brief-synth-more`)
+- `#brief-selection.brief-anchor` : ancre du bloc sélection (cible des boutons « Lire la sélection » et « Voir la sélection », qui menaient à l'onglet Top du jour), `scroll-margin-top` pour l'en-tête collant
+- `.block` + `.top-grid` : la sélection ; `.block--zero` pour l'état « à jour »
+- `.block` + `.sig-grid.sig-grid--wide` : quatre signaux sur toute la largeur (le bloc à deux colonnes Signaux + Radar a disparu)
 
-Pas d'id HTML stable sur le container ; l'identifiant de route est `"brief"` (dans `activePanel`, URL hash `#brief`). Le panel est Tier 1 (non listé dans `TIER2_PANELS` de [data-loader.js:4248](cockpit/lib/data-loader.js:4248)) — data pré-chargée avant mount.
+L'identifiant de route est `"brief"` (URL hash `#brief`). Les données de la veille sont chargées avant le montage ; le poste de pilotage, lui, est chargé APRÈS (`useBriefPilot`), carte par carte, pour ne jamais retarder l'atterrissage.
 
-**Repli mobile (sous 760 px).** Le hero (synthèse du jour, "À traiter depuis hier") et la vue Morning Card ("Commence par ça.") restent tels quels, visibles sans clic : c'est ce qui justifie l'ouverture du Brief le matin, et le portage n'y touche pas. Les trois blocs qui suivent passent chacun par `PanelSection` (`cockpit/components-mobile.jsx`) et se replient en `<details>` natif, fermés par défaut : **Top du jour**, **Signaux faibles + Radar compétences**, **Ma semaine** — dans cet ordre. Chacun affiche un `hint` dans son `<summary>` qui résume son contenu sans avoir à déplier (nombre d'incontournables, nombre de signaux, nombre d'articles lus). **Décision éditoriale, pas un détail d'implémentation** : aucun des trois n'est épinglé (`pinned`) — si l'usage mobile montre que l'un d'eux est en réalité consulté systématiquement sans jamais rester replié, il doit rejoindre le hero comme visible par défaut plutôt que de rester un repli qu'on rouvre à chaque fois. L'état "à jour" (zéro article restant, message "Tu as fait le tour. Bravo.") et l'état "zéro signal" ne passent pas par `PanelSection` : ce sont des remplacements complets du bloc Top, pas des sections à replier. Au-dessus de 760 px, `PanelSection` est un passe-plat exact (ADR-46) : aucun changement de DOM, aucune régression desktop.
+**Repli mobile (sous 760 px).** Le poste de pilotage passe en une colonne (marges de 18 px, cibles tactiles de 36 à 44 px), avant le hero. Dans le hero, la synthèse se replie après six lignes et la liste « Ce qui change pour toi » passe derrière « Lire toute la synthèse · N points » (`.brief-synth.is-long:not(.is-open)`). Les deux blocs qui suivent passent par `PanelSection` (`cockpit/components-mobile.jsx`) et se replient en `<details>` natif, fermés par défaut : **Sélection** (résumé daté en court : « d'hier · 3 articles », le titre du bloc n'étant pas rendu sous 760 px) et **Signaux faibles** (« 4 signaux · S48 »). Aucun n'est épinglé, décision éditoriale à revoir si l'usage la contredit. L'état « à jour » ne passe pas par `PanelSection` : c'est un remplacement complet du bloc. Au-dessus de 760 px, `PanelSection` est un passe-plat exact (ADR-46).
 
-Deux encarts d'alerte se montent juste au-dessus du hero, avant la bascule Morning Card / Brief complet, donc visibles dans les deux vues : `MdtBriefCard` (sorties médiathèque, non documenté par ailleurs dans cette spec — voir Limitations) et `GamesBriefCard` (sorties jeux vidéo). Classes `.gmb-*` pour ce dernier, définies dans `cockpit/styles-gaming.css`, alignées sur `.mdt-brief` (`color-mix` sur `var(--brand)`, réactif aux trois thèmes).
+**Accessibilité.** Chaque carte du poste a un bouton « Ouvrir » étiqueté (le clic sur la carte entière est un raccourci souris) ; chaque ligne de l'agenda est un bouton dont l'étiquette dit titre, date et destination ; le titre d'un article de la sélection est un vrai lien (`target=_blank`, `rel=noopener noreferrer`), atteignable au clavier ; les courbes des signaux portent un `aria-label` avec leurs valeurs.
 
 ## Front — fonctions JS
 | Fonction | Rôle | Fichier/ligne |
 |----------|------|---------------|
-| `Home({ theme, data, onNavigate })` | Composant racine, lit `data.{macro,top,signals,stats,date,user,radar,week}` | [home.jsx:158](cockpit/home.jsx:158) |
-| `AudioBriefChip({ macro })` | Bouton TTS Web Speech API (fr-FR, voix auto) | [home.jsx:7](cockpit/home.jsx:7) |
-| `TrendArrow({ trend, delta })` | Pastille NEW / flèche ↑↓ / — selon tendance signal | [home.jsx:44](cockpit/home.jsx:44) |
-| `RadarSVG({ axes, size })` | Polygone radar SVG à N axes, 4 anneaux, points grossis si `gap=true` | [home.jsx:59](cockpit/home.jsx:59) |
-| `Sparkbar({ values, max })` | Barres compactes (inutilisée dans Home actuel, conservée pour future widget) | [home.jsx:101](cockpit/home.jsx:101) |
-| `Sparkline({ values, trend })` | Ligne SVG 8 points + point final, classe CSS selon tendance | [home.jsx:112](cockpit/home.jsx:112) |
-| `SignalCard({ signal, rank })` | Carte signal : rank + badge trend + categorie + context + count + sparkline + delta | [home.jsx:127](cockpit/home.jsx:127) |
-| `toggleRead(rank)` (inline) | État local des top lus ; conjoint avec `localStorage.read-articles` | [home.jsx:161](cockpit/home.jsx:161) |
-| `openArticle()` (inline) | Écrit l'id dans `read-articles` et ouvre `t._url` en nouvel onglet | [home.jsx:256-269](cockpit/home.jsx:256) |
-| `bootTier1()` | Orchestre les 7 fetches Tier 1 avant le mount React | [data-loader.js:1136](cockpit/lib/data-loader.js:1136) |
-| `loadArticlesToday()` | `GET articles?fetch_date=eq.<today>&order=date_fetched.desc&limit=100` | [data-loader.js:73](cockpit/lib/data-loader.js:73) |
-| `loadDailyBrief()` | `GET daily_briefs?order=date.desc&limit=1` | [data-loader.js:77](cockpit/lib/data-loader.js:77) |
-| `loadSignals()` | `GET signal_tracking?order=mention_count.desc&limit=60` | [data-loader.js:82](cockpit/lib/data-loader.js:82) |
-| `loadRadar()` | `GET skill_radar?order=axis` | [data-loader.js:85](cockpit/lib/data-loader.js:85) |
-| `loadRecentArticles(30)` | `GET articles?fetch_date=gte.<d-30>&order=fetch_date.desc&limit=400` — nourrit Week | [data-loader.js:96](cockpit/lib/data-loader.js:96) |
-| `loadWeeklyAnalysis(8)` | `GET weekly_analysis?order=week_start.desc&limit=8` — historique coûts | [data-loader.js:91](cockpit/lib/data-loader.js:91) |
-| `buildMacro(articles, brief)` | Extrait `<h1/h2>` + `<p>` du `brief_html`, fallback top article | [data-loader.js:132](cockpit/lib/data-loader.js:132) |
-| `buildStats(articles, signals)` | Calcule `articles_today`, `signals_rising`, `unread`, `streak`, `next_brief` | [data-loader.js:114](cockpit/lib/data-loader.js:114) |
-| `buildTop(articles)` | Mappe 3 premiers articles en cards (rank/score/tags/source). Pré-filtre via `window.snooze` : retire les `isActive`, promeut les `dueToday` en tête | [data-loader.js:167](cockpit/lib/data-loader.js:167) |
-| `snoozeCard(id, rank)` (inline) | Appelle `window.snooze.add(id, 3)` + état local `snoozedTop[rank]` qui ajoute la classe `is-snoozed` (carte grisée) | [home.jsx:213](cockpit/home.jsx:213) |
-| `window.snooze.{add,remove,isActive,dueToday,cleanup}` | Helpers localStorage (clé `snoozed-articles`). `cleanup()` retire les entrées >7j passées au chargement | [cockpit/lib/snooze.js](cockpit/lib/snooze.js) |
-| `buildSignals(rows)` | Dédoublonne par term (max week_start), reconstruit history[] | [data-loader.js:185](cockpit/lib/data-loader.js:185) |
-| `buildRadar(rows)` | Normalise scores 0-10→0-100, calcule `delta_30d`, `next_gap` = axe le plus bas | [data-loader.js:206](cockpit/lib/data-loader.js:206) |
-| `buildWeek(recent)` | Compte articles par jour Lun→Dim, streak, KPIs week | [data-loader.js:1028](cockpit/lib/data-loader.js:1028) |
-| `computeStreak()` | Scan localStorage `read-articles` jusqu'à 400j en arrière | [data-loader.js:58-70](cockpit/lib/data-loader.js:58) |
-| `GamesBriefCard({ releases, onNavigate })` | Composant encart Jeux : lit `data.game_releases`, annonce le total en tête, affiche les 3 premiers événements et reporte le reste dans un CTA `+N autres dans Gaming` ; retourne `null` si vide | [home.jsx:247](cockpit/home.jsx:247) |
-| `cleanTitle(t)` (inline dans `GamesBriefCard`) | Repli sur `window.gamesView.stripEventLabel` : depuis ADR-40 `game_releases.title` est le nom nu, mais une ligne écrite par un client au JS périmé peut encore porter « À venir : » — le Brief et le rail Gaming doivent afficher la même chose | [home.jsx:304](cockpit/home.jsx:304) |
-| `patchOrThrow(path, body)` (inline dans `GamesBriefCard`) | Vérifie `r.ok` avant de considérer l'écriture réussie — `window.sb.patchJSON` renvoie la `Response` brute et ne lève jamais sur 4xx/5xx, contrairement à `postJSON` | [home.jsx:263](cockpit/home.jsx:263) |
-| `ack(r)` (inline) | `PATCH game_releases?id=eq.<id>` `{acknowledged:true}`, optimiste avec rollback si l'écriture échoue | [home.jsx:269](cockpit/home.jsx:269) |
-| `unwatch(r)` (inline) | `PATCH game_franchises?id=eq.<franchise_id>` `{watched:false}` puis acquittement de l'événement, optimiste avec rollback | [home.jsx:280](cockpit/home.jsx:280) |
-| `game_releases` fetch (Tier 1) | `game_releases` non acquittés, `detected_at` dans les 30 derniers jours, 5 lignes max, `.catch(() => [])` | [data-loader.js:1185](cockpit/lib/data-loader.js:1185) |
+Les fonctions pures (`build*`, `pilot*`) sont dans [cockpit/lib/data-loader.js](cockpit/lib/data-loader.js) et exposées sur `window.cockpitDataLoader` : testées sous node par [tests/test_home_view.mjs](tests/test_home_view.mjs), avec des jeux d'essai à la forme réelle de la base.
+
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `Home({ theme, data, onNavigate, recentOnly, setRecentOnly })` | Composant racine : en-tête, poste de pilotage, bascule Morning Card, hero, sélection, signaux | home.jsx |
+| `BriefPilot` / `useBriefPilot()` | Poste de pilotage : lance les cinq chargeurs après le montage, construit chaque carte dès que sa source répond, n'affiche que les cartes non vides ; `pilot_card_opened` au clic | home.jsx |
+| `BriefPilotCard`, `BriefPilotChannel`, `BriefPilotJobs`, `BriefPilotTonight`, `BriefPilotAgenda`, `BriefPilotMirror` | Coquille commune (clic sur la carte et bouton « Ouvrir ») et les cinq cartes. Le miroir passe par DOMPurify (`p`, `strong`, `em`, `br`, aucun attribut) et retombe sur du texte si le filtre manque | home.jsx |
+| `briefJobsLastVisit()`, `briefTonightBudget(now)` | Lisent la dernière visite de l'onglet Jobs (clé `jobs-last-visit`, millisecondes ou ISO) et le temps disponible du soir choisi dans la Médiathèque (clé `mdt.tonightBudget`, même règle de soirée avant 2 h) | home.jsx |
+| `BriefSynthesis({ macro, open, onToggle, collapsible })` | Paragraphe entier + liste « Ce qui change pour toi », rendue en texte | home.jsx |
+| `BriefSparkline({ values, trend, partial })` | Courbe hebdomadaire d'un signal ; ne trace rien sous deux points ; point final creux pour la semaine en cours. Nom propre au Brief : un second `Sparkline` global (onglet Forme) écrasait l'ancien | home.jsx |
+| `SignalCard({ signal, rank })` | Carte signal : rang, badge, nombre de mentions daté, courbe, écart à S-1 ; `data-recent="1"` pour la semaine en cours (visible sous le filtre « Récent ») | home.jsx |
+| `AudioBriefChip({ macro })` | Lecture Web Speech (fr-FR) du titre, de la synthèse et de la liste ; durée estimée à 150 mots par minute | home.jsx |
+| `MorningCard({ items, onNavigate })` | Vue Morning Card ; un lien d'article n'est ouvert que s'il est en http(s) | home.jsx |
+| `bootTier1()` | Neuf lectures en parallèle avant le montage (les deux encarts de sorties en sont sortis) ; expose `selection` en plus de `macro`, `top`, `signals`, `stats` | data-loader.js |
+| `loadArticlesToday()` | Articles du jour UTC ; s'il n'y en a pas encore, ceux de la dernière journée disponible (14 jours au plus) | data-loader.js |
+| `loadDailyPicks()` | Sélection sur les deux derniers jours, tri décroissant, réduite à la date la plus récente | data-loader.js |
+| `loadDailyBrief()` / `isBriefError(html)` | Cinq dernières lignes ; rend la dernière valide, avec `failed_dates` pour les ratés plus récents ; `all_failed` si aucune ne l'est | data-loader.js |
+| `loadSignals()` | Huit dernières semaines de `signal_tracking` (`term, week_start, mention_count, trend, sources`), au lieu d'un top 60 toutes semaines confondues | data-loader.js |
+| `buildMacro(articles, brief, now)` / `extractBriefPoints(html)` | Titre = h1/h2 s'il existe, sinon date du brief ; paragraphe `macro-text` entier ; liste `user-list` en `{ lead, text }` (gras Markdown ou `strong`) ; temps de lecture à 230 mots par minute sur le texte affiché ; compteur = `article_count` du brief ; `dateline` et `failed_note` | data-loader.js |
+| `buildSelection(picks, now)` | Libellé (« Sélection du jour », « d'hier », « du lundi 23 novembre ») et note (« la nouvelle arrive dans la journée » avant 18 h, constat après) | data-loader.js |
+| `buildTop(articles, picks)` | Cartes de la sélection (avec `pick_date`, utilisé par le vote) ; repli sur les trois derniers articles sans score. La branche du report « 3 jours » est retirée | data-loader.js |
+| `buildSignals(rows, now)` | Signaux de la semaine la plus récente : historique sur 8 lundis (0 sans mention), écart à S-1, tri nouveau > en hausse > volume, `current` / `partial` | data-loader.js |
+| `buildSignalsWeek(rows, now)` | En-tête de section daté (« S48 », « cette semaine » ou « semaine du … ») | data-loader.js |
+| `buildStats(articles, signals, brief, now)` | Non lus de la dernière journée, libellé du jour (`articles_label`), signaux en hausse de la dernière semaine, série de lecture, heure réelle du dernier brief (`brief_received`) | data-loader.js |
+| `buildMorningCard(data)` | L'article en tête de sélection et le premier signal nouveau ou en hausse | data-loader.js |
+| `computeStreak(now)` | Série de jours de lecture, en jours civils LOCAUX (`localDayIso`) | data-loader.js |
+| `loadPilotChannel()` / `buildPilotChannel(posts, now)` | Posts dus sur 5 jours et à venir, avec épisode et relevés embarqués ; verdict de l'épisode publié depuis 12 h (J+1 interpolé, médiane des 3 précédents, seuils 1,3 et 0,7), alertes sur 3 jours, stock programmé | data-loader.js |
+| `loadPilotJobs(since)` / `buildPilotJobs(raw, now)` | Deux comptages HEAD `Prefer: count=exact` (zone « À décider » arrivée depuis la visite, candidatures de plus de 30 jours sans relance) et dernier scan | data-loader.js |
+| `loadPilotMedia()` / `buildPilotTonight(media, now, budget)` | Les trois tables de la Médiathèque par ses chargeurs mémoïsés ; cartes assemblées comme dans l'onglet, puis `mdtView.pickTonight` et `mdtView.tonightHeadline` ; à partir de 17 h | data-loader.js |
+| `loadPilotReleases()` / `buildPilotAgenda(src, now)` / `pilotDayPrecise(iso, hint)` | Sorties à venir (médias et jeux, licence et précision embarquées) ; frise triée, dédoublonnée par entrée et par jour, dates au jour près seulement, 180 jours, 6 lignes | data-loader.js |
+| `loadPilotMirror()` / `buildPilotMirror(row, now)` | Dernier miroir ; masqué s'il est le gabarit « Journée silencieuse » ou a plus de deux jours | data-loader.js |
+| `onceRetry(key, loader)`, `countRows(table, qs)`, `parseContentRange(v)` | Mémoïsation qui ne garde pas un échec ; comptage sans charger de lignes | data-loader.js |
 
 ## Back — sources de données
 
+Lectures avant le montage :
+
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `articles` | `id, title, summary, source, section, tags, url, date_published, fetch_date` | 100 lignes/jour (limit) — corpus du jour ; 400 lignes/30j pour Week |
-| `daily_briefs` | `date, brief_html, article_count, created_at` | 1 ligne/jour, lecture `limit=1` |
-| `signal_tracking` | `term, mention_count, trend, history (JSONB), delta, category, context, week_start` | ~60 lignes/semaine |
-| `skill_radar` | `axis, axis_label, score, strengths, gaps, target, history (JSONB)` | 8 axes, update manuel + par `weekly_analysis` |
-| `weekly_analysis` | `week_start, tokens_used (JSONB avec cost_usd)` | 8 dernières semaines, sert uniquement au sparkline coût dans le footer |
-| `user_profile` | `key, value` | ~15 paires, sert à construire `user.name` / `user.role` |
-| `game_releases` | `title, event_type, event_date, franchise_id, acknowledged, detected_at` | jusqu'à 5 lignes (non acquittées, 30 derniers jours) — **7 lignes au 2026-08-13**, toutes non acquittées |
+| `articles` | toutes | jusqu'à 100 lignes : la journée du jour, ou la dernière disponible |
+| `daily_briefs` | `date, brief_html, article_count, created_at` | 5 lignes lues, une servie (la dernière valide) |
+| `daily_picks` (+ `articles` embarqué) | `pick_date, rank, why, confidence, created_at` | 2 ou 3 lignes : la sélection la plus récente des deux derniers jours |
+| `signal_tracking` | `term, week_start, mention_count, trend, sources` | ~210 lignes (8 semaines). La table n'a ni `history`, ni `delta`, ni `category`, ni `context` |
+| `article_feedback` | `article_id, verdict, reason` | 200 derniers votes, pour l'état des boutons |
 
-Table **non lue malgré mention dans spec.json** : `activity_briefs` — écrite par [jarvis/observers/daily_brief_generator.py:251](jarvis/observers/daily_brief_generator.py:251) mais pas consommée par la home (voir TODO).
+Lectures du poste de pilotage, après le montage :
 
-Deux écritures partent de l'encart Jeux, chacune vérifiée sur le code HTTP de la réponse avant de considérer l'action réussie (sans ce contrôle, un refus RLS serait pris pour un succès) : `game_releases.acknowledged` passe à `true` quand un événement est marqué vu ; `game_franchises.watched` passe à `false` quand une licence n'est plus suivie, ce qui tarit ses futurs événements.
+| Table | Colonnes lues | Volumétrie |
+|-------|--------------|------------|
+| `creator_posts` (+ `creator_episodes`, `creator_post_readings`, `creator_public_readings` embarqués) | `post_id, episode, network, status, due_at, sent_at, error, updated_at` ; épisode `number, title` ; relevés `read_at, views` | posts dus depuis 5 jours et à venir (~45) et leurs seuls relevés (quelques centaines), contre plus de 7 000 relevés pour l'onglet |
+| `jobs` | aucune ligne : deux comptages | 2 requêtes HEAD |
+| `job_scans` | `scan_date, raw_count, hot_leads_count` | 1 ligne |
+| `media_franchises`, `media_entries`, `media_progress` | toutes (chargeurs de l'onglet Médiathèque, partagés) | ~60, ~250 et ~180 lignes |
+| `media_releases` | `id, franchise_id, entry_id, event_type, title, event_date` | événements datés d'hier ou plus tard, 60 au plus |
+| `game_releases` (+ `game_titles`, `game_franchises` embarqués) | `id, franchise_id, title_id, event_type, title, event_date` ; `name, release_precision` ; `watched` | événements datés d'hier ou plus tard, 60 au plus |
+| `daily_mirror` | `mirror_date, summary_html, generated_at` | 1 ligne |
+
+Une seule écriture part du Brief : le vote sur la sélection (`article_feedback`, `pick_date` = jour de la sélection votée). Les deux écritures de l'ancien encart Jeux (acquitter, ne plus suivre) vivent désormais dans l'onglet Mes jeux (id `gaming`) seul.
 
 ## Bandeau de santé des pipelines
 
@@ -130,6 +143,14 @@ bandeau reste non-dismissible et disparaît de lui-même quand le pipeline repar
 Canal jumeau hors cockpit : `pipeline_health` tient à jour une issue GitHub
 unique (voir ADR-38).
 
+Depuis le 2026-11-24 (ADR-68), le bandeau ne lit que les statuts `failing` et
+`stale` (`PipelineHealthBanner`, `cockpit/app.jsx`). Deux statuts n'y figurent
+donc pas : `degraded` (dernier run rouge, mais donnée mesurée encore fraîche,
+le cas de `daily_digest` dont le run sortait rouge pour un flux muet ou le mail
+alors que les articles du jour étaient en base) et `paused` (brique mise en
+pause, comme Strava). Ils restent visibles dans l'onglet Santé, avec leur cause
+et leur geste.
+
 ### Forme : un relevé, pas une pile de bandeaux (2026-08-19)
 
 Porter toutes les pannes sur le Brief a produit son propre effet de bord : six
@@ -143,7 +164,9 @@ même marge que `.ph` :
 
 - **Titre** — compteur en accent (`N sources figées`) : c'est le seul endroit
   qui crie. Laissé court et aligné à gauche parce que `.recent-toggle`
-  (`position: fixed`, top 14 / right 60) survole les ~46 premiers pixels.
+  (`position: fixed`, top 14 / right 60) survolait les ~46 premiers pixels.
+  Depuis le 2026-11-24, le bouton est en bas à gauche du contenu
+  (`bottom: 16px`) et ne recouvre plus la bande.
 - **Chapeau** — la phrase d'explication, dite une fois au lieu de N.
 - **Relevé** — une ligne par pipeline, en colonnes alignées : pastille de
   statut, nom, cause en deux mots (`sync en échec` / `run à vide`), âge en
@@ -162,53 +185,68 @@ seulement passée de ~340 px de rouge à ~200 px de papier.
 
 ## Back — pipelines qui alimentent
 
-- **Daily pipeline** ([main.py](main.py)) — GitHub Actions cron `0 6 * * 1-5` ([daily_digest.yml](.github/workflows/daily_digest.yml)), samedi `0 10 * * 6` (ping anti-pause uniquement) :
-  - Fetch RSS → `POST articles` par batch de 50 ([main.py:797](main.py:797))
-  - `generate_brief()` via Gemini 2.5 Flash-Lite → `POST daily_briefs` ([main.py:886](main.py:886))
-  - Détection + comptage termes → `POST/PATCH signal_tracking` par (term, week_start) avec calcul trend ([main.py:695-769](main.py:695))
-  - **Retry + fallback Gemini** : `call_gemini()` retry 4× avec backoff `[4, 12, 30, 60]s` sur erreurs transitoires (503/500/429/504/deadline) ([main.py:207](main.py:207)). Si toutes les tentatives échouent, `_fallback_brief_html()` construit un brief structuré à partir des articles RSS eux-mêmes (macro-block d'alerte + top-5 par priorité de section), garantissant que le front rend proprement au lieu d'afficher l'erreur brute.
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) — GitHub Actions dimanche 22h UTC :
-  - **Lit** `skill_radar` pour calibrer les challenges/recos (pas d'écriture vers les tables du Brief)
-  - Log coûts → `POST weekly_analysis` qui nourrit le footer
-- **Jarvis (local)** — la boucle nocturne n'écrit pas vers les tables du Brief. `activity_briefs` (observer 18h) reste pour l'instant un silo non branché à la home.
-- **Tracker jeux** ([igdb_tracker_sync.py](pipelines/igdb_tracker_sync.py), cron quotidien 08:30 UTC via [igdb-tracker-sync.yml](.github/workflows/igdb-tracker-sync.yml)) — quatre phases (seed bibliothèque Steam → IGDB, refresh des licences suivies, diff → `game_releases`, durée de jeu) ; nécessite `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`. **En service depuis le 2026-08-13** : 78 jeux Steam seedés, 24 licences surveillées, 451 titres, 7 événements. Sans les secrets Twitch le run sortirait en `[skip]` code 0 et l'encart resterait masqué.
+- **Daily pipeline** ([main.py](main.py)) — GitHub Actions cron quotidien `23 3 * * *` (03:23 UTC, depuis le 2026-11-24 ; avant : `0 6 * * *`) ([daily_digest.yml](.github/workflows/daily_digest.yml)), dix étapes dans cet ordre :
+  - Fetch RSS puis sauvegarde des `articles` AVANT tout appel Gemini (`save_to_supabase`)
+  - Compteurs du wiki et `signal_tracking` de la semaine ISO en cours, recalculés depuis `articles` en mot entier (`refresh_week_signals`)
+  - `generate_brief()` via Gemini 2.5 Flash-Lite → `daily_briefs`. **Nouvelles tentatives** sur 429 et 5xx : trois, après 5, 15 puis 45 s (ou l'attente demandée par Gemini, plafonnée à 60 s), plus aucun appel après 9 min de run. Le « retry 4× » et le `_fallback_brief_html()` décrits ici jusqu'au 2026-11-24 n'ont jamais existé.
+  - **Un brief en échec n'est plus enregistré** : il faut du HTML d'au moins 500 caractères qui ne soit pas un message d'erreur. Sinon rien n'est écrit, un avertissement sort sur le run, et le dernier brief valide reste affiché. Les briefs « Erreur de génération » déjà en base (17 sur les 90 jours avant le 2026-11-24) restent écartés par le front.
+  - **Horaire réel** : l'ancien cron de 06:00 UTC démarrait avec 7 à 9 h de retard en novembre 2026 (articles, brief et sélection entre 14 h et 19 h UTC). Le nouveau créneau de 03:23 UTC est fait pour être moins retardé, sans garantie. D'où la dernière journée disponible, datée, au lieu du « jour UTC ».
+  - `veille_picks` (sélection) démarre à la fin de chaque run de ce pipeline (workflow_run), et non plus à heure fixe.
+- **Sources du poste de pilotage** : `creator-sync` (posts et relevés de la chaîne), la routine distante Jobs Radar (offres et scans, lundi, mercredi et vendredi), `anime_tracker_sync` et `tmdb_tracker_sync` (épisodes, premières et `media_releases`), `igdb_tracker_sync` (`game_releases`), la routine distante du Miroir du soir (`daily_mirror`, vers 19 h UTC). Une source arrêtée vide sa carte ou la fige ; la carte Chaîne le dit quand la dernière collecte a plus de 36 h.
+- **Tracker jeux** ([igdb_tracker_sync.py](pipelines/igdb_tracker_sync.py), cron quotidien 08:30 UTC via [igdb-tracker-sync.yml](.github/workflows/igdb-tracker-sync.yml)) : quatre phases (seed bibliothèque Steam vers IGDB, refresh des licences suivies, diff vers `game_releases`, durée de jeu) ; nécessite `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET`. En service depuis le 2026-08-13. Sans les secrets Twitch, l'agenda n'aurait aucun jeu.
 
 ## Appels externes
-- **Supabase REST** via `q(table, query)` dans `cockpit/lib/supabase.js` — 7 appels Tier 1 en parallèle au boot (`Promise.all`).
-- **Web Speech API** native du navigateur — `window.speechSynthesis.speak(...)` pour la lecture audio ([home.jsx:28](cockpit/home.jsx:28)). Pas de clé, pas de réseau.
+- **Supabase REST** via `q(table, query)` (`cockpit/lib/supabase.js`) : 9 lectures en parallèle avant le montage (`weekly_analysis` en est sortie le 2026-11-24, ADR-58 ; les deux encarts de sorties aussi), puis, après le montage, les lectures du poste de pilotage : une requête pour la chaîne (relevés embarqués), deux comptages HEAD `Prefer: count=exact` et une ligne de scan pour Jobs, les trois tables de la Médiathèque (mémoïsées, réutilisées par l'onglet), deux requêtes de sorties, une ligne de miroir. Un échec n'est pas mémoïsé (`onceRetry`) : le retour suivant sur le Brief réessaie.
+- **DOMPurify** : filtre le résumé du miroir (`p`, `strong`, `em`, `br`, aucun attribut). S'il n'est pas chargé, le miroir est rendu en texte. La liste « Ce qui change pour toi » et la synthèse sont rendues en texte : aucune balise du brief n'atteint le DOM.
+- **Web Speech API** native du navigateur, `window.speechSynthesis.speak(...)`, pour la lecture audio. Pas de clé, pas de réseau.
 - **Gemini API** : appelée par le pipeline daily côté backend, jamais depuis le front.
-- **localStorage** : clé `read-articles` (map `id → {ts}`), lue+écrite pour le streak et le "marqué lu". Clé `snoozed-articles` (map `id → {until, snoozedAt}`) pour le report d'article 3 jours.
+- **localStorage** : `read-articles` (map `id → {ts}`, lue et écrite pour la série et le « marqué lu »), `home-view-mode`, `cockpit-hero-compact`, `cockpit-last-visit-ts`. Lues sans écriture : `jobs-last-visit` (posée par l'onglet Jobs : millisecondes ou date ISO ; repli sur 7 jours) et `mdt.tonightBudget` (temps disponible du soir, posé par la Médiathèque). La clé `snoozed-articles` n'est plus lue : le report de 3 jours est retiré.
 
 ## Dépendances
-- **Onglets aval** (via CTA) : `top` (3 incontournables), `updates` (parcourir tous), `signals` (tous les signaux), `challenges` (gap action), `week` (ouvrir ma semaine), `gaming` (encart Jeux). Depuis le 2026-08-19 l'encart Jeux porte un CTA de navigation vers `gaming` : le titre annonce le total d'événements mais la liste s'arrête à 3, et sans ce lien les suivants n'avaient aucun chemin d'accès depuis le Brief (le compteur annonçait « 4 nouveautés » au-dessus de 3 lignes). Ses deux actions d'écriture restent inchangées. Depuis le 2026-08-13, l'encart du Brief **n'est plus le seul point de contact** du tracker jeux : l'onglet Gaming (sidebar, groupe Personnel) expose désormais son propre rail « À venir » avec les deux mêmes actions (acquitter / cesser de suivre) — cf. [tab-gaming.md](tab-gaming.md), section « Tracker jeux — lot 1 », et ADR-35 dans `docs/architecture/decisions.md` pour le lancement anticipé du lot 2.
-- **Pipelines** : `daily_digest.yml` (obligatoire pour `articles` + `daily_briefs` + `signal_tracking`), `weekly_analysis.yml` (secondaire, pour les coûts du footer et la calibration radar indirecte), `igdb-tracker-sync.yml` (obligatoire pour `game_releases` — en service depuis le 2026-08-13).
-- **Variables d'env / secrets** : aucune côté front. Pipeline backend requiert `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `GMAIL_*`. Le tracker jeux requiert en plus `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` — posés le 2026-08-13 à 12h35 UTC, à la fois dans GitHub Actions (pipeline) et dans les secrets Supabase (Edge Function `igdb-proxy`) ([secrets.md](../secrets.md)).
+- **Onglets aval** : `creator` (carte Chaîne), `jobs` (carte Jobs Radar), `mediatheque` (carte Ce soir, lignes d'agenda des anime, films et séries), `gaming` (lignes d'agenda des jeux), `evening` (carte Miroir), `updates` (« Parcourir les N articles », « Toute la veille »), `signals` (« Voir tous », carte signal de la Morning Card). Les boutons qui menaient à `top` (« Lire les 3 incontournables », « Commencer la revue »), `week`, `radar` et `ideas` ont disparu : la sélection est descendue sur place, les autres blocs sont retirés. Les gestes de l'ancien encart Jeux (acquitter, ne plus suivre) vivent dans le rail « À venir » de l'onglet Mes jeux ([tab-gaming.md](tab-gaming.md)).
+- **Onglets amont** : la carte Jobs lit la dernière visite posée par l'onglet Jobs ; la carte Ce soir lit le temps disponible choisi dans la Médiathèque et passe par ses fonctions de sélection (`mdtView.pickTonight`, `mdtView.tonightHeadline`, `cockpit/lib/mediatheque-view.js`).
+- **Pipelines** : `daily_digest.yml` (obligatoire pour `articles`, `daily_briefs`, `signal_tracking`), `veille-picks` (sélection), `creator-sync`, la routine Jobs Radar, `anime-tracker-sync` et `tmdb-tracker-sync`, `igdb-tracker-sync.yml`, la routine du Miroir du soir (poste de pilotage).
+- **Variables d'env / secrets** : aucune côté front. Pipeline backend requiert `GEMINI_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` ; `GMAIL_*` est facultatif depuis le 2026-11-24 (sans lui, l'étape mail est sautée). Le tracker jeux requiert en plus `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` — posés le 2026-08-13 à 12h35 UTC, à la fois dans GitHub Actions (pipeline) et dans les secrets Supabase (Edge Function `igdb-proxy`) ([secrets.md](../secrets.md)).
 
 ## États & edge cases
-- **Loading** : Tier 1 bloque le mount React ; le screen affiche un loader provenant de la phase auth (voir `cockpit/lib/auth.js`). Pas de skeleton dédié à la Home.
-- **Empty state (pas de brief aujourd'hui)** : `buildMacro` fallback avec titre "Pas encore de brief aujourd'hui" + body "Le pipeline quotidien tourne à 06:00 UTC. Reviens dans quelques heures — ou consulte l'historique." ([data-loader.js:133-141](cockpit/lib/data-loader.js:133)).
-- **Empty radar** : `buildRadar` retourne `axes: []` + `next_gap.axis = "Radar à initialiser"` avec CTA "Ouvrir le radar" ([data-loader.js:212-218](cockpit/lib/data-loader.js:212)).
-- **Empty signals** : `data.signals.slice(0,4)` rend 0 cards sans warning.
-- **Empty week** : heatmap avec `counts = [0,0,0,0,0,0,0]`, KPIs à 0.
-- **Erreur réseau Tier 1** : chaque loader est wrappé en `.catch(() => [])` ou `(() => null)` dans `Promise.all` ([data-loader.js:1138-1145](cockpit/lib/data-loader.js:1138)) → la page se monte quand même avec des tableaux vides (dégradation silencieuse).
-- **Speech API non supportée** : `AudioBriefChip.speak()` no-op si `"speechSynthesis" in window === false`.
-- **RLS** : toutes les tables exigent `authenticated` ; si le JWT expire, les fetches retournent 401 → fallback empty silencieux. Pas d'alerte UX actuellement.
-- **Encart Jeux vide** : si `data.game_releases` est vide (aucune annonce/date/sortie/annulation non acquittée), `GamesBriefCard` retourne `null` — pas de placeholder ni de message d'attente. Ce n'est plus le cas actuel de la production : depuis le 2026-08-13, 7 événements non acquittés sont en base (cf. « Back — sources de données »), donc l'encart s'affiche.
+- **Loading** : les lectures de la veille bloquent le montage (loader de la phase d'authentification, `cockpit/lib/auth.js`). Le poste de pilotage n'a pas d'état de chargement : ses cartes apparaissent une à une quand leur source répond.
+- **Matin, avant l'arrivée du jour** : sélection et articles d'hier, annoncés comme tels (« Sélection d'hier · la nouvelle arrive dans la journée », « articles d'hier non lus »), synthèse d'hier sous « Brief d'hier ». Jamais d'état « à jour » sur une sélection vide.
+- **Pas de synthèse** : titre « Pas encore de synthèse » et un texte qui renvoie vers la Veille IA, sans promettre d'heure. Cinq ratés d'affilée : « Synthèse indisponible ».
+- **Brief raté** : le dernier brief valide est servi et le sur-titre ajoute « le brief du … a échoué ».
+- **Pas de sélection sur deux jours** : les trois derniers articles arrivés, sans score ni vote, sous « Pas de sélection récente ». Aucun article sur deux semaines : une phrase le dit dans le bloc.
+- **Sélection entièrement lue** : état « à jour », avec « Revoir la sélection ».
+- **Signaux** : aucun sur huit semaines, une phrase le dit ; une seule semaine de données, pas de courbe (deux points au moins).
+- **Poste de pilotage** : chaque carte se masque si sa source est vide, en erreur ou sans rien d'actionnable (Jobs sans offre ni relance, Ce soir avant 17 h ou sans proposition, Agenda sans date précise, Miroir « Journée silencieuse » ou de plus de deux jours). Toutes masquées : le poste disparaît, titre compris. En mode démonstration (`file://`, sans base), aucune carte.
+- **Morning Card à une seule carte** : le sur-titre dit « Une chose à voir » ; sans aucune carte, la bascule n'apparaît pas.
+- **Erreur réseau avant le montage** : chaque lecture retombe sur `[]` ou `null`, la page se monte avec ses états vides.
+- **Speech API non supportée** : le bouton ne fait rien ; sans texte, il n'apparaît pas.
+- **RLS** : toutes les tables exigent `authenticated`. Les comptages Jobs demandent un jeton frais (`sb.freshHeaders`) et passent par `sb.fetch` quand il existe.
 
 ## Limitations connues / TODO
-- [ ] **`activity_briefs` non wiré à la Home** : la table existe et est remplie par `jarvis/observers/daily_brief_generator.py` mais aucun fetch côté front. À brancher si on veut un résumé activité perso sur la home.
-- [ ] **Pas de skeleton dédié** pendant Tier 1 ; l'utilisateur voit d'abord le loader auth.
-- [ ] **Aucune gestion d'erreur visible** côté Home — les 401/500 Tier 1 dégradent en empty state sans feedback UI.
-- [ ] **`reading_time` est heuristique** (`articles.length * 1.5`, [data-loader.js:162](cockpit/lib/data-loader.js:162)) — pas une vraie estimation.
-- [ ] **`cost_month` et `cost_history_7d`** sont remplis *après* le shape initial, dans un bloc `try/catch` Tier 1 optionnel ([data-loader.js:1150-1166](cockpit/lib/data-loader.js:1150)). Si le parse échoue, le footer affiche `null / 3 €`.
-- [ ] **Articles "gardés"** : la carte KPI "Gardés" de la semaine affiche `total_marked = total_read` ([data-loader.js:1056](cockpit/lib/data-loader.js:1056)) — pas de distinction entre lu et bookmarké côté backend.
-- [ ] **`next_brief` statique** : calcul basé uniquement sur l'heure UTC vs 06:00 ; ne reflète pas le jour férié ni le samedi (cron `1-5` uniquement, samedi `0 10 * * 6` est un ping ≠ un brief complet).
-- [ ] **`signals_rising` compte "rising" + "new"** ([data-loader.js:117](cockpit/lib/data-loader.js:117)) — pas de séparation UI.
-- [ ] **`<inconnu>` : seuils de score Top** — les scores 94/88/82 sont dérivés de `94 - i*6` ([data-loader.js:174](cockpit/lib/data-loader.js:174)), donc toujours les mêmes 3 valeurs selon le rang, **pas** un vrai score d'impact côté backend. À confirmer : est-ce intentionnel ou est-ce qu'un vrai score existe ailleurs ?
-- [x] ~~Encart Jeux pas encore actif~~ — **résolu le 2026-08-13** : secrets `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` posés à 12h35 UTC, `igdb_tracker_sync` a tourné avec succès (451 titres, 86 rattachés Steam, 24 licences, 7 événements en attente), l'encart s'affiche en production. La sonde de survie évoquée ici **n'a pas gouverné la suite** : l'utilisateur a demandé le lot 2 le jour même, sans attendre son échéance de trois semaines — cf. ADR-35 dans `docs/architecture/decisions.md`, qui documente pourquoi (l'encart n'a pas suffi à rendre le tracker perceptible) et ce que ça change (`games_status_set` porte désormais la sonde de survie, sur l'onglet Gaming).
-- [ ] **`MdtBriefCard` non documenté par cette spec** : l'encart sorties médiathèque se monte au même endroit que l'encart Jeux (voir Front — structure UI) mais n'a jamais été décrit ici — écart antérieur à cette mise à jour, non corrigé (hors périmètre de ce lot).
+- [ ] **Heure d'arrivée du brief** : le cron est passé à 03:23 UTC le 2026-11-24 (hors de la minute 0, que GitHub retarde le plus) ; reste à mesurer sur les runs suivants si le brief arrive le matin. Seul un déclenchement externe (workflow_dispatch depuis Supabase) donnerait une heure garantie. Hors du front. Le libellé de la sélection annonce encore « la nouvelle arrive dans la journée ».
+- [ ] **Semaine des signaux en cours** : la tendance de `main.py` compare désormais aux mêmes jours de la semaine précédente, mais l'écart affiché sur la carte compare encore une semaine entamée à une semaine complète ; la carte le signale (« semaine en cours », point final creux).
+- [x] ~~Un 503 Gemini n'est pas retenté~~ : `main.py` fait trois nouvelles tentatives depuis le 2026-11-24, et un brief en échec n'est plus enregistré.
+- [ ] **Verdict de la chaîne** : la médiane porte sur trois épisodes au plus (ceux de la fenêtre de 5 jours) ; chaque réseau est bimodal (test initial ou poussé), le verdict reste une indication.
+- [ ] **Dates d'agenda** : AniList complète un mois ou un jour inconnu par 01 ; une vraie première un 1er du mois (source AniList) est donc écartée avec les dates floues.
+- [ ] **Pas de skeleton** pendant les lectures bloquantes ; l'utilisateur voit le loader d'authentification.
+- [ ] **Série de lecture par appareil** : calculée sur le stockage du navigateur, elle diffère entre téléphone et ordinateur.
+- [x] ~~Report d'un article (« Reporter 3 jours »)~~ : retiré le 2026-11-24, il ne reportait rien (la carte revenait au rechargement, l'article ne remontait jamais).
+- [x] ~~Bouton « Garder » désactivé, bandeau « Ma semaine » sur des zéros, radar figé au 2026-04-04, idées de démonstration de l'état zéro~~ : retirés le 2026-11-24.
+- [x] ~~Encarts de sorties Médiathèque et Jeux (non documenté pour le premier)~~ : remplacés le 2026-11-24 par l'agenda des sorties du poste de pilotage.
 
 ## Dernière MAJ
+2026-11-24 : **filtre, santé et pipeline.** Le filtre « Récent · 24h » ne s'active plus tout seul, garde le choix sans expiration et ne s'affiche que sur le Brief et les flux de veille (en bas à gauche du contenu sur ordinateur, dans la bande du haut sur téléphone) ; il ne masque plus les cartes de signaux. En-tête sur deux lignes sous 760 px. Le bandeau de santé ignore les statuts `degraded` et `paused` (ADR-68). Côté pipeline : cron à 03:23 UTC, trois nouvelles tentatives Gemini, brief en échec jamais enregistré, mail facultatif (ADR-61) ; mention du « retry 4× + `_fallback_brief_html()` », jamais codé, retirée.
+
+2026-11-24 : **poste de pilotage et Brief jamais vide.**
+- Nouveau poste de pilotage en tête de page, chargé après le montage : cartes Chaîne (verdict J+1 de l'épisode d'hier par réseau, alertes sur 3 jours, stock programmé), Jobs Radar (offres à trancher depuis la dernière visite de l'onglet, candidatures sans nouvelle depuis 30 jours, dernier scan, par comptages sans charger d'offre), Ce soir (dès 17 h, proposition de la Médiathèque), Agenda des sorties (frise unique datée au jour, qui remplace les encarts Médiathèque et Jeux) et Miroir de la veille (replié, gabarit « Journée silencieuse » masqué). Télémétrie `pilot_card_opened`.
+- Brief jamais vide : dernière sélection et dernière journée d'articles disponibles, datées à l'écran ; état « à jour » seulement sur une sélection existante et entièrement lue ; plus de promesse « 06:00 » (heure réelle du dernier brief).
+- Hero fidèle : titre = date du brief (aucun brief n'a de h1/h2 : le titre était celui du dernier article inséré), paragraphe entier (coupé à 420 caractères jusqu'ici), liste « Ce qui change pour toi » rendue en texte, compteur et temps de lecture réels ; un brief « Erreur de génération » est écarté au profit du dernier valide, daté.
+- Signaux de la semaine : 8 semaines lues au lieu d'un top 60 toutes semaines, historique et écart réels, tri nouveau puis en hausse, compteur sur la dernière semaine, courbe protégée sous deux points ; les signaux de la semaine en cours restent visibles sous le filtre « Récent · 24h ».
+- Retirés : idées de démonstration de l'état zéro, bandeau « Ma semaine », « Reporter 3 jours » (bouton et branche du chargeur), bouton « Garder » désactivé, bloc « Radar compétences / prochain gap » (données figées au 2026-04-04), encarts de sorties par date de détection.
+- Série de lecture comptée en jours locaux (une lecture à 00:30 comptait pour la veille). Vote rattaché au jour de la sélection votée.
+
+2026-11-24 : **retrait de l'assistant local Jarvis et de l'analyse hebdo (ADR-57, ADR-58).** Les boutons « Demander à Jarvis » des cartes du Top et des cartes signal sont retirés. La Morning Card perd sa carte « Combler … » (elle menait à l'onglet Challenges, retiré) : deux cartes au plus, et le sur-titre compte les cartes réellement affichées. Le bouton du bloc « Prochain gap à combler » s'appelle « Ouvrir le radar » et mène au radar. Le pied de page ne garde que « Brief généré par Gemini Flash-Lite » ; le coût du mois et sa source `weekly_analysis` disparaissent, du Brief comme de la sidebar. `activity_briefs` ne figure plus dans les sources possibles du Brief.
+
 2026-08-21 — **portage mobile (vague 1) : repli progressif sous 760 px.** Le hero et la vue Morning Card restent visibles ; Top du jour, Signaux faibles + Radar compétences et Ma semaine passent chacun par `PanelSection` (`cockpit/components-mobile.jsx`) et se replient en `<details>` natif fermé par défaut, avec un `hint` qui résume le contenu replié. Aucun des trois n'est épinglé — décision éditoriale, à revoir si l'usage la contredit. Au-dessus de 760 px, `PanelSection` ne change rien au DOM. Voir « Front — structure UI » et ADR-46.
 
 2026-08-21 — **le hero date explicitement le brief quand il n'est pas celui du jour.** `loadDailyBrief()` n'avait aucun filtre de fraîcheur : elle prenait la dernière ligne de `daily_briefs` quel que soit son âge, si bien que du 18 au 21 août le Brief a affiché celui du 17 sous la date du jour, sans rien signaler — le bandeau de santé savait, le hero l'ignorait. La ligne complète (`date`, `article_count`, `created_at`) remonte désormais jusqu'au rendu, et un écart non nul produit une dateline (« Brief du lundi 17 août »). Même correction pour les formulations au présent non sourcées : les mentions de signaux dérivent de `week_start` au lieu d'un « cette semaine » codé en dur, et l'annonce du prochain brief tient compte de l'état du pipeline au lieu de promettre « demain 06:00 » alors qu'il est en panne depuis quatre jours. Cf. ADR-44 et ADR-45.

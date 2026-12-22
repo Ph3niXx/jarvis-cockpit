@@ -45,11 +45,10 @@ jobs:
           # Chemins à impact architectural :
           #  - migrations SQL
           #  - scripts de pipeline (backend jobs + top-level)
-          #  - workflows GitHub Actions de pipelines (sync + digest + analysis)
+          #  - workflows GitHub Actions de pipelines (sync + digest)
           #  - coeur du data layer front (bootstrap, data-loader, supabase wrapper, auth)
           #  - panels React (ajout/suppression/renommage = impact topologique)
-          #  - serveur Jarvis + observers + nightly learner
-          ARCH_PATTERN='^(sql/.*\.sql|jarvis/migrations/.*\.sql|pipelines/.*\.py|(main|weekly_analysis|tft_pipeline)\.py|\.github/workflows/(.*-sync|daily_digest|weekly_analysis|tft-sync)\.yml|cockpit/lib/(bootstrap|data-loader|supabase|auth)\.js|cockpit/panel-.*\.jsx|jarvis/(server|nightly_learner|indexer|status_generator)\.py|jarvis/observers/.*\.py)$'
+          ARCH_PATTERN='^(sql/.*\.sql|jarvis/migrations/.*\.sql|pipelines/.*\.py|main\.py|\.github/workflows/(.*-sync|daily_digest)\.yml|cockpit/lib/(bootstrap|data-loader|supabase|auth)\.js|cockpit/panel-.*\.jsx)$'
           ARCH_TOUCHED=$(echo "$CHANGED" | grep -E "$ARCH_PATTERN" || true)
 
           # Doc archi touchée ?
@@ -74,10 +73,10 @@ jobs:
 
           echo "$ARCH_TOUCHED" | while IFS= read -r f; do
             case "$f" in
-              pipelines/*.py|main.py|weekly_analysis.py|tft_pipeline.py)
+              pipelines/*.py|main.py)
                 echo "::warning file=$f::Pipeline modifié → mets à jour docs/architecture/pipelines.yaml + docs/architecture/flows/<domaine>.yaml dans le même commit."
                 ;;
-              .github/workflows/*-sync.yml|.github/workflows/daily_digest.yml|.github/workflows/weekly_analysis.yml|.github/workflows/tft-sync.yml)
+              .github/workflows/*-sync.yml|.github/workflows/daily_digest.yml)
                 echo "::warning file=$f::Workflow cron modifié → vérifie pipelines.yaml::cron + human_time + workflow_file."
                 ;;
               sql/*.sql|jarvis/migrations/*.sql)
@@ -95,9 +94,6 @@ jobs:
                 ;;
               cockpit/lib/*.js)
                 echo "::warning file=$f::Data layer front modifié → vérifie si layers.yaml reflète toujours l'architecture Tier 1 / Tier 2."
-                ;;
-              jarvis/*.py|jarvis/observers/*.py)
-                echo "::warning file=$f::Composant Jarvis local modifié → vérifie layers.yaml (middle layer) + flows/jarvis-rag.yaml ou flows/activity-briefs.yaml."
                 ;;
               *)
                 echo "::warning file=$f::Chemin à impact archi modifié — vérifie docs/architecture/."

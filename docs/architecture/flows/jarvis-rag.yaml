@@ -1,10 +1,13 @@
 # Flow : Jarvis RAG (conversation avec mémoire vectorielle)
-# Schéma linéaire gauche→droite à 4 colonnes
+# ARCHIVÉ le 2026-11-24 (ADR-57) : l'assistant local (serveur, indexer, nightly
+# learner) a quitté le dépôt avec l'onglet Jarvis. Fiche gardée pour
+# l'historique ; les scripts cités n'existent plus, les tables restent en base,
+# déclarées orphelines dans dependencies.yaml.
 
 id: jarvis-rag
 label: "Jarvis RAG (conversation + mémoire)"
 domain: jarvis
-status: active
+status: archived
 
 source_api:
   - name: "Qwen3.5 9B Q4_K_M (local)"
@@ -72,6 +75,7 @@ panels:
     detail: "Zone 02 Faits appris (profile_facts groupés par type) + Zone 03 Entités + Zone 05 Triangulation"
 
 notes:
+  - "Archivé le 2026-11-24 (ADR-57) : chat injoignable depuis le cockpit en ligne, plus aucune écriture depuis fin avril 2026."
   - "Cockpit sert sur HTTPS GitHub Pages → mixed-content interdit localhost → fallback obligatoire sur tunnel Cloudflare."
   - "URL du tunnel publiée dans user_profile.jarvis_tunnel_url par start_tunnel.py."
   - "Mode cloud Claude nécessite ANTHROPIC_API_KEY en env serveur, sinon fallback silencieux sur mode deep."

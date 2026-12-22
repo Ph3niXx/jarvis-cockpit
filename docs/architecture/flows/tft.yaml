@@ -1,10 +1,13 @@
 # Flow : TFT matches (Riot API toutes les 2h)
-# STUB — voir pipelines.yaml::tft_sync.
+# ARCHIVÉ le 2026-11-24 (ADR-59) : le bloc TFT de l'onglet Gaming,
+# tft_pipeline.py et le workflow tft-sync.yml (en pause depuis le 2026-08-21)
+# ont quitté le dépôt. Fiche gardée pour l'historique ; les tables tft_*
+# restent en base, déclarées orphelines dans dependencies.yaml.
 
 id: tft
 label: "TFT matches (Riot API)"
 domain: gaming
-status: todo
+status: archived
 
 source_api:
   - name: "Riot Games API"
@@ -12,7 +15,6 @@ source_api:
 
 pipeline:
   id: tft_sync
-  workflow: ".github/workflows/tft-sync.yml"
   script: "tft_pipeline.py"
   cron: "0 */2 * * *"
 

@@ -1,10 +1,9 @@
 # <type>(<scope>): <sujet>   ← 50 chars max, impératif, minuscule
 #
 # Types courants : feat · fix · refactor · docs · style · test · chore · ci
-# Scopes courants : brief · top · week · search · veille · radar · recos ·
-#                   challenges · wiki · signals · opps · ideas · jobs · jarvis ·
-#                   jarvis-lab · profile · perf · music · gaming · stacks ·
-#                   history · pipelines · ci · deps
+# Scopes courants : brief · top · week · search · veille · radar · wiki ·
+#                   signals · ideas · jobs · jarvis-lab · profile · perf ·
+#                   gaming · stacks · history · pipelines · ci · deps
 #
 # ─── Corps (pourquoi, pas quoi) ────────────────────────────────────────────
 # Explique le motif et le contexte. Wrap à 72 chars. Le diff dit déjà quoi

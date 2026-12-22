@@ -122,22 +122,15 @@
     const actions = [];
     if (rng() < 0.4) {
       const actionTypes = [
-        "Opp lue → mise en follow",
         "Signal ajouté en watchlist",
         "Article bookmarké",
         "Idée consignée dans Idées",
-        "Challenge complété",
       ];
       const n = 1 + Math.floor(rng() * 3);
       for (let i = 0; i < n; i++) {
         actions.push(actionTypes[Math.floor(rng() * actionTypes.length)]);
       }
     }
-
-    // Jarvis usage
-    const jarvisCalls = intensity === "pic" ? 12 + Math.floor(rng() * 18)
-      : intensity === "calme" ? Math.floor(rng() * 3)
-      : 4 + Math.floor(rng() * 10);
 
     return {
       iso,
@@ -154,7 +147,6 @@
       top,
       signals,
       actions,
-      jarvis_calls: jarvisCalls,
       reading_time: intensity === "pic" ? "6 min" : intensity === "calme" ? "1 min" : "4 min",
     };
   }
@@ -175,7 +167,6 @@
   const totals = {
     total_days: days.length,
     total_articles: days.reduce((a, d) => a + d.articles, 0),
-    total_jarvis_calls: days.reduce((a, d) => a + d.jarvis_calls, 0),
     total_actions: days.reduce((a, d) => a + d.actions.length, 0),
     peak_day: days.reduce((best, d) => d.articles > best.articles ? d : best, days[0]),
     streak_days: 14,

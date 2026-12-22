@@ -2,7 +2,7 @@ name: Withings — Measurements Sync
 
 on:
   schedule:
-    # Quotidien à 4h45 UTC (6h45 Paris), entre Strava (4h30) et Last.fm (5h00)
+    # Quotidien à 4h45 UTC (6h45 Paris), après Strava (4h30)
     - cron: '45 4 * * *'
   workflow_dispatch:
     inputs:

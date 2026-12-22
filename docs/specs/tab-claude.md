@@ -6,7 +6,7 @@
 pro
 
 ## Finalité fonctionnelle
-Sous-section Veille spécialisée Anthropic. Sépare le bruit "veille IA généraliste" (OpenAI, Google, Mistral, etc.) des sorties Claude pour suivre précisément ce qui change côté modèles, outils et skills officiels — utile à un manager qui veut rester à jour sur la stack Claude qu'il utilise au quotidien (cockpit, Jarvis, RTE Toolbox).
+Sous-section Veille spécialisée Anthropic. Sépare le bruit "veille IA généraliste" (OpenAI, Google, Mistral, etc.) des sorties Claude pour suivre précisément ce qui change côté modèles, outils et skills officiels : utile à un manager qui veut rester à jour sur la stack Claude qu'il utilise au quotidien (cockpit, RTE Toolbox).
 
 ⚠️ Ce panel **partage le composant** `PanelVeille` avec 5 autres routes (`updates`, `sport`, `gaming_news`, `anime`, `news`). Le corpus pointe sur `window.CLAUDE_DATA`. Voir [tab-updates.md](tab-updates.md) pour la mécanique commune.
 
@@ -71,8 +71,6 @@ Pas de table dédiée — réutilise la table `articles` partagée avec les 9 au
     - `Claude Agent SDK` → https://github.com/anthropics/claude-agent-sdk-python/releases.atom
     - `Anthropic Skills` → https://github.com/anthropics/skills/commits/main.atom
   - Gemini enrichit (extract tags, classifie) et `POST articles` par batch de 50.
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) : aucune interaction directe (les signaux faibles sont calculés cross-sections).
-- **Jarvis (local)** : aucune.
 
 ## Appels externes
 - **Supabase REST** : `T2.claude()` via `q("articles", "section=eq.claude...")`.
@@ -101,6 +99,8 @@ Pas de table dédiée — réutilise la table `articles` partagée avec les 9 au
 - [ ] **Panels frères partagent le composant** : toute modif sur `claude` affecte aussi `updates` et les autres panels Veille.
 
 ## Dernière MAJ
+2026-11-24 : retrait des lignes « Weekly pipeline » et « Jarvis (local) », et de l'assistant local dans la stack citée en finalité (ADR-57, ADR-58). L'onglet ne change pas.
+
 2026-08-21 — la source `Anthropic News` (https://www.anthropic.com/rss.xml) est morte en 404 : le blog a migré vers claude.com/blog, qui n'expose aucun flux. Remplacée par un miroir tiers non officiel hébergé sur GitHub Pages. Les 5 autres sources de la section (flux Atom GitHub officiels) sont intactes — c'est ce qui a permis à l'onglet de ne pas se vider. Cf. ADR-44.
 
 2026-04-25 — création de l'onglet : 6 flux RSS Anthropic dédiés (anthropic.com + 5 repos GitHub), corpus `CLAUDE_DATA`, route `/claude`, sidebar group Veille.

@@ -15,9 +15,11 @@ Spec : docs/superpowers/specs/2026-07-25-mediatheque-films-series-ce-soir-design
 
 Usage:
     TMDB_API_KEY=xxx SUPABASE_URL=... SUPABASE_SERVICE_KEY=... \
-        python pipelines/tmdb_tracker_sync.py [--dry-run]
+        python pipelines/tmdb_tracker_sync.py [--dry-run] [--verbose]
 
 Sans TMDB_API_KEY : message [skip] et sortie 0 (le workflow ne casse pas).
+Journaux : identifiants et compteurs seulement (dépôt public) ; --verbose
+ajoute les titres, pour un diagnostic local.
 """
 from __future__ import annotations
 import argparse
@@ -32,7 +34,8 @@ except ImportError:
     print("FATAL: requests not installed. pip install -r pipelines/requirements-tmdb.txt")
     sys.exit(1)
 
-from media_tracker_common import sb_env, sb_get, sb_upsert, sb_patch, diff_events
+from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
+                                  has_column, log_label, release_rows)
 
 BASE = "https://api.themoviedb.org/3"
 POSTER = "https://image.tmdb.org/t/p/w342"
@@ -81,9 +84,11 @@ def franchises_qs():
             "&select=id,source,source_root_id,title_english&order=added_at")
 
 
-def entries_qs():
-    return ("source=in.(tmdb_movie,tmdb_season)"
-            "&select=id,franchise_id,source_id,airing_status,start_date&order=sort_order")
+def entries_qs(with_precision=False):
+    cols = "id,franchise_id,source_id,airing_status,start_date"
+    if with_precision:
+        cols += ",start_date_precision"
+    return f"source=in.(tmdb_movie,tmdb_season)&select={cols}&order=sort_order"
 
 
 def to_franchise_row(detail, kind):
@@ -221,8 +226,14 @@ def _tv_rows(detail):
     return rows
 
 
-def to_entry_rows(detail, kind):
-    return _tv_rows(detail) if kind == "tv" else _movie_rows(detail)
+def to_entry_rows(detail, kind, with_precision=False):
+    rows = _tv_rows(detail) if kind == "tv" else _movie_rows(detail)
+    # TMDB donne toujours des dates au jour. La colonne (sql/039) n'est écrite
+    # que si elle existe : un upsert qui la porterait sans elle échouerait.
+    if with_precision:
+        for r in rows:
+            r["start_date_precision"] = "day" if r.get("start_date") else None
+    return rows
 
 
 def tmdb_get(path, api_key):
@@ -237,7 +248,7 @@ def tmdb_get(path, api_key):
     raise RuntimeError(f"TMDB: 429 persistant sur {path}")
 
 
-def run_sync(dry_run):
+def run_sync(dry_run, verbose=False):
     api_key = os.environ.get("TMDB_API_KEY")
     if not api_key:
         print("[skip] TMDB_API_KEY absent — rien a faire. "
@@ -245,28 +256,34 @@ def run_sync(dry_run):
         return 0
 
     url, headers = sb_env()
+    with_precision = has_column(url, headers, "media_entries", "start_date_precision")
     franchises = sb_get(url, headers, "media_franchises", franchises_qs())
-    entries = sb_get(url, headers, "media_entries", entries_qs())
+    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision))
 
     by_franchise = {}
     for e in entries:
         by_franchise.setdefault(e["franchise_id"], []).append(e)
     print(f"TMDB sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}")
 
-    total_new, total_events = 0, 0
+    total_new, total_events, skipped = 0, 0, 0
     for fr in franchises:
-        name = fr.get("title_english") or fr["id"]
+        # Identifiant opaque dans les journaux publics, titre avec --verbose.
+        name = log_label(fr, verbose)
         kind = "tv" if fr["source"] == "tmdb_tv" else "movie"
         try:
             detail = tmdb_get(f"/{kind}/{fr['source_root_id']}", api_key)
         except Exception as exc:
             # Même contrat que le sync anime : une franchise qui échoue est
             # sautée, jamais fatale — elle est rattrapée au prochain run.
-            print(f"  WARN {name}: fetch KO ({exc}) — franchise sautée")
+            # Le message d'erreur cite l'URL TMDB (avec la clé en paramètre) :
+            # on n'en garde que le type et le statut.
+            skipped += 1
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            print(f"  WARN {name}: fetch KO ({type(exc).__name__}{f' {status}' if status else ''}) : franchise sautée")
             continue
         time.sleep(THROTTLE_S)
 
-        fresh_rows = [{**r, "franchise_id": fr["id"]} for r in to_entry_rows(detail, kind)]
+        fresh_rows = [{**r, "franchise_id": fr["id"]} for r in to_entry_rows(detail, kind, with_precision)]
         old_by_sid = {e["source_id"]: e for e in by_franchise.get(fr["id"], [])}
         events = diff_events(fr, old_by_sid, fresh_rows)
         new_count = sum(1 for r in fresh_rows if r["source_id"] not in old_by_sid)
@@ -276,21 +293,16 @@ def run_sync(dry_run):
 
         if dry_run:
             for ev in events:
-                print(f"    [dry-run] {ev[0]}: {ev[1]}")
+                print(f"    [dry-run] {ev[0]}" + (f": {ev[1]}" if verbose else ""))
             continue
 
         try:
             saved = sb_upsert(url, headers, "media_entries", fresh_rows, "source,source_id")
             id_by_sid = {r["source_id"]: r["id"] for r in saved}
-            release_rows = [{
-                "franchise_id": fr["id"],
-                "entry_id": id_by_sid.get(sid),
-                "event_type": etype,
-                "title": title,
-                "event_date": edate,
-            } for (etype, title, edate, sid) in events if id_by_sid.get(sid)]
-            sb_upsert(url, headers, "media_releases", release_rows,
+            fresh_events, refreshed_events = release_rows(fr["id"], events, id_by_sid, old_by_sid)
+            sb_upsert(url, headers, "media_releases", fresh_events,
                       "entry_id,event_type", ignore_dupes=True)
+            sb_upsert(url, headers, "media_releases", refreshed_events, "entry_id,event_type")
             root = to_franchise_row(detail, kind)
             sb_patch(url, headers, "media_franchises", f"id=eq.{fr['id']}", {
                 "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -298,14 +310,18 @@ def run_sync(dry_run):
                 "cover_url": root["cover_url"],
             })
         except Exception as exc:
+            skipped += 1
             print(f"  WARN {name}: écriture Supabase KO ({exc}) — franchise sautée")
             continue
 
-    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements.")
+    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, {skipped} franchise(s) sautée(s).")
     return 0
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="Sync TMDB des films et séries suivis.")
     p.add_argument("--dry-run", action="store_true", help="aucune écriture")
-    sys.exit(run_sync(p.parse_args().dry_run))
+    p.add_argument("--verbose", action="store_true",
+                   help="imprime les titres (local seulement : les journaux d'Actions sont publics)")
+    a = p.parse_args()
+    sys.exit(run_sync(a.dry_run, verbose=a.verbose))

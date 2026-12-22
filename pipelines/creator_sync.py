@@ -243,11 +243,13 @@ def post_rows(nodes, mapping, now):
 def missing_rows(stored, nodes, since, now):
     """Posts the base knows but Buffer no longer returns: deleted in Buffer (a failed post is deleted
     before being scheduled again). Marked `missing`, figures kept. A post due before `since` is only
-    outside the window Buffer was asked about, not gone."""
+    outside the window Buffer was asked about, not gone. A published post is never downgraded: it
+    lives on its network whatever Buffer still lists (a cleanup in Buffer, old posts no longer
+    returned), and `missing` would hide its views behind « supprimé »."""
     seen = {n["id"] for n in nodes}
     out = []
     for row in stored:
-        if row["post_id"] in seen or row["status"] == "missing":
+        if row["post_id"] in seen or row["status"] in ("missing", "sent"):
             continue
         if since and row.get("due_at") and parse_ts(row["due_at"]) < since:
             continue
@@ -311,12 +313,28 @@ def tiktok_counts(html):
             "shares": count("shareCount"), "saves": count("collectCount")}
 
 
+# Un compteur écrit en entier, avec ou sans séparateurs de milliers selon la page
+# servie : « 953 », « 1,022 », « 1 022 », « 1.022 ». Jamais abrégé : « 1.2K » est
+# un arrondi, il ne passe pas.
+FIGURE = r"(\d[\d,.\u00a0\u202f ]*)"
+
+
+def whole_number(text):
+    """« 1,022 », « 1 022 », « 1.022 » → 1022 ; None sans chiffre."""
+    digits = re.sub(r"\D", "", text or "")
+    return int(digits) if digits else None
+
+
 def youtube_counts(html):
-    """The watch page's own counters: views (videoDetails) and likes. Comments load separately."""
-    views, likes = re.search(r'"viewCount":"(\d+)"', html), re.search(r'"likeCount":"(\d+)"', html)
+    """The watch page's own counters. Views: `videoDetails` and the microformat give bare digits, but
+    the page served to the runners sometimes carries neither, only the formatted count of the view
+    model ("1,022"): until 2026-11-24 only digits were accepted and the counter fell silent at 1,000
+    views. Likes: the microformat, else the like button's count. Comments load separately."""
+    views = re.search(rf'"viewCount":"{FIGURE}"', html)
+    likes = re.search(rf'"likeCount":"{FIGURE}"', html) or re.search(rf'"valueIfIndifferent":"{FIGURE}"', html)
     if not views:
         return None
-    return {"views": int(views.group(1)), "likes": int(likes.group(1)) if likes else None,
+    return {"views": whole_number(views.group(1)), "likes": whole_number(likes.group(1)) if likes else None,
             "comments": None, "shares": None, "saves": None}
 
 
@@ -340,20 +358,40 @@ def public_counts(network, url):
     return None
 
 
-def public_rows(nodes, now, fetch=public_counts, pause=PUBLIC_PAUSE_S):
+def public_rows(nodes, now, fetch=public_counts, pause=PUBLIC_PAUSE_S, tally=None):
     """One reading of the public counters per TikTok and YouTube post sent in the last 14 days.
-    Buffer reads each network once a day; these pages answer at once."""
+    Buffer reads each network once a day; these pages answer at once. `tally`, when given, counts
+    per network the pages asked and the unreadable ones: {"youtube": [asked, unreadable]}."""
     rows = []
     for node in nodes:
         sent = parse_ts(node.get("sentAt"))
-        if (node["status"] != "sent" or not sent or node["channelService"] not in ("tiktok", "youtube")
+        network = node["channelService"]
+        if (node["status"] != "sent" or not sent or network not in ("tiktok", "youtube")
                 or not node.get("externalLink") or now - sent > timedelta(days=PUBLIC_WINDOW_DAYS)):
             continue
-        counts = fetch(node["channelService"], node["externalLink"])
+        counts = fetch(network, node["externalLink"])
+        if tally is not None:
+            seen = tally.setdefault(network, [0, 0])
+            seen[0] += 1
+            seen[1] += 0 if counts else 1
         if counts:
             rows.append({"post_id": node["id"], "read_at": now.isoformat(), **counts})
         time.sleep(pause)
     return rows
+
+
+def tally_lines(tally):
+    """Log lines for the public pages, one per network ("[public] youtube : 3 pages illisibles sur 14"),
+    plus a GitHub Actions warning when not one page of a network could be read: the page format has
+    probably changed, and the run would otherwise stay green with Buffer's day-old figures."""
+    lines = []
+    for network, (asked, unreadable) in sorted(tally.items()):
+        word = "page illisible" if unreadable < 2 else "pages illisibles"
+        lines.append(f"[public] {network} : {unreadable} {word} sur {asked}")
+        if asked >= 3 and unreadable == asked:
+            lines.append(f"::warning title=Compteurs publics {network}::aucune des {asked} pages n'a pu être lue, "
+                         "le format de la page a sans doute changé")
+    return lines
 
 
 def read_followers(service, url):
@@ -436,13 +474,16 @@ def sync(dry_run=False):
     episodes = episode_rows(nodes, mapping, existing, now)
     posts = post_rows(nodes, mapping, now) + missing_rows(stored, nodes, since, now)
     readings = [r for r in (reading_row(n, last.get(n["id"])) for n in nodes) if r]
-    live = public_rows(nodes, now)
+    tally = {}
+    live = public_rows(nodes, now, tally=tally)
     unmapped = [n["id"] for n in nodes if n["id"] not in mapping]
     print(f"[buffer] {len(nodes)} posts ({sum(n['status'] == 'sent' for n in nodes)} publiés), "
           f"{len(episodes)} épisodes, {len(readings)} relevés neufs"
           + (f", {len(unmapped)} posts sans épisode" if unmapped else "")
           + (f" — fenêtre gratuite depuis {since:%Y-%m-%d}" if since else ""))
     print(f"[public] {len(live)} compteurs publics lus")
+    for line in tally_lines(tally):
+        print(line)
 
     audience = []
     for channel in fetch_channels(api_key):

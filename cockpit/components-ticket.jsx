@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════
-// Ticket — objet éditable réutilisable
+// Ticket : objet éditable réutilisable
 // ─────────────────────────────────────────────
 // Shape minimale : { title, description, labels }.
 // Évolutif : ajoute des champs via `extraFields` (ex. deadline, priority)
@@ -20,8 +20,10 @@
 // Shape "canonique" utilisée par TicketModal.
 // Les helpers ci-dessous garantissent la rétro-compat si on ajoute
 // un champ plus tard (ex. priority, due_at) : les tickets sans ce
-// champ reçoivent une valeur par défaut.
-const EMPTY_TICKET = Object.freeze({ title: "", description: "", labels: [] });
+// champ reçoivent une valeur par défaut. `notes` n'est éditable que si le
+// consommateur le demande (prop withNotes) : description et notes sont deux
+// champs distincts, l'un ne remplace jamais l'autre.
+const EMPTY_TICKET = Object.freeze({ title: "", description: "", labels: [], notes: "" });
 
 function cloneTicket(t) {
   const src = t || EMPTY_TICKET;
@@ -29,6 +31,7 @@ function cloneTicket(t) {
     title: String(src.title || ""),
     description: String(src.description || ""),
     labels: Array.isArray(src.labels) ? [...src.labels] : [],
+    notes: String(src.notes || ""),
   };
 }
 
@@ -50,7 +53,7 @@ function ticketLabelTint(label) {
   return Math.abs(h) % 360;
 }
 
-// Petit chip de label — simple, sans dépendre de panel-ideas.jsx.
+// Petit chip de label : simple, sans dépendre de panel-ideas.jsx.
 function TicketLabelChip({ label, onRemove }) {
   const hue = ticketLabelTint(label);
   return (
@@ -84,11 +87,12 @@ function TicketModal({
   onSave,
   onCancel,
   labelSuggestions = [],
-  // Optionnels — pour des consommateurs qui veulent enrichir le modal
-  // (ex. panel Idées : scores, signaux, boutons Promouvoir/Parquer).
+  // Optionnels : pour des consommateurs qui veulent enrichir le modal
+  // (ex. panel Idées : notes, signaux, menu de statut et bouton Parquer).
   // Tout autre consommateur peut les ignorer.
   metadata = null,
   extraActions = null,
+  withNotes = false,
 }) {
   const [ticket, setTicket] = React.useState(() => cloneTicket(initial));
   const [labelDraft, setLabelDraft] = React.useState("");
@@ -168,6 +172,7 @@ function TicketModal({
       description: ticket.description.trim(),
       labels: finalLabels,
     };
+    if (withNotes) payload.notes = ticket.notes.trim();
     setSaving(true);
     setError(null);
     try {
@@ -221,17 +226,34 @@ function TicketModal({
           <label className="tk-field">
             <span className="tk-label">
               Description
-              <span className="tk-label-hint">optionnelle — contexte, hypothèses, prochaine étape</span>
+              <span className="tk-label-hint">optionnelle : contexte, hypothèses, prochaine étape</span>
             </span>
             <textarea
               className="tk-textarea"
               value={ticket.description}
               onChange={(e) => setTicket(t => ({ ...t, description: e.target.value }))}
-              placeholder="Dévéloppe ici si tu as le temps — sinon laisse vide."
+              placeholder="Développe ici si tu as le temps, sinon laisse vide."
               rows={6}
               disabled={saving}
             />
           </label>
+
+          {withNotes && (
+            <label className="tk-field">
+              <span className="tk-label">
+                Notes
+                <span className="tk-label-hint">à part de la description : sources, remarques, suites</span>
+              </span>
+              <textarea
+                className="tk-textarea"
+                value={ticket.notes}
+                onChange={(e) => setTicket(t => ({ ...t, notes: e.target.value }))}
+                placeholder="Rien pour l'instant."
+                rows={3}
+                disabled={saving}
+              />
+            </label>
+          )}
 
           <div className="tk-field">
             <span className="tk-label">

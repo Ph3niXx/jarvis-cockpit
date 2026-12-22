@@ -2,12 +2,21 @@ name: Once Upon a Nerd — Buffer Sync
 
 on:
   schedule:
-    # Buffer relit les réseaux vers 20:00 UTC : passage à 21:40 UTC (23:40 Paris)
-    # pour ses chiffres du jour, et à 06:00 UTC (8:00 Paris l'été, 7:00 l'hiver)
-    # pour le point du matin, les posts Instagram partis
-    # à 22:30 UTC et un relevé Buffer en retard.
-    - cron: '0 6 * * *'
-    - cron: '40 21 * * *'
+    # Huit passages par jour, à des minutes creuses : GitHub démarre les crons
+    # planifiés avec des heures de retard aux heures pleines, et un passage
+    # manqué ne laisse plus une demi-journée sans chiffres. Calés sur les
+    # publications (heure de New York : en hiver TikTok 17:30 UTC, YouTube
+    # 19:00, Instagram 23:30 ; une heure plus tôt l'été), sur le matin et sur la
+    # soirée de Paris, où l'onglet est le plus ouvert. Le passage quotidien de
+    # Buffer dérive d'un jour à l'autre : plusieurs créneaux le rattrapent.
+    - cron: '17 4 * * *'    # nuit : Instagram de la veille, quelques heures après sa sortie
+    - cron: '43 6 * * *'    # le point du matin (7:43 à Paris en hiver)
+    - cron: '23 11 * * *'   # milieu de journée
+    - cron: '37 15 * * *'   # après-midi, avant la sortie TikTok
+    - cron: '53 17 * * *'   # TikTok, une vingtaine de minutes après sa sortie
+    - cron: '23 19 * * *'   # YouTube, une vingtaine de minutes après sa sortie
+    - cron: '41 21 * * *'   # soirée : TikTok et YouTube à quelques heures
+    - cron: '53 23 * * *'   # Instagram, une vingtaine de minutes après sa sortie
   # Aussi lancé par le bouton « Rafraîchir » de l'onglet, via l'Edge Function
   # creator-refresh (ADR-56).
   workflow_dispatch:

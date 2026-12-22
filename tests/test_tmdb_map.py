@@ -167,5 +167,19 @@ check("franchises bornees aux sources TMDB",
 check("entrees bornees aux sources TMDB",
       "source=in.(tmdb_movie,tmdb_season)" in entries_qs(), True)
 
+# ── Precision des dates (sql/039) : TMDB date toujours au jour ───
+# Ecrite seulement si la colonne existe (has_column) ; sans elle, les lignes
+# gardent exactement la forme du jumeau JS, qui ne la porte jamais.
+check("sans la colonne, aucune ligne ne porte start_date_precision",
+      any("start_date_precision" in r for r in to_entry_rows(TV, "tv")), False)
+check("avec la colonne : 'day' quand la date existe, None sinon",
+      sorted({r["start_date_precision"] for r in to_entry_rows(TV, "tv", with_precision=True)}, key=str),
+      ["day"])
+check("avec la colonne : un film sans date => None",
+      to_entry_rows({**MOVIE, "release_date": None}, "movie", with_precision=True)[0]["start_date_precision"],
+      None)
+check("entries_qs lit la precision quand la colonne existe",
+      "start_date_precision" in entries_qs(with_precision=True), True)
+
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

@@ -4,8 +4,8 @@
 // DENY là-bas), donc des liens qui s'ouvrent dans un nouvel onglet.
 //
 // L'adresse n'est PAS dans le code : ce dépôt est public. Elle est lue dans
-// user_profile.atlas_url (RLS authenticated, chargé en Tier 1), comme
-// jarvis_tunnel_url, et masquée de l'onglet Profil via PROFILE_HIDDEN_KEYS.
+// user_profile.atlas_url (RLS authenticated, chargé en Tier 1) et masquée de
+// l'onglet Profil via PROFILE_HIDDEN_KEYS.
 // Boutons + window.open plutôt que <a target="_blank"> : le suivi global
 // link_clicked enregistre l'URL des liens externes, l'adresse n'a pas à finir
 // dans usage_events ni dans ce qu'on en tire.

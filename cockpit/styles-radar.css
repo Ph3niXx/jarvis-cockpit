@@ -224,6 +224,11 @@
   display: flex; flex-direction: column; gap: 14px;
   animation: fadeInUp 200ms ease;
 }
+/* Défini dans styles-recos.css jusqu'au retrait de l'onglet Recommandations (ADR-58). */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
 .radar-detail-close {
   background: none; border: none; padding: 0;
   font-family: var(--font-mono);
@@ -338,33 +343,6 @@
 }
 .radar-detail-stat-val--up { color: var(--positive, #2e6a4f); }
 .radar-detail-stat-val--down { color: var(--alert, #c25a3a); }
-
-.radar-detail-note {
-  margin: 0;
-  padding: 14px 16px;
-  background: var(--bg2);
-  border-left: 2px solid var(--brand);
-  border-radius: 0 4px 4px 0;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.radar-detail-note-mark {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--brand);
-  font-weight: 600;
-}
-.radar-detail-note-text {
-  font-family: var(--font-serif, "Fraunces"), serif;
-  font-style: italic;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--tx2);
-}
-.radar-detail-actions {
-  display: flex; gap: 8px;
-}
 
 /* ─── Carte variant : territoires empilés ─────────────── */
 .radar-wrap--carte {

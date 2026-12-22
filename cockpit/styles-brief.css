@@ -1,0 +1,449 @@
+/* ═══════════════════════════════════════════════════════════════
+   COCKPIT · BRIEF DU JOUR
+   Poste de pilotage (chaîne, Jobs, ce soir, agenda, miroir), synthèse
+   complète du brief et compléments du bloc Signaux. Tout passe par les
+   variables des thèmes (cockpit/themes.js) : aucune couleur en dur, et
+   aucune largeur maximale sur le contenu (convention du cockpit).
+   Chargé juste après styles.css (index.html).
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Poste de pilotage ───────────────────────────────────────── */
+.pilot {
+  padding: 22px 32px 6px;
+  background: var(--bg);
+}
+.pilot-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--tx3);
+  margin: 0 0 10px;
+}
+.pilot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.pilot-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.pilot-card::before {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--bd2);
+}
+.pilot-card--channel::before { background: var(--brand); }
+.pilot-card--jobs::before { background: var(--positive); }
+.pilot-card--tonight::before,
+.pilot-card--agenda::before { background: var(--neutral); }
+.pilot-card--mirror::before { background: var(--tx3); }
+.pilot-card.is-alert { border-color: color-mix(in srgb, var(--alert) 45%, var(--bd)); }
+.pilot-card.is-alert::before { background: var(--alert); }
+.pilot-card.is-clickable { cursor: pointer; }
+.pilot-card.is-clickable:hover { border-color: var(--bd2); box-shadow: var(--shadow-sm); }
+
+.pilot-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pilot-card-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tx2);
+}
+.pilot-card-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: var(--text-xs);
+  color: var(--tx3);
+  cursor: pointer;
+}
+.pilot-card-open:hover { color: var(--brand); background: var(--brand-tint); }
+.pilot-card-open:focus-visible,
+.pilot-agenda-item:focus-visible,
+.pilot-mirror-sum:focus-visible,
+.pilot-mirror-open:focus-visible,
+.brief-synth-more:focus-visible,
+.top-title-link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.pilot-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--tx2);
+  line-height: 1.45;
+}
+.pilot-card-body p { margin: 0; }
+.pilot-foot {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--tx3);
+}
+
+/* Chaîne */
+.pilot-ep-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  color: var(--tx);
+}
+.pilot-ep-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.pilot-ep-when { font-size: var(--text-xs); color: var(--tx3); }
+.pilot-nets {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pilot-net {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+.pilot-net-name { color: var(--tx3); font-size: var(--text-xs); }
+.pilot-net-views { color: var(--tx2); min-width: 0; }
+.pilot-net-views small { font-size: var(--text-xs); color: var(--tx3); }
+.pilot-net-views strong {
+  color: var(--tx);
+  font-weight: 600;
+  font-feature-settings: "tnum";
+}
+.pilot-net.is-zero .pilot-net-views strong { color: var(--alert); }
+.pilot-net-status { font-size: var(--text-xs); color: var(--tx3); }
+.pilot-net-status.is-error,
+.pilot-net-status.is-missing { color: var(--alert); font-weight: 600; }
+.pilot-net-trend {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.pilot-net-trend.is-up { color: var(--positive); background: var(--positive-tint); }
+.pilot-net-trend.is-down { color: var(--alert); background: var(--alert-tint); }
+.pilot-net-trend.is-flat { color: var(--tx3); background: var(--bg2); }
+.pilot-alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pilot-alert {
+  padding: 5px 8px;
+  border-radius: var(--radius);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.pilot-alert.is-alert { color: var(--alert); background: var(--alert-tint); }
+.pilot-alert.is-warn { color: var(--tx); background: var(--neutral-tint); }
+.pilot-alert.is-more { color: var(--tx3); padding-left: 2px; }
+
+/* Jobs */
+.pilot-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  color: var(--tx);
+  font-size: var(--text-md);
+}
+.pilot-big strong {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: var(--vibe-display-weight, 500);
+  line-height: 1;
+  color: var(--positive);
+  font-feature-settings: "tnum";
+}
+.pilot-big-sub { flex-basis: 100%; font-size: var(--text-xs); color: var(--tx3); }
+.pilot-line { color: var(--tx2); }
+
+/* Ce soir */
+.pilot-picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pilot-pick { display: flex; flex-direction: column; min-width: 0; }
+.pilot-pick-role {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--tx3);
+}
+.pilot-pick-title {
+  color: var(--tx);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pilot-pick-sub { font-size: var(--text-xs); color: var(--tx3); }
+.pilot-tonight-hint { font-size: var(--text-xs); color: var(--tx3); font-style: italic; }
+
+/* Agenda : une ligne par sortie, le compte à rebours en tête */
+.pilot-agenda {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pilot-agenda li + li { border-top: 1px solid var(--bd); }
+.pilot-agenda-item {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 2px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.pilot-agenda-item:hover .pilot-agenda-title { color: var(--brand); }
+.pilot-agenda-when {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--tx2);
+  font-feature-settings: "tnum";
+}
+.pilot-agenda-when.is-today { color: var(--brand); font-weight: 600; }
+.pilot-agenda-when.is-soon { color: var(--tx); font-weight: 600; }
+.pilot-agenda-main { display: flex; flex-direction: column; min-width: 0; }
+.pilot-agenda-title {
+  color: var(--tx);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pilot-agenda-detail { font-size: var(--text-xs); color: var(--tx3); }
+
+/* Miroir de la veille : repliable, sur toute la largeur de la grille */
+.pilot-card--mirror { grid-column: 1 / -1; padding: 0; }
+.pilot-mirror { width: 100%; }
+.pilot-mirror-sum {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+.pilot-mirror-sum::-webkit-details-marker { display: none; }
+.pilot-mirror-sum > .pilot-card-kicker { flex-shrink: 0; }
+.pilot-mirror-teaser {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--tx2);
+}
+.pilot-mirror[open] .pilot-mirror-teaser { visibility: hidden; }
+.pilot-mirror[open] .pilot-mirror-sum svg:last-child { transform: rotate(180deg); }
+.pilot-mirror-body {
+  padding: 0 16px 14px;
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--tx);
+}
+.pilot-mirror-body p { margin: 0 0 12px; }
+.pilot-mirror-html strong { font-weight: 600; }
+.pilot-mirror-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pilot-mirror-written { font-size: var(--text-xs); color: var(--tx3); }
+.pilot-mirror-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--bd2);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: var(--text-sm);
+  color: var(--tx);
+  cursor: pointer;
+}
+.pilot-mirror-open:hover { background: var(--bg2); }
+
+/* ── Synthèse complète du brief ──────────────────────────────── */
+.hero-kicker-warn { color: var(--alert); }
+.brief-synth { margin-bottom: 26px; }
+.brief-synth .brief-synth-body { margin-bottom: 18px; }
+.brief-points {
+  margin: 0 0 4px;
+  padding: 16px 18px;
+  background: var(--bg2);
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-lg);
+}
+.brief-points-title {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--brand);
+  margin: 0 0 10px;
+}
+.brief-points-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.brief-point {
+  position: relative;
+  padding-left: 16px;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--tx2);
+}
+.brief-point::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.65em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.brief-point-lead { color: var(--tx); font-weight: 600; }
+.brief-synth-more {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  min-height: 40px;
+  border: 1px solid var(--bd2);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: var(--text-sm);
+  color: var(--tx);
+  cursor: pointer;
+}
+.brief-synth-more:hover { background: var(--bg2); }
+/* Hero compact : trois lignes de synthèse, la liste derrière le bouton. */
+.hero.is-compact .brief-synth.is-long:not(.is-open) .brief-synth-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.hero.is-compact .brief-synth.is-long:not(.is-open) .brief-points { display: none; }
+.hero.is-compact .brief-synth.is-long .brief-synth-more { display: inline-flex; }
+
+/* ── Sélection et signaux ────────────────────────────────────── */
+.brief-anchor { scroll-margin-top: 64px; }
+.brief-empty { font-size: var(--text-sm); color: var(--tx3); margin: 0; }
+.top-title-link { color: inherit; text-decoration: none; }
+.top-title-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sig-grid--wide { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.sig-grid--wide .sig-card-term { margin-bottom: 16px; }
+/* Quatre colonnes étroites : l'écart et la fenêtre passent l'un sous l'autre
+   au lieu de se couper au milieu (« +5 vs » / « S-1 »). */
+.sig-grid--wide .sig-card-delta { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+.sig-grid--wide .sig-card-delta > span { white-space: nowrap; }
+/* Point final creux : la semaine en cours n'est pas terminée. */
+.sparkline.is-partial circle { fill: var(--surface); stroke: var(--tx3); stroke-width: 1.5; }
+.sparkline.sl-rising.is-partial circle { stroke: var(--positive); }
+.sparkline.sl-new.is-partial circle { stroke: var(--brand); }
+.sparkline.sl-declining.is-partial circle { stroke: var(--alert); }
+
+/* ── Téléphone (390 px) ──────────────────────────────────────── */
+@media (max-width: 760px) {
+  .pilot { padding: 14px 18px 4px; }
+  .pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .pilot-card { padding: 12px 14px; }
+  .pilot-card-open { min-height: 36px; padding: 6px 10px; }
+  .pilot-net { grid-template-columns: 66px minmax(0, 1fr) auto; }
+  .pilot-agenda-item { grid-template-columns: 78px minmax(0, 1fr); min-height: 44px; }
+  .pilot-mirror-sum { padding: 10px 14px; }
+  .pilot-mirror-body { padding: 0 14px 12px; font-size: var(--text-sm); }
+  .brief-points { padding: 12px 14px; }
+  .brief-point { font-size: var(--text-sm); }
+  /* La synthèse se replie : six lignes, la liste derrière le bouton. */
+  .brief-synth.is-long:not(.is-open) .brief-synth-body {
+    display: -webkit-box;
+    -webkit-line-clamp: 6;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .brief-synth.is-long:not(.is-open) .brief-points { display: none; }
+  .brief-synth.is-long .brief-synth-more { display: inline-flex; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pilot-card,
+  .pilot-mirror-sum svg { transition: none; }
+}

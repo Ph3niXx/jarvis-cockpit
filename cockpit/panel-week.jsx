@@ -48,7 +48,6 @@ function ReadingChart({ days }) {
 function DayStrip({ days }) {
   const maxes = {
     read: Math.max(...days.map(d => d.read)),
-    music: Math.max(...days.map(d => d.music_min)),
     gaming: Math.max(...days.map(d => d.gaming_min)),
   };
   const FULL_DAYS = { Lun: "Lundi", Mar: "Mardi", Mer: "Mercredi", Jeu: "Jeudi", Ven: "Vendredi", Sam: "Samedi", Dim: "Dimanche" };
@@ -85,11 +84,6 @@ function DayStrip({ days }) {
                 <span className="day-card-row-bar"><span className="day-card-row-fill" data-color="positive" style={{ width: d.workout ? "100%" : "0%" }} /></span>
               </div>
               <div className="day-card-row">
-                <span className="day-card-row-label">Musique</span>
-                <span className="day-card-row-val">{d.music_min > 0 ? `${d.music_min}′` : "—"}</span>
-                <span className="day-card-row-bar"><span className="day-card-row-fill" data-color="neutral" style={{ width: `${(d.music_min / maxes.music) * 100}%` }} /></span>
-              </div>
-              <div className="day-card-row">
                 <span className="day-card-row-label">Gaming</span>
                 <span className="day-card-row-val">{d.gaming_min > 0 ? `${d.gaming_min}′` : "—"}</span>
                 <span className="day-card-row-bar"><span className="day-card-row-fill" data-color="warn" style={{ width: `${(d.gaming_min / maxes.gaming) * 100}%` }} /></span>
@@ -116,7 +110,7 @@ function ThemeCloud({ themes }) {
   );
 }
 
-function PanelWeek({ data, onNavigate }) {
+function PanelWeek({ data }) {
   const [mode, setMode] = useStateWeek("factuel");
   const w = data.week;
   const cmp = w.compare_last;
@@ -144,7 +138,7 @@ function PanelWeek({ data, onNavigate }) {
         <div className="panel-hero-eyebrow">Ma semaine · S{weekNum} · {weekRange}</div>
         <h1 className="panel-hero-title">Ce que tu as lu, appris, vécu cette semaine</h1>
         <p className="panel-hero-sub">
-          Vue d'ensemble — veille IA, sport, musique, gaming, notes. Deux modes de lecture : factuel (dashboard) ou éditorial (raconté).
+          Vue d'ensemble : veille IA, sport, gaming, notes. Deux modes de lecture : factuel (dashboard) ou éditorial (raconté).
         </p>
       </div>
 
@@ -167,26 +161,6 @@ function PanelWeek({ data, onNavigate }) {
             <StatBig label="Séances sport" value={w.personal.workouts.done} unit={`/ ${w.personal.workouts.target}`} delta={cmp.workouts.this - cmp.workouts.last} />
             <StatBig label="Notes prises" value={w.personal.notes_count} delta={cmp.notes.this - cmp.notes.last} />
           </div>
-
-          {/* AI summary */}
-          <section className="week-section">
-            <div className="week-section-head">
-              <div>
-                <div className="section-kicker"><Icon name="sparkles" size={11} stroke={1.75} /> Synthèse auto · Jarvis</div>
-                <h2 className="section-title">Ta semaine en 3 points</h2>
-              </div>
-              <span className="week-updated">mis à jour il y a 2h</span>
-            </div>
-            <div className="week-summary">
-              {w.ai_summary.map((p, i) => (
-                <div key={i} className="week-summary-card">
-                  <span className="week-summary-num">0{i+1}</span>
-                  <div className="week-summary-kicker">{p.kicker}</div>
-                  <p className="week-summary-text">{p.text}</p>
-                </div>
-              ))}
-            </div>
-          </section>
 
           {/* Activity matrix + reading chart */}
           <section className="week-section">
@@ -222,59 +196,27 @@ function PanelWeek({ data, onNavigate }) {
             </section>
           </div>
 
-          {/* Top articles + challenges */}
-          <div className="week-split">
-            <section className="week-section">
-              <div className="week-section-head">
-                <div>
-                  <div className="section-kicker">Top lectures</div>
-                  <h2 className="section-title">Les 4 articles que tu as le plus creusés</h2>
-                </div>
+          {/* Top articles */}
+          <section className="week-section">
+            <div className="week-section-head">
+              <div>
+                <div className="section-kicker">Top lectures</div>
+                <h2 className="section-title">Les 4 articles que tu as le plus creusés</h2>
               </div>
-              <div className="week-top-list">
-                {w.top_read.map((a, i) => (
-                  <div key={i} className="week-top-item">
-                    <span className="week-top-day">{a.day}</span>
-                    <div className="week-top-body">
-                      <div className="week-top-title">{a.title}</div>
-                      <div className="week-top-meta">{a.source} · {a.time_min} min de lecture</div>
-                    </div>
-                    <span className="week-top-time">{a.time_min}′</span>
+            </div>
+            <div className="week-top-list">
+              {w.top_read.map((a, i) => (
+                <div key={i} className="week-top-item">
+                  <span className="week-top-day">{a.day}</span>
+                  <div className="week-top-body">
+                    <div className="week-top-title">{a.title}</div>
+                    <div className="week-top-meta">{a.source} · {a.time_min} min de lecture</div>
                   </div>
-                ))}
-              </div>
-            </section>
-
-            <section className="week-section">
-              <div className="week-section-head">
-                <div>
-                  <div className="section-kicker">Challenges</div>
-                  <h2 className="section-title">Progression</h2>
+                  <span className="week-top-time">{a.time_min}′</span>
                 </div>
-                <button className="link-more" onClick={() => onNavigate("challenges")}>Voir tous <Icon name="arrow_right" size={12} stroke={2} /></button>
-              </div>
-              <div className="week-chal-list">
-                {data.challenges.map((c, i) => (
-                  <div key={i} className={`week-chal-item week-chal-item--${c.status}`}>
-                    <div className="week-chal-head">
-                      <span className={`week-chal-status week-chal-status--${c.status}`}>
-                        {c.status === "in-progress" ? "EN COURS" : "À DÉMARRER"}
-                      </span>
-                      <span className="week-chal-xp">+{c.xp} XP</span>
-                    </div>
-                    <div className="week-chal-title">{c.title}</div>
-                    <div className="week-chal-meta">{c.duration}</div>
-                    {c.progress !== undefined && (
-                      <div className="week-chal-bar">
-                        <span className="week-chal-bar-fill" style={{ width: `${c.progress}%` }} />
-                        <span className="week-chal-bar-val">{c.progress}%</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+              ))}
+            </div>
+          </section>
 
           {/* Perso block */}
           <section className="week-section">
@@ -290,12 +232,6 @@ function PanelWeek({ data, onNavigate }) {
                 <div className="week-perso-big">{w.personal.workouts.done}<span className="week-perso-big-unit">/ {w.personal.workouts.target}</span></div>
                 <div className="week-perso-label">Séances sport</div>
                 <div className="week-perso-note">Au-dessus de l'objectif (2 min.)</div>
-              </div>
-              <div className="week-perso-card">
-                <div className="week-perso-icon"><Icon name="music" size={18} stroke={1.75} /></div>
-                <div className="week-perso-big">{Math.floor(w.personal.music.total_min/60)}<span className="week-perso-big-unit">h{w.personal.music.total_min%60}</span></div>
-                <div className="week-perso-label">Musique écoutée</div>
-                <div className="week-perso-note">Top : {w.personal.music.top_artist} · {w.personal.music.sessions} sessions</div>
               </div>
               <div className="week-perso-card">
                 <div className="week-perso-icon"><Icon name="gamepad" size={18} stroke={1.75} /></div>

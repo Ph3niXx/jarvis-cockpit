@@ -1,8 +1,8 @@
 /* ═══════════════════════════════════════════════════════════════
-   SIGNALS PANEL — détecteur d'opportunités
+   SIGNALS PANEL : détecteur d'opportunités
    ─────────────────────────────────────────────
-   Hiérarchie éditoriale : hero → priority → groupes
-   Cards editoriales : term, jarvis take, sparkline, sources expandable
+   Hiérarchie éditoriale : hero → watchlist → à surveiller → groupes
+   Un terme absent de la semaine de référence est atténué (.is-absent).
    ═══════════════════════════════════════════════════════════════ */
 
 /* ── Hero meta strip ────────────────────────────────────── */
@@ -37,6 +37,17 @@
 .sig-herometa-val--new   { color: var(--brand); }
 .sig-herometa-val--down  { color: var(--tx2); }
 
+/* Données plus anciennes que la semaine passée : dit en clair. */
+.sig-stale {
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--alert);
+  background: var(--alert-tint);
+  color: var(--tx);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
 /* ── Priority section ("À surveiller") ──────────────────── */
 .sig-priority {
   padding: 36px 0 12px;
@@ -48,6 +59,7 @@
   justify-content: space-between;
   gap: 18px;
   margin-bottom: 18px;
+  flex-wrap: wrap;
 }
 .sig-priority-title {
   font-family: var(--font-serif);
@@ -65,18 +77,28 @@
   letter-spacing: 0.06em;
   color: var(--tx2);
 }
+.sig-priority-empty,
+.sig-view-empty {
+  margin: 0 0 18px;
+  padding: 14px 0;
+  font-size: 13.5px;
+  color: var(--tx2);
+  font-style: italic;
+}
 
 .sig-priority-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 0;
   border-top: 1px solid var(--bd);
 }
 .sig-pri-cell {
   padding: 20px 22px 22px;
+  border: none;
   border-right: 1px solid var(--bd);
   border-bottom: 1px solid var(--bd);
   background: transparent;
+  color: inherit;
   cursor: pointer;
   text-align: left;
   font: inherit;
@@ -85,8 +107,10 @@
   gap: 10px;
   transition: background 120ms;
   position: relative;
+  min-width: 0;
 }
 .sig-pri-cell:hover { background: color-mix(in srgb, var(--tx) 2%, transparent); }
+.sig-pri-cell:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .sig-pri-cell-top {
   display: flex;
   align-items: center;
@@ -102,6 +126,7 @@
   font-size: 13px;
   color: var(--tx2);
 }
+.sig-pri-cell-cat { margin-left: auto; font-size: 10px; }
 .sig-pri-cell-term {
   font-family: var(--font-serif);
   font-size: 26px;
@@ -111,20 +136,17 @@
   font-weight: 400;
   margin: 2px 0 4px;
   text-transform: lowercase;
-}
-.sig-pri-cell-take {
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--tx2);
-  text-wrap: pretty;
+  overflow-wrap: anywhere;
 }
 .sig-pri-cell-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   margin-top: auto;
   padding-top: 10px;
 }
+.sig-pri-cell-spark { width: 90px; flex: none; }
 .sig-pri-cell-count {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -152,6 +174,10 @@
   .sig-priority-grid > .sig-pri-cell { border-right: none; }
 }
 
+/* ── Toolbar ─────────────────────────────────────────────── */
+.sig-toolbar { flex-wrap: wrap; }
+.sig-toolbar-end { margin-left: auto; }
+
 /* ── Group section ──────────────────────────────────────── */
 .sig-groups { padding: 28px 0 48px; }
 
@@ -166,6 +192,7 @@
   align-items: baseline;
   gap: 16px;
   margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 .sig-group-name {
   font-family: var(--font-serif);
@@ -191,7 +218,7 @@
 }
 .sig-row {
   display: grid;
-  grid-template-columns: 44px minmax(200px, 1.4fr) minmax(240px, 2fr) 120px 120px 44px;
+  grid-template-columns: 44px minmax(200px, 1fr) 120px 120px 44px;
   align-items: center;
   gap: 20px;
   padding: 16px 4px;
@@ -203,6 +230,9 @@
 }
 .sig-row:hover { background: color-mix(in srgb, var(--tx) 2%, transparent); }
 .sig-row.is-open { background: color-mix(in srgb, var(--tx) 2%, transparent); }
+.sig-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.sig-row.is-absent .sig-row-term-name,
+.sig-row.is-absent .sig-row-count-val { color: var(--tx3); }
 
 .sig-row-rank {
   font-family: var(--font-serif);
@@ -226,6 +256,7 @@
   color: var(--tx);
   font-weight: 400;
   text-transform: lowercase;
+  overflow-wrap: anywhere;
 }
 .sig-row-term-trend {
   display: inline-flex;
@@ -242,18 +273,15 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
+  flex: none;
 }
 .sig-row-term-trend--rising    .sig-row-term-trend-dot { background: var(--positive); }
 .sig-row-term-trend--new       .sig-row-term-trend-dot { background: var(--brand); }
 .sig-row-term-trend--declining .sig-row-term-trend-dot { background: var(--neutral); }
 .sig-row-term-trend--stable    .sig-row-term-trend-dot { background: var(--tx2); }
-
-.sig-row-take {
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--tx2);
-  text-wrap: pretty;
-}
+/* Absent : pastille creuse, la forme porte l'info autant que la couleur. */
+.sig-row-term-trend--absent    .sig-row-term-trend-dot { background: transparent; box-shadow: inset 0 0 0 1px var(--tx3); }
+.sig-row-term-trend--absent { color: var(--tx3); }
 
 .sig-row-spark {
   display: flex;
@@ -267,6 +295,7 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+  text-align: right;
 }
 .sig-row-count-val {
   font-family: var(--font-serif);
@@ -277,14 +306,16 @@
   line-height: 1;
 }
 .sig-row-count-delta {
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 10.5px;
   letter-spacing: 0.03em;
   color: var(--tx2);
 }
-.sig-row-count-delta--up   { color: var(--positive); }
-.sig-row-count-delta--down { color: var(--neutral); }
-.sig-row-count-delta--new  { color: var(--brand); font-weight: 600; }
+.sig-row-count-delta--up     { color: var(--positive); }
+.sig-row-count-delta--down   { color: var(--neutral); }
+.sig-row-count-delta--new    { color: var(--brand); font-weight: 600; }
+.sig-row-count-delta--absent { color: var(--tx3); }
 
 .sig-row-watch {
   display: flex;
@@ -308,6 +339,7 @@
   border-color: var(--tx);
   color: var(--tx);
 }
+.sig-row-watch-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .sig-row-watch-btn.is-watched {
   background: var(--tx);
   color: var(--bg);
@@ -327,11 +359,13 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+  min-width: 0;
 }
 .sig-detail-right {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 .sig-detail-label {
   font-family: var(--font-mono);
@@ -342,7 +376,7 @@
   margin-bottom: 8px;
 }
 .sig-detail-graph {
-  background: var(--bg2, #fafaf5);
+  background: var(--bg2);
   border: 1px solid var(--bd);
   padding: 18px 18px 12px;
   position: relative;
@@ -350,6 +384,8 @@
 .sig-detail-graph-meta {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   font-family: var(--font-mono);
   font-size: 10px;
   letter-spacing: 0.04em;
@@ -359,30 +395,18 @@
   padding-top: 8px;
   border-top: 1px dashed var(--bd);
 }
-.sig-detail-take {
-  font-family: var(--font-serif);
-  font-size: 18px;
-  line-height: 1.45;
-  color: var(--tx);
-  letter-spacing: -0.005em;
-  font-style: italic;
-  text-wrap: pretty;
-  border-left: 2px solid var(--brand);
-  padding-left: 14px;
-}
-.sig-detail-take::before {
-  content: "";
-  display: none;
-}
 
 .sig-detail-sources {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--bd);
 }
 .sig-source {
   display: grid;
-  grid-template-columns: 56px 1fr auto;
+  grid-template-columns: 40px minmax(0, 1fr);
   gap: 12px;
   align-items: baseline;
   padding: 10px 0;
@@ -399,23 +423,30 @@
 }
 .sig-source-text {
   color: var(--tx);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.sig-source-text strong {
+.sig-source-domain {
   font-weight: 500;
+  margin-right: 8px;
 }
-.sig-source-kind {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  color: var(--tx2);
-  text-transform: uppercase;
-  white-space: nowrap;
+.sig-source-title { color: var(--tx2); }
+.sig-source-link {
+  color: inherit;
+  text-decoration: none;
 }
+.sig-source-link:hover .sig-source-domain,
+.sig-source-link:focus-visible .sig-source-domain {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.sig-source-link:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 .sig-detail-actions {
   display: flex;
   gap: 8px;
   padding-top: 10px;
+  flex-wrap: wrap;
 }
 .sig-detail-actions .btn { font-size: 12.5px; }
 
@@ -457,102 +488,13 @@
 .sig-graph--stable    .sig-graph-line,
 .sig-graph--stable    .sig-graph-dot { stroke: var(--tx); fill: var(--tx); }
 .sig-graph--stable    .sig-graph-area { fill: var(--tx); }
-
-/* ── Watchlist chip in hero ─────────────────────────────── */
-.sig-watchlist-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 12px 4px 8px;
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  background: var(--bg);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--tx2);
-  text-transform: uppercase;
-}
-.sig-watchlist-chip strong {
-  font-family: var(--font-serif);
-  font-size: 16px;
-  color: var(--tx);
-  text-transform: none;
-  letter-spacing: -0.01em;
-  font-weight: 500;
-}
-
-/* ── Dense variant (tweak) ──────────────────────────────── */
-.sig-dense .sig-row {
-  padding: 11px 4px;
-  grid-template-columns: 40px minmax(180px, 1.2fr) minmax(220px, 2fr) 100px 100px 40px;
-  gap: 16px;
-}
-.sig-dense .sig-row-term-name { font-size: 17px; }
-.sig-dense .sig-row-take { font-size: 12.5px; }
-.sig-dense .sig-row-count-val { font-size: 17px; }
-.sig-dense .sig-pri-cell { padding: 14px 16px 16px; }
-.sig-dense .sig-pri-cell-term { font-size: 20px; }
-.sig-dense .sig-pri-cell-take { font-size: 12.5px; }
-
-/* ── Timeline view (tweak) ──────────────────────────────── */
-.sig-timeline {
-  padding-top: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.sig-tl-row {
-  display: grid;
-  grid-template-columns: 180px 1fr 110px;
-  gap: 20px;
-  align-items: center;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--bd);
-  cursor: pointer;
-}
-.sig-tl-row:hover { background: color-mix(in srgb, var(--tx) 2%, transparent); }
-.sig-tl-term {
-  font-family: var(--font-serif);
-  font-size: 18px;
-  color: var(--tx);
-  text-transform: lowercase;
-  font-weight: 400;
-  letter-spacing: -0.005em;
-}
-.sig-tl-bar {
-  position: relative;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.sig-tl-bar-cell {
-  flex: 1;
-  height: 100%;
-  background: color-mix(in srgb, var(--tx) 4%, transparent);
-  position: relative;
-  border-radius: 2px;
-}
-.sig-tl-bar-fill {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: var(--tx);
-  border-radius: 2px;
-}
-.sig-tl-row[data-trend="rising"]    .sig-tl-bar-fill { background: var(--positive); }
-.sig-tl-row[data-trend="new"]       .sig-tl-bar-fill { background: var(--brand); }
-.sig-tl-row[data-trend="declining"] .sig-tl-bar-fill { background: var(--neutral); }
-.sig-tl-count {
-  font-family: var(--font-serif);
-  font-size: 22px;
-  color: var(--tx);
-  text-align: right;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
+.sig-graph--absent    .sig-graph-line,
+.sig-graph--absent    .sig-graph-dot { stroke: var(--tx3); fill: var(--tx3); }
+.sig-graph--absent    .sig-graph-area { fill: var(--tx3); }
+/* La règle de tendance colore aussi le remplissage : sur la ligne, il
+   peignait la zone entre la courbe et la corde de ses extrémités (un coin
+   plein dès qu'une semaine tombait à zéro). La ligne ne se remplit jamais. */
+.sig-graph-svg polyline.sig-graph-line { fill: none; }
 
 /* ── Responsive ─────────────────────────────────────────── */
 @media (max-width: 1100px) {
@@ -560,16 +502,19 @@
     grid-template-columns: 32px minmax(160px, 1fr) 100px 100px 40px;
     gap: 14px;
   }
-  .sig-row-take { display: none; }
   .sig-detail {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 700px) {
   .sig-row {
-    grid-template-columns: 1fr 80px 40px;
+    grid-template-columns: minmax(0, 1fr) 92px 40px;
+    gap: 10px;
   }
   .sig-row-rank, .sig-row-spark { display: none; }
+  .sig-row-term-name { font-size: 19px; }
+  .sig-pri-cell-term { font-size: 22px; }
+  .sig-toolbar-end { margin-left: 0; }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -607,12 +552,13 @@
 .sig-watch {
   margin-top: 28px;
   border: 1px solid var(--bd);
-  background: var(--bg2, #fafaf5);
+  background: var(--bg2);
 }
 .sig-watch-head {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+  gap: 12px;
   padding: 16px 20px 14px;
   border-bottom: 1px solid var(--bd);
 }
@@ -633,16 +579,11 @@
   text-transform: uppercase;
   color: var(--tx2);
 }
+.sig-watch-clear { font-size: 12px; }
 
-.sig-watch-body {
-  display: grid;
-  grid-template-columns: 1.6fr 1fr;
-  gap: 0;
-}
 .sig-watch-items {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  border-right: 1px solid var(--bd);
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
 }
 .sig-watch-item {
   padding: 14px 16px 14px;
@@ -654,15 +595,18 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 .sig-watch-item:hover { background: color-mix(in srgb, var(--tx) 2%, transparent); }
+.sig-watch-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.sig-watch-item.is-absent .sig-watch-item-name { color: var(--tx3); }
 .sig-watch-item-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 .sig-watch-item-remove {
-  width: 20px; height: 20px;
+  width: 24px; height: 24px;
   border: none;
   background: transparent;
   color: var(--tx2);
@@ -677,6 +621,7 @@
   background: color-mix(in srgb, var(--tx) 8%, transparent);
   color: var(--tx);
 }
+.sig-watch-item-remove:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .sig-watch-item-name {
   font-family: var(--font-serif);
   font-size: 18px;
@@ -685,6 +630,7 @@
   color: var(--tx);
   text-transform: lowercase;
   line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 .sig-watch-item-meta {
   font-family: var(--font-mono);
@@ -697,72 +643,6 @@
 .sig-watch-item-spark {
   height: 28px;
   margin-top: auto;
-}
-
-.sig-watch-alerts {
-  padding: 14px 20px 6px;
-  display: flex;
-  flex-direction: column;
-}
-.sig-watch-alerts-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: 10px;
-}
-.sig-watch-alerts-list {
-  display: flex;
-  flex-direction: column;
-}
-.sig-watch-alert {
-  display: grid;
-  grid-template-columns: 40px 1fr;
-  gap: 10px;
-  padding: 8px 0;
-  border-top: 1px solid var(--bd);
-  cursor: pointer;
-  transition: background 120ms;
-}
-.sig-watch-alert:first-child { border-top: none; }
-.sig-watch-alert:hover { background: color-mix(in srgb, var(--tx) 2%, transparent); }
-.sig-watch-alert-week {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  color: var(--tx2);
-  text-transform: uppercase;
-  padding-top: 2px;
-}
-.sig-watch-alert-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.sig-watch-alert-signal {
-  font-family: var(--font-serif);
-  font-size: 14px;
-  color: var(--tx);
-  text-transform: lowercase;
-  letter-spacing: -0.005em;
-}
-.sig-watch-alert-text {
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--tx2);
-  text-wrap: pretty;
-}
-.sig-watch-alerts-empty {
-  font-size: 13px;
-  color: var(--tx2);
-  font-style: italic;
-}
-
-@media (max-width: 900px) {
-  .sig-watch-body { grid-template-columns: 1fr; }
-  .sig-watch-items { border-right: none; border-bottom: 1px solid var(--bd); }
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -1031,3 +911,12 @@
 .sig-graph-node.is-dim     { opacity: 0.25; }
 .sig-graph-node.is-dim .sig-graph-node-label { opacity: 0.4; }
 .sig-graph-node.is-watch .sig-graph-node-core { stroke: var(--tx); stroke-width: 2; }
+
+/* Légende : l'élément de fin se pousse à droite tant qu'il y a la place. */
+.sig-hype-legend-item--end { margin-left: auto; }
+.sig-viewswitch { flex-wrap: wrap; }
+.sig-viewswitch-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+@media (max-width: 700px) {
+  .sig-hype-legend-item--end { margin-left: 0; }
+  .sig-viewswitch-btn { padding: 8px 10px; font-size: 13px; }
+}

@@ -1,10 +1,14 @@
 # Flow : Opportunités hebdo (Claude Haiku) + Carnet d'idées
-# STUB — voir pipelines.yaml::weekly_analysis.
+# ARCHIVÉ le 2026-11-24 (ADR-58) : weekly_analysis.py, son workflow et l'onglet
+# Opportunités ont quitté le dépôt. Fiche gardée pour l'historique ;
+# weekly_opportunities reste en base, déclarée orpheline dans
+# dependencies.yaml. Le Carnet d'idées continue sans flow : business_ideas
+# n'est écrite que par le front.
 
 id: business-opps
 label: "Opportunités hebdo + Carnet d'idées"
 domain: business
-status: todo
+status: archived
 
 source_api:
   - name: "Claude Haiku 4.5 (Anthropic API)"
@@ -12,7 +16,6 @@ source_api:
 
 pipeline:
   id: weekly_analysis
-  workflow: ".github/workflows/weekly_analysis.yml"
   script: "weekly_analysis.py"
   cron: "0 22 * * 0"
   steps:

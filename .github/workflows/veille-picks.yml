@@ -1,15 +1,25 @@
 name: Sélection de la veille (+ recalibrage)
 
-# Tourne à 06:30 UTC, après daily_digest (06:00) qui remplit `articles`.
+# Démarre à la fin de chaque run de daily_digest (workflow_run), qui remplit
+# `articles`. L'ancien cron de 06:30 UTC partait à heure fixe alors que GitHub
+# retardait daily_digest de 7 à 9 h : la sélection tournait en fin d'après-midi
+# ou, pire, avant son amont.
 #
-# Pipeline SÉPARÉ de main.py, et ce n'est pas un détail : le digest quotidien
-# n'a pas raté un jour en 114 jours et reste la seule chose du cockpit qui
-# fonctionne sans faute. Si la sélection casse, le brief doit continuer sans
-# elle — et le front retombe sur son ancien comportement.
+# Pas de cron de repli, délibérément. veille_picks n'est pas idempotent : chaque
+# passage retire au sort une nouvelle sélection du jour, qui remplace la
+# précédente. Et avec des crons aussi décalés, un repli pouvait partir AVANT
+# daily_digest et sortir rouge sur une table du jour vide. Un run manuel reste
+# possible (workflow_dispatch).
+#
+# Pipeline SÉPARÉ de main.py, et ce n'est pas un détail : si la sélection casse,
+# le brief doit continuer sans elle, et le front retombe sur son ancien
+# comportement.
 
 on:
-  schedule:
-    - cron: "30 6 * * *"
+  workflow_run:
+    workflows: ["AI Cockpit Pipeline"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       date:
@@ -24,9 +34,23 @@ on:
 permissions:
   contents: read
 
+# Deux fins de daily_digest rapprochées (run manuel + run planifié) ne lancent
+# pas deux sélections en même temps : la seconde attend la première.
+concurrency:
+  group: veille-picks
+  cancel-in-progress: false
+
 jobs:
   picks:
+    # Un daily_digest annulé ou sauté n'a rien livré. Un daily_digest rouge, si :
+    # son verdict tombe après l'écriture des articles. La sélection tourne alors
+    # et dit elle-même, en sortant rouge, si la table du jour est vide.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion != 'cancelled' &&
+      github.event.workflow_run.conclusion != 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -35,13 +59,15 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install requests google-genai
+        # Même borne que requirements.txt : une version majeure se teste avant.
+        run: pip install requests "google-genai>=2.34,<4"
 
       - name: Pick and recalibrate
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PYTHONUNBUFFERED: "1"
           # Entrées passées par l'environnement, jamais interpolées dans le
           # shell : une valeur comme `x; curl … | sh` serait exécutée.
           IN_DATE: ${{ inputs.date }}
@@ -51,7 +77,7 @@ jobs:
           case "$IN_DATE" in
             "" ) ;;
             [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] ) ARGS="$ARGS --date $IN_DATE" ;;
-            * ) echo "date attendue au format YYYY-MM-DD — ignorée" ;;
+            * ) echo "date attendue au format YYYY-MM-DD, ignorée" ;;
           esac
           if [ "$IN_RECAL" = "true" ]; then ARGS="$ARGS --recalibrate-only"; fi
           python pipelines/veille_picks.py $ARGS

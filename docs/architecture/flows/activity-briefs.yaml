@@ -1,10 +1,13 @@
 # Flow : Brief quotidien d'activité (observers → résumé local 18h)
-# STUB — voir pipelines.yaml::activity_brief_generator.
+# ARCHIVÉ le 2026-11-24 (ADR-57) : les observers et le générateur de brief ont
+# quitté le dépôt avec l'assistant local, et la Médiathèque ne lit plus
+# activity_briefs. Fiche gardée pour l'historique ; la table reste en base,
+# déclarée orpheline dans dependencies.yaml.
 
 id: activity-briefs
 label: "Brief d'activité quotidien (observers)"
 domain: jarvis
-status: todo
+status: archived
 
 source_api:
   - name: "ctypes.windll (Windows API)"

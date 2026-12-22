@@ -17,6 +17,11 @@ Quatre invariants, parce que chacun a une façon différente de mal tourner :
    par jour.
 4. Retour au vert ⇒ fermeture automatique, sinon l'issue reste ouverte pour
    toujours et cesse de vouloir dire quelque chose.
+5. Sortir de l'alarme n'est pas être réparé (depuis le 2026-11-24). Une
+   brique retirée du catalogue, mise en pause, ou dont le run reste rouge
+   avec des données à jour (`degraded`) est nommée pour ce qu'elle est :
+   l'issue #9 annonçait « repassés au vert » des pipelines qui venaient
+   simplement de quitter la surveillance.
 
 Run: python tests/test_pipeline_health_alert.py
 """
@@ -141,14 +146,76 @@ check("le commentaire ne repete pas le tableau", "| Pipeline |" in comment, Fals
 
 print("-- un pipeline SORT de l'ensemble degrade : notification de sortie")
 
+# Les lignes du controle courant : weekly_analysis y est revenu a `ok`.
+ROWS_REPARE = [
+    {"pipeline_id": "weekly_analysis", "status": "ok", "last_error": None,
+     "last_run_url": "https://github.test/run/1"},
+    ROWS[1],
+]
 gh = FakeGitHub(open_issues=[{"number": 7, "title": ph.ALERT_TITLE}])
 ph._gh = gh
-ph.sync_alert_issue("o/r", "tok", ROWS, ["tft_sync"],
+ph.sync_alert_issue("o/r", "tok", ROWS_REPARE, ["tft_sync"],
                     previously_degraded={"tft_sync", "weekly_analysis"})
 check("un commentaire est poste", gh.paths("POST"), ["/issues/7/comments"])
 comment = gh.body_of("POST", "/issues/7/comments")
 check("le sortant est nomme", "weekly_analysis" in comment, True)
-check("il est annonce comme repasse au vert", "vert" in comment, True)
+check("il est annonce comme repasse au vert", "repassés au vert" in comment, True)
+
+print("-- retire du catalogue n'est pas repare (issue #9, 2026-08-22 et 2026-08-31)")
+
+# tft_sync venait d'etre mis en pause et strava_sync de quitter le catalogue
+# apres trois runs rouges : l'issue les annoncait « repasses au vert ». Une
+# brique absente du controle courant est sortie de la surveillance, rien de plus.
+gh = FakeGitHub(open_issues=[{"number": 7, "title": ph.ALERT_TITLE}])
+ph._gh = gh
+ph.sync_alert_issue("o/r", "tok", [ROWS[0]], ["weekly_analysis"],
+                    previously_degraded={"weekly_analysis", "strava_sync"})
+comment = gh.body_of("POST", "/issues/7/comments")
+check("le retire est nomme", "strava_sync" in comment, True)
+check("il est dit sorti du catalogue", "sortis du catalogue surveillé" in comment, True)
+check("personne n'est annonce repasse au vert", "repassés au vert" in comment, False)
+
+print("-- run rouge mais donnees a jour, et pause declaree : nommes pour ce qu'ils sont")
+
+ROWS_NUANCES = [
+    {"pipeline_id": "daily_digest", "status": "degraded",
+     "last_error": "Dernier run : failure (au moins 15 échecs d'affilée). Données à jour"},
+    {"pipeline_id": "strava_sync", "status": "paused", "last_error": "En pause : raison"},
+    {"pipeline_id": "withings_sync", "status": "failing", "last_error": "Dernier run : failure"},
+]
+gh = FakeGitHub(open_issues=[{"number": 7, "title": ph.ALERT_TITLE}])
+ph._gh = gh
+ph.sync_alert_issue("o/r", "tok", ROWS_NUANCES, ["withings_sync"],
+                    previously_degraded={"daily_digest", "strava_sync", "withings_sync"})
+comment = gh.body_of("POST", "/issues/7/comments")
+check("le run rouge a donnees fraiches n'est pas 'repare'",
+      "ne comptent plus comme pannes" in comment and "repassés au vert" not in comment, True)
+check("la pause est annoncee comme pause", "mis en pause" in comment, True)
+body = gh.body_of("PATCH", "/issues/7")
+check("le corps n'affiche que l'alarme", ("withings_sync" in body, "daily_digest" in body),
+      (True, False))
+check("le corps explique ou vivent degraded et paused",
+      "`degraded`" in body and "`paused`" in body, True)
+check("classify_left range chaque sortant dans sa case",
+      ph.classify_left(ROWS_NUANCES + [{"pipeline_id": "ok_ici", "status": "ok"},
+                                       {"pipeline_id": "muet", "status": "unknown"}],
+                       ["daily_digest", "strava_sync", "ok_ici", "muet", "disparu"]),
+      {"recovered": ["ok_ici"], "degraded": ["daily_digest"], "paused": ["strava_sync"],
+       "unknown": ["muet"], "removed": ["disparu"]})
+
+print("-- fermeture : elle ne pretend pas que tout est repare")
+
+gh = FakeGitHub(open_issues=[{"number": 7, "title": ph.ALERT_TITLE}])
+ph._gh = gh
+ph.sync_alert_issue("o/r", "tok", [ROWS_NUANCES[0]], [],
+                    previously_degraded={"daily_digest", "strava_sync"})
+closing = gh.body_of("POST", "/issues/7/comments")
+check("l'issue est fermee", gh.paths("PATCH"), ["/issues/7"])
+check("le message de cloture parle d'alarme, pas de vert",
+      closing.startswith("Plus aucun pipeline en panne ni figé"), True)
+check("la cloture dit ce que sont devenus les sortants",
+      "ne comptent plus comme pannes" in closing and "sortis du catalogue surveillé" in closing,
+      True)
 
 print("-- creation d'issue : elle notifie deja par elle-meme, pas de commentaire")
 

@@ -99,12 +99,26 @@
     });
   }
 
+  let watcherWired = false;
   function wireAuthWatcher(){
+    if (watcherWired) return;
+    watcherWired = true;
     // Keep the token fresh; log out → reload.
     window.sb.client.auth.onAuthStateChange((event, sess) => {
-      if (event === "TOKEN_REFRESHED" && sess) window.sb.setSession(sess);
+      if ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN" || event === "USER_UPDATED") && sess) window.sb.setSession(sess);
       if (event === "SIGNED_OUT") location.reload();
     });
+    // Retour de veille, d'arrière-plan ou de coupure réseau : le minuteur de
+    // supabase-js a pu dormir et le jeton expirer. On redemande la session
+    // tout de suite, avant que l'onglet affiché ne relance ses requêtes
+    // (chaque appel vérifie de toute façon son jeton, cf. lib/supabase.js).
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      try { window.sb.freshHeaders && window.sb.freshHeaders().catch(() => {}); } catch {}
+    };
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
+    window.addEventListener("pageshow", wake);
   }
 
   window.cockpitAuth = { waitForAuth, handleLogin, handleLogout };

@@ -3,8 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://ws.audioscrobbler.com https://api.frankfurter.dev https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://raw.communitydragon.org https://lastfm.freetls.fastly.net https://*.lastfm.freetls.fastly.net https://coverartarchive.org https://*.archive.org https://*.dzcdn.net https://cdn-images.dzcdn.net https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org; frame-src 'none'; object-src 'none'; base-uri 'self';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org; frame-src 'none'; object-src 'none'; base-uri 'self';">
 <title>Médiathèque</title>
+<!-- Favicon en ligne (même procédé qu'index.html) : sans lui, le navigateur
+     demandait /favicon.ico et recevait un 404. Le triangle de l'icône d'écran
+     d'accueil, sur le fond du thème clair. -->
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23F5EFE4'/><path d='M9.5 7.5 L16.5 12 L9.5 16.5 Z' fill='%23C2410C' stroke='%23C2410C' stroke-width='1.6' stroke-linejoin='round'/></svg>">
 <link rel="manifest" href="manifest-mediatheque.json">
 <link rel="apple-touch-icon" href="assets/icon-mediatheque-180.png">
 <meta name="theme-color" content="#F5EFE4">
@@ -14,9 +18,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="cockpit/styles.css?v=35">
-<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=9">
-<link rel="stylesheet" href="cockpit/styles-mobile.css?v=5">
+<link rel="stylesheet" href="cockpit/styles.css?v=36">
+<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=10">
+<link rel="stylesheet" href="cockpit/styles-mobile.css?v=6">
+<!-- viewport-fit=cover + barre d'état translucide : la page s'étend sous
+     l'heure et la batterie. Sans cette marge, le titre passait dessous.
+     Vaut 0 hors iPhone installé. -->
+<style>#root{padding-top:env(safe-area-inset-top,0px)}</style>
 </head>
 <body>
 <div id="root"></div>
@@ -29,30 +37,30 @@
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.3/dist/purify.min.js" integrity="sha384-osZDKVu4ipZP703HmPOhWdyBajcFyjX2Psjk//TG1Rc0AdwEtuToaylrmcK3LdAl" crossorigin="anonymous"></script>
 
 <!-- nav.js AVANT data-loader.js : ce dernier lit window.COCKPIT_NAV (data-loader.js:1167) -->
-<script src="cockpit/nav.js?v=3"></script>
+<script src="cockpit/nav.js?v=4"></script>
 <script src="cockpit/themes.js?v=2"></script>
 
-<script src="cockpit/lib/supabase.js?v=1"></script>
+<script src="cockpit/lib/supabase.js?v=2"></script>
 <script src="cockpit/lib/mobile-view.js?v=1"></script>
 <script src="cockpit/lib/telemetry.js?v=2"></script>
-<script src="cockpit/lib/auth.js?v=2"></script>
-<script src="cockpit/lib/dialog.js?v=1"></script>
-<script src="cockpit/lib/data-loader.js?v=46"></script>
-<script src="cockpit/lib/anilist.js?v=2"></script>
-<script src="cockpit/lib/tmdb.js?v=1"></script>
-<script src="cockpit/lib/mediatheque-view.js?v=3"></script>
+<script src="cockpit/lib/auth.js?v=3"></script>
+<script src="cockpit/lib/dialog.js?v=2"></script>
+<script src="cockpit/lib/data-loader.js?v=47"></script>
+<script src="cockpit/lib/anilist.js?v=3"></script>
+<script src="cockpit/lib/tmdb.js?v=2"></script>
+<script src="cockpit/lib/mediatheque-view.js?v=4"></script>
 
 <!-- Formes de repli (le fetch Tier 2 les ecrase) -->
 <script src="cockpit/data-mediatheque.js?v=1"></script>
-<script src="cockpit/data-profile.js?v=3"></script>
+<script src="cockpit/data-profile.js?v=4"></script>
 
 <!-- Les DEUX seuls scripts que Babel doit transpiler. 71 ko contre 859 pour
      index.html : c'est toute la justification de cette page. Ne rien ajouter
      ici sans mesurer. -->
-<script type="text/babel" src="cockpit/icons.jsx?v=3"></script>
-<script type="text/babel" src="cockpit/panel-mediatheque.jsx?v=13"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/icons.jsx?v=4"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-mediatheque.jsx?v=14"></script>
 
-<script src="cockpit/lib/boot-mediatheque.js?v=4"></script>
+<script src="cockpit/lib/boot-mediatheque.js?v=5"></script>
 
 <script>
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

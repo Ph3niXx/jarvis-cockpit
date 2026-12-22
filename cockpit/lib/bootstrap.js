@@ -49,6 +49,27 @@ window.__cockpitBootstrapPending = true;
     if (l) l.remove();
   }
 
+  // Application installée (écran d'accueil) ouverte sans adresse d'onglet :
+  // on rouvre le dernier onglet utilisé sur cet appareil plutôt que le Brief.
+  // L'adresse est réécrite AVANT le pré-chargement Tier 2 ci-dessous, qui
+  // charge donc les données du bon onglet ; app.jsx la lit comme un lien
+  // profond ordinaire. La règle (onglet connu, pas d'adresse, mode installé)
+  // vit dans cockpit/nav.js::panelToRestore, testée sous node.
+  function restoreLastPanel(){
+    try {
+      const cn = window.cockpitNav;
+      if (!cn) return;
+      const standalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)
+        || window.navigator.standalone === true;
+      const id = cn.panelToRestore({ standalone, hash: window.location.hash, stored: cn.lastPanel() });
+      if (!id) return;
+      window.history.replaceState(window.history.state, "", "#" + id);
+      window.__cockpitRestoredPanel = id;
+    } catch (e) {
+      console.warn("[bootstrap] reprise du dernier onglet", e);
+    }
+  }
+
   try {
     // Wait for lib scripts to be present (they're loaded right before this one).
     if (!window.sb || !window.cockpitAuth || !window.cockpitDataLoader) {
@@ -61,6 +82,9 @@ window.__cockpitBootstrapPending = true;
     // Phase 2: block on Google OAuth session.
     bootStage = "auth";
     await window.cockpitAuth.waitForAuth();
+    // Après l'authentification : un retour OAuth a pu porter un jeton dans
+    // l'adresse, que supabase-js vient d'effacer.
+    restoreLastPanel();
 
     // Phase 2: run Tier 1 loader — overrides window.COCKPIT_DATA with real data.
     bootStage = "tier1";
@@ -72,7 +96,7 @@ window.__cockpitBootstrapPending = true;
       console.error("[bootstrap] Tier 1 failed, keeping fake data", e);
     }
 
-    // Phase 2.5: if we're deep-linked into a Tier 2 panel (#music, #perf…),
+    // Phase 2.5: if we're deep-linked into a Tier 2 panel (#perf, #gaming…),
     // preload its data BEFORE mounting React. This kills the
     // refresh-shows-fake-for-a-second flash — by the time React renders,
     // window.*_DATA already holds real values (or we've failed and the

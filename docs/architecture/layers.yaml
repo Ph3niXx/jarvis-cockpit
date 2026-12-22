@@ -13,8 +13,10 @@
 #
 # Le renderer calcule les positions (x,y) ; le YAML ne les spécifie pas.
 # L'ordre des `boxes` dans une couche définit leur ordre de colonnes.
-# Les composants qui se parlent directement (panels, jarvis_api, supabase)
-# sont placés en col 1 pour que leurs edges verticaux restent droits.
+# Les composants qui parlent à Supabase en direct (panels, routines) sont
+# placés en col 1, au-dessus de supabase, pour que leurs arêtes restent
+# courtes. La couche middle tient en deux boîtes pour que les arêtes qui la
+# quittent vers le bas ne se chevauchent pas dans le gutter.
 
 layers:
   - id: front
@@ -22,8 +24,8 @@ layers:
     sublabel: Navigateur
     boxes:
       - id: panels
-        title: "31 onglets React"
-        subtitle: "Brief · Veille · Radar · Jarvis · Perf · Musique…"
+        title: "28 onglets React"
+        subtitle: "Brief · Veille · Radar · Jobs · Médiathèque…"
         meta:
           - "Router hash + thèmes Dawn/Obsidian/Atlas"
           - "Rendu client no-build (Babel standalone)"
@@ -45,28 +47,21 @@ layers:
 
   - id: middle
     label: MIDDLE
-    sublabel: Machine locale
+    sublabel: Fonctions + routines
     boxes:
-      - id: jarvis_api
-        title: "Jarvis FastAPI"
-        subtitle: "localhost:8765 (+ tunnel Cloudflare)"
+      - id: routines
+        title: "Routines Claude distantes"
+        subtitle: "claude.ai : Jobs Radar · Miroir du soir"
         meta:
-          - "Routeur local / cloud / rapide"
-          - "3 modes · override thinking"
-        accent: true
-      - id: lm_studio
-        title: "LM Studio"
-        subtitle: "Qwen3.5 9B + Qwen3-Embedding 0.6B"
-        meta:
-          - "API OpenAI-compatible port 1234"
-          - "Modèle unique chat + extraction JSON"
+          - "MCP Supabase (execute_sql, service_role)"
+          - "Jobs lun/mer/ven · Miroir chaque soir"
         accent: false
-      - id: observers
-        title: "Observers + Nightly learner"
-        subtitle: "Window · Outlook · Brief d'activité 18h"
+      - id: edge_functions
+        title: "Edge Functions Supabase"
+        subtitle: "creator-refresh · igdb-proxy"
         meta:
-          - "JSONL locaux (jamais versionnés)"
-          - "Extraction faits / entités la nuit"
+          - "Appelées par Creator et Gaming (JWT vérifié)"
+          - "Secrets hors du dépôt public"
         accent: false
 
   - id: back
@@ -75,34 +70,34 @@ layers:
     boxes:
       - id: supabase
         title: "Supabase"
-        subtitle: "Postgres + Auth + pgvector + Realtime"
+        subtitle: "Postgres + Auth + Realtime"
         meta:
           - "~55 tables · RLS authenticated"
           - "service_role pour les pipelines backend"
         accent: true
       - id: gh_actions
         title: "GitHub Actions"
-        subtitle: "11 crons (daily + weekly + TFT 2h)"
+        subtitle: "15 workflows planifiés (1 hebdo)"
         meta:
-          - "main.py · weekly_analysis.py · pipelines/*"
-          - "Budget hard 3 €/mois"
+          - "main.py · pipelines/*"
+          - "Aucune API facturée à l'appel"
         accent: false
       - id: llm_cloud
-        title: "LLMs cloud"
-        subtitle: "Gemini 2.5 Flash-Lite + Claude Haiku 4.5"
+        title: "LLM cloud"
+        subtitle: "Gemini 2.5 Flash-Lite"
         meta:
-          - "Daily : Gemini (free tier)"
-          - "Weekly + mode cloud Jarvis : Claude"
+          - "Veille, sélection du jour, vocabulaire"
+          - "Tier gratuit (1000 req/jour)"
         accent: false
       - id: external_apis
         title: "APIs externes"
-        subtitle: "Strava · Withings · Last.fm · Steam · Riot · Buffer · RSS · Jikan"
+        subtitle: "Strava · Withings · Steam · IGDB · Buffer · RSS · Jikan"
         meta:
           - "OAuth2 ou clé API par source"
           - "Alimentent les tables <source>_raw + mappées"
         accent: false
 
-# Arêtes — 8 essentielles pour ne pas noyer le diagramme.
+# Arêtes : 7 essentielles pour ne pas noyer le diagramme.
 # Les labels sont volontairement courts (≤ 35 chars) pour tenir dans
 # l'edge-label-bg sans tronquer au rendu.
 edges:
@@ -112,34 +107,28 @@ edges:
     label: "REST + JWT"
     type: cross_layer
 
-  - id: panels_to_jarvis
+  - id: panels_to_functions
     from: front.panels
-    to: middle.jarvis_api
-    label: "POST /chat"
+    to: middle.edge_functions
+    label: "fetch + JWT"
     type: adjacent
 
-  - id: jarvis_to_supabase
-    from: middle.jarvis_api
+  - id: routines_to_supabase
+    from: middle.routines
     to: back.supabase
-    label: "RAG + conversations"
+    label: "MCP execute_sql"
     type: adjacent
 
-  - id: jarvis_to_lm
-    from: middle.jarvis_api
-    to: middle.lm_studio
-    label: "LLM local + embeddings"
-    type: intra_layer
-
-  - id: jarvis_to_llm_cloud
-    from: middle.jarvis_api
-    to: back.llm_cloud
-    label: "Mode cloud (Claude)"
+  - id: functions_to_gh_actions
+    from: middle.edge_functions
+    to: back.gh_actions
+    label: "workflow_dispatch"
     type: adjacent
 
-  - id: observers_to_supabase
-    from: middle.observers
-    to: back.supabase
-    label: "profile_facts + activity_briefs"
+  - id: functions_to_external
+    from: middle.edge_functions
+    to: back.external_apis
+    label: "IGDB (jeton Twitch)"
     type: adjacent
 
   - id: gh_actions_to_external

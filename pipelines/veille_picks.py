@@ -17,9 +17,10 @@ Deux étapes, dans cet ordre :
 C'est la boucle de Jobs Radar (jobs_feedback → job_pref_rules), reproduite :
 c'est la seule du cockpit dont on ait la preuve qu'elle fonctionne.
 
-DÉLIBÉRÉMENT UN PIPELINE À PART, pas une étape de main.py : le digest quotidien
-n'a pas raté un jour en 114 jours et reste la seule chose du cockpit qui marche
-sans faute. Si cette sélection casse, le brief doit continuer sans elle.
+DÉLIBÉRÉMENT UN PIPELINE À PART, pas une étape de main.py : si cette sélection
+casse, le brief doit continuer sans elle. Elle démarre à la fin de chaque run de
+daily_digest (workflow_run, .github/workflows/veille-picks.yml), sans cron de
+repli : chaque passage retire une nouvelle sélection et remplace celle du jour.
 
 Cette tolérance ne couvre QUE la sélection. Si la table `articles` du jour est
 vide, ce n'est pas une journée sans pick : c'est l'amont qui est mort et la
@@ -38,10 +39,11 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import date, datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from media_tracker_common import sb_env, sb_get, sb_upsert  # noqa: E402
+from media_tracker_common import sb_delete, sb_env, sb_get, sb_upsert  # noqa: E402
 
 import requests  # noqa: E402
 from google import genai  # noqa: E402
@@ -49,6 +51,44 @@ from google import genai  # noqa: E402
 MODEL = "gemini-2.5-flash-lite"
 N_PICKS = 3
 MAX_ARTICLES_IN_PROMPT = 45
+
+# Nouvelles tentatives sur 429 et 5xx. Le 503 « model is currently experiencing
+# high demand » a laissé le 2026-11-16 sans sélection (et les 2026-11-05 et
+# 2026-11-16 en rouge) faute de second essai.
+RETRY_DELAYS_S = (10, 30)
+RETRYABLE_CODES = frozenset({429, 500, 502, 503, 504})
+_sleep = time.sleep  # remplacé par les tests
+
+
+def _error_code(exc):
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code
+    m = re.match(r"\s*(\d{3})\b", str(exc))
+    return int(m.group(1)) if m else None
+
+
+def is_retryable(exc):
+    code = _error_code(exc)
+    if code is not None:
+        return code in RETRYABLE_CODES and "perday" not in str(exc).lower().replace(" ", "")
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    name = type(exc).__name__.lower()
+    return any(k in name for k in ("timeout", "connect", "remoteprotocol", "network"))
+
+
+def generate_with_retry(client, contents, delays=RETRY_DELAYS_S):
+    """client.models.generate_content avec attente croissante sur 429 / 5xx."""
+    for attempt in range(len(delays) + 1):
+        try:
+            return client.models.generate_content(model=MODEL, contents=contents)
+        except Exception as exc:  # noqa: BLE001 (trié juste en dessous)
+            if attempt >= len(delays) or not is_retryable(exc):
+                raise
+            print(f"   Gemini indisponible ({str(exc)[:80]}), "
+                  f"nouvel essai dans {delays[attempt]} s")
+            _sleep(delays[attempt])
 
 # En dessous, le signal est trop mince pour réécrire des règles : on écrirait
 # surtout du bruit, et une règle fausse est plus coûteuse qu'une règle absente.
@@ -204,8 +244,7 @@ def recalibrate(client, url, headers, votes, dry_run):
         + (f" [{v.get('_section')}]" if v.get("_section") else "")
         for v in votes[:80])
 
-    resp = client.models.generate_content(
-        model=MODEL, contents=RECAL_PROMPT.format(votes=votes_txt))
+    resp = generate_with_retry(client, RECAL_PROMPT.format(votes=votes_txt))
     rules = (resp.text or "").strip()
     if not rules:
         print("   [ERREUR] Recalibrage : réponse vide, règles inchangées.")
@@ -286,8 +325,7 @@ def main():
 
     print(f"\n📥 {len(articles)} articles du jour")
     try:
-        resp = client.models.generate_content(
-            model=MODEL, contents=build_pick_prompt(profile_rows, rules, votes, articles))
+        resp = generate_with_retry(client, build_pick_prompt(profile_rows, rules, votes, articles))
         picks = clean_picks(safe_json_parse(resp.text), articles)
     except Exception as exc:
         print(f"[ERREUR] Sélection Gemini : {exc}")
@@ -310,8 +348,13 @@ def main():
 
     if not dry_run:
         rows = [{**p, "pick_date": day} for p in picks]
-        # La clé primaire est (pick_date, rank) : un re-run du même jour
-        # remplace proprement au lieu d'empiler.
+        # Un nouveau passage le même jour REMPLACE la sélection : effacer d'abord,
+        # puis écrire. L'upsert seul sur (pick_date, rank) laissait un rang 3
+        # périmé quand le second tirage n'en gardait que 2, et levait sur la
+        # contrainte unique (pick_date, article_id) dès que deux articles
+        # échangeaient leur rang. Depuis que daily_digest déclenche la
+        # sélection (workflow_run), chaque relance du digest la relance aussi.
+        sb_delete(url, headers, "daily_picks", f"pick_date=eq.{day}")
         sb_upsert(url, headers, "daily_picks", rows, "pick_date,rank")
         print(f"\n✓ {len(picks)} picks écrits pour le {day}")
     else:

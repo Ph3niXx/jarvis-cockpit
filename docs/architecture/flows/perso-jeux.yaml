@@ -24,7 +24,7 @@ tables:
   - name: game_titles
     write: true
   - name: game_releases
-    write: true
+    write: true    # et lue en debut de run depuis le 2026-11-24 (evenements announced / date_announced : la phase C dit « sorti » quand leur jour tombe)
   - name: game_progress
     write: false   # user-owned, front uniquement
   - name: steam_games_snapshot
@@ -32,12 +32,12 @@ tables:
 
 panels:
   - id: brief
-    detail: "Encart GamesBriefCard (game_releases non acquittes < 30j, Tier 1) — 3 lignes max, CTA « +N autres dans Gaming » depuis le 2026-08-19"
+    detail: "Agenda des sorties du poste de pilotage (depuis le 2026-11-24, remplace l'encart GamesBriefCard) : game_releases datees a venir, game_titles et game_franchises embarques, dates au jour pres seulement, lecture seule apres le montage"
   - id: gaming
-    detail: "Lot 2 implemente (bibliotheque a statuts, rail « A venir ») — plus conditionne a la sonde de survie depuis son lancement, cf. docs/specs/tab-gaming.md"
+    detail: "Onglet Mes jeux (id gaming) : bibliotheque a statuts, rail « A venir » (sans jeux sortis, annules ni licences non suivies, un element par titre) — plus conditionne a la sonde de survie depuis son lancement, cf. docs/specs/tab-gaming.md"
 
 # Le pipeline n'est pas le seul producteur de game_releases depuis le
-# 2026-08-14 (ADR-36) : suivre une licence depuis l'onglet Gaming (ajout d'un
+# 2026-08-14 (ADR-36) : suivre une licence depuis l'onglet Mes jeux, id gaming (ajout d'un
 # jeu console, ou case « m'avertir ») declenche un rattrapage immediat cote
 # front, sans quoi le rail « A venir » reste vide jusqu'au cron du lendemain.
 front_write_path:
@@ -46,3 +46,5 @@ front_write_path:
   scope: "licences watched, rattachees a une collection IGDB, et jamais parcourues (bootstrapped_at null) — la ou le pipeline n'a encore rien a dire"
   writes: "game_titles (upsert on igdb_id) puis game_releases (upsert ignore-duplicates on title_id,event_type), avec le JWT de l'utilisateur, donc soumis a la RLS"
   never: "ne pose jamais bootstrapped_at — ce tampon signifie « collection parcourue en entier » et reste la propriete de la phase B"
+  add_game: "cockpit/panel-gaming.jsx::addConsoleGame() — game_titles par upsert ignore-duplicates sur igdb_id (un titre deja present, seede par le pipeline ou frere de collection, est reutilise : plus de 409), puis statut « Envie » dans game_progress par upsert ignore-duplicates sur title_id"
+  progress: "cockpit/panel-gaming.jsx::writeProgress() — game_progress par PATCH quand la ligne est connue, sinon upsert sur title_id ; depuis la fiche jeu, les boutons de statut de la carte et le bouton Envie du rail « A venir »"

@@ -209,9 +209,7 @@
   }
 
   // Sélecteurs des conteneurs à scanner périodiquement.
-  // .jv-bubble couvre les messages Jarvis (le prompt mentionnait .jv-msg-body
-  // qui n'existe pas dans le code actuel).
-  const SELECTORS = ".top-summary, .hero-body, .sig-card-context, .jv-bubble";
+  const SELECTORS = ".top-summary, .hero-body, .sig-card-context";
 
   function init() {
     if (initialized) return;

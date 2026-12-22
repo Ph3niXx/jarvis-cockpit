@@ -71,8 +71,8 @@ and the trend charts once at least one row is present.
 
 ## Automatic schedule
 
-The workflow runs daily at **4:45 UTC** (6:45 Paris), between the Strava
-(4:30) and Last.fm (5:00) syncs. It pulls the last 7 days incrementally.
+The workflow runs daily at **4:45 UTC** (6:45 Paris). It pulls the last
+7 days incrementally.
 
 ## Measure types synced
 

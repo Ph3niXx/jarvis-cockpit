@@ -1,14 +1,20 @@
-# Flow : Médiathèque anime (tracker AniList)
-# STUB — voir pipelines.yaml::anime_tracker_sync.
+# Flow : Médiathèque (anime, manga, séries, films)
+# Trois pipelines alimentent l'onglet : anime_tracker_sync (AniList, le flux
+# principal ci-dessous), tmdb_tracker_sync (films et séries) et jp_vocab_sync
+# (vocabulaire japonais). Détail des crons : pipelines.yaml.
 
 id: perso-mediatheque
-label: "Médiathèque anime (bibliothèque + sorties)"
+label: "Médiathèque (bibliothèque, progression, sorties, vocabulaire)"
 domain: perso
-status: todo
+status: active
 
 source_api:
   - name: "AniList GraphQL"
-    detail: "graphql.anilist.co — recherche + Media(id_in) avec relations ; public sans clé ; walk franchise = contrat commun front/pipeline"
+    detail: "graphql.anilist.co : recherche + Media(id_in) avec relations ; public sans clé ; walk franchise = contrat commun front/pipeline ; pipeline : relances 403/5xx (20 s puis 40 s) et User-Agent explicite ; front : liens de diffusion (streamingEpisodes, externalLinks) demandés à la demande, cache navigateur 24 h"
+  - name: "TMDB REST v3"
+    detail: "api.themoviedb.org/3 : clé TMDB_API_KEY (pipeline) et user_profile.tmdb_api_key (front) ; front : /watch/providers région FR pour « Où regarder » (données JustWatch), cache navigateur 3 jours"
+  - name: "Gemini 2.5 Flash-Lite"
+    detail: "extraction du vocabulaire des titres natifs, une fois par franchise ; contrôles mécaniques en sortie (jp_vocab_sync.check_word, jumeau front jpCheckWord)"
 
 pipeline:
   id: anime_tracker_sync
@@ -16,20 +22,36 @@ pipeline:
   script: "pipelines/anime_tracker_sync.py"
   cron: "30 7 * * *"
 
+# Les deux autres écrivains de l'onglet (même contrat de journaux : identifiants
+# et compteurs seulement, titres avec --verbose en local).
+related_pipelines:
+  - id: tmdb_tracker_sync
+    workflow: ".github/workflows/tmdb-tracker-sync.yml"
+    script: "pipelines/tmdb_tracker_sync.py"
+    cron: "45 7 * * *"
+  - id: jp_vocab_sync
+    workflow: ".github/workflows/jp-vocab-sync.yml"
+    script: "pipelines/jp_vocab_sync.py"
+    cron: "0 8 * * *"
+
 tables:
   - name: media_franchises
     write: true
   - name: media_entries
-    write: true
+    write: true    # start_date_precision écrite seulement si sql/039 est appliquée (has_column)
   - name: media_releases
-    write: true
+    write: true    # « Date précisée » réécrite en fusion, remise à non acquittée
   - name: media_progress
-    write: false   # user-owned, front uniquement
+    write: false   # user-owned, front uniquement (écriture conditionnelle à updated_at)
+  - name: jp_words
+    write: true    # jp_vocab_sync seul
+  - name: jp_seen
+    write: false   # user-owned, front uniquement (status, seen_count = série, updated_at)
 
 panels:
   - id: mediatheque
-    detail: "Panel Médiathèque — surfaces globales (bandeau Sorties, bande « Ce soir »), puis onglets de section Anime / Séries / Films / Manga (ADR-42 puis ADR-43, un onglet = un media_type ; la section Manga n'a NI agenda NI bandeau Sorties, faute de source de dates VF) portant chacun hero, rail « Continuer à regarder », agenda de la semaine et collection repliée (statuts dérivés) ; recherche transverse bibliothèque + AniList + TMDB, fiche franchise avec steppers"
+    detail: "Panel Médiathèque : surfaces globales (bandeau Sorties, bande « Ce soir » avec « Regarder »), puis onglets de section Anime / Séries / Films / Manga (ADR-42 puis ADR-43, un onglet = un media_type ; la section Manga n'a NI agenda NI bandeau Sorties, faute de source de dates VF) portant chacun hero, cartes de vocabulaire (Anime), rail « Continuer à regarder », agenda de la semaine et collection repliée ; recherche transverse bibliothèque + AniList + TMDB, fiche franchise avec steppers. Progression par rafales (écriture 400 ms après le dernier tap, sélection gelée 3 s, annulation), rafraîchissement au retour au premier plan."
   - id: mediatheque-pwa
-    detail: "Page d'entree mobile dediee (mediatheque.html + boot-mediatheque.js) — meme panel, sans sidebar ni Tier 1 ; 2 scripts Babel au lieu de 30"
+    detail: "Page d'entree mobile dediee (mediatheque.html + boot-mediatheque.js) : meme panel, sans sidebar ni Tier 1 ; 2 scripts Babel au lieu de 30 ; carte « Réessayer » si le chargement échoue (le rafraîchissement à la reprise est dans le panel)"
   - id: brief
     detail: "Encart MdtBriefCard (media_releases non acquittées < 7j, Tier 1)"

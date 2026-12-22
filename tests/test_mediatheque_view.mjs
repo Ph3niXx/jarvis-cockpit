@@ -254,9 +254,13 @@ check("buildWeek: bonus hors chaine a la date perimee => ecarte (aucun repli)",
 check("buildWeek: diffuse plus tot aujourd'hui => reste dans la colonne 0",
   V.buildWeek([Object.assign({}, STALE_MAIN, { next_episode_airing_at: localAt(2026, 6, 24, 8, 0) })],
     FRANCHISES, NOW).days[0].items.map((i) => [i.entryId, i.reason]), [["e-stale", "airing"]]);
+// Date au 2 et pas au 1er : depuis le 2026-11-24, un 1er du mois sans précision
+// connue se lit comme un MOIS (voir « Précision des dates » plus bas), et
+// « juillet 2026 » est encore à venir le 24 juillet. Ce cas-ci teste une date
+// exacte déjà passée.
 check("buildWeek: premiere annoncee dans le passe reste ecartee (pas de repli 'undated')",
   V.buildWeek([{ id: "e-old-prem", franchise_id: "f-slime", kind: "season", in_main_chain: true,
-    title_english: "Slime S0", airing_status: "NOT_YET_RELEASED", start_date: "2026-07-01" }], FRANCHISES, NOW),
+    title_english: "Slime S0", airing_status: "NOT_YET_RELEASED", start_date: "2026-07-02" }], FRANCHISES, NOW),
   { days: W.days.map((d) => ({ ts: d.ts, items: [] })), later: [], laterTotal: 0, count: 0 });
 
 // ── daysAhead (Finding 1 : plus de division ms/86400000 dans la vue) ──
@@ -304,7 +308,7 @@ function mkEntry(id, o) {
     runtime_minutes: o.runtime === undefined ? 24 : o.runtime, sort_order: o.sort || 1,
   };
 }
-const EMPTY_CTX = { budgetMin: 60, dayLoad: null };
+const EMPTY_CTX = { budgetMin: 60 };
 const roles = (picks) => picks.map((p) => p.role);
 const ids = (picks) => picks.map((p) => p.card.f.id);
 
@@ -324,15 +328,15 @@ check("pickTonight: episode d'aujourd'hui pas encore diffuse => pas de fresh",
 // Budget : un film de 120 min ne rentre pas dans 30 minutes.
 const FILM = mkCard("film", "to_watch", [mkEntry("f1", { kind: "movie", total: 1, runtime: 120 })]);
 check("pickTonight: budget 30 min face a un seul film de 120 min => rien",
-  V.pickTonight([FILM], new Map(), { budgetMin: 30, dayLoad: null }, at(21)), []);
+  V.pickTonight([FILM], new Map(), { budgetMin: 30 }, at(21)), []);
 check("pickTonight: budget 2 h+ (null) => le film passe",
-  roles(V.pickTonight([FILM], new Map(), { budgetMin: null, dayLoad: null }, at(21))), ["discover"]);
+  roles(V.pickTonight([FILM], new Map(), { budgetMin: null }, at(21))), ["discover"]);
 
 // Durée inconnue : acceptée partout, mais classée derrière une durée connue compatible.
 const UNK = mkCard("unk", "to_watch", [mkEntry("u1", { runtime: null })], { added_at: "2026-06-01" });
 const KNOWN = mkCard("known", "to_watch", [mkEntry("k1", { runtime: 22 })], { added_at: "2026-01-01" });
 check("pickTonight: duree inconnue acceptee mais classee apres une duree connue",
-  ids(V.pickTonight([UNK, KNOWN], new Map(), { budgetMin: 30, dayLoad: null }, at(21))), ["known"]);
+  ids(V.pickTonight([UNK, KNOWN], new Map(), { budgetMin: 30 }, at(21))), ["known"]);
 
 // Une franchise ne peut occuper qu'un rôle.
 const BOTH_E = mkEntry("b1", { status: "RELEASING", total: 24, nextEp: 13, airingAt: new Date(at(18)).toISOString() });
@@ -349,9 +353,9 @@ check("pickTonight: franchise mise de cote jamais proposee",
 const LONG = mkCard("long", "to_watch", [mkEntry("l1", { kind: "movie", total: 1, runtime: 118 })], { added_at: "2026-06-01" });
 const SHORT = mkCard("short", "to_watch", [mkEntry("sh1", { runtime: 24 })], { added_at: "2026-01-01" });
 check("pickTonight: a 21 h, budget illimite => le plus proche du budget d'abord (le long)",
-  ids(V.pickTonight([SHORT, LONG], new Map(), { budgetMin: null, dayLoad: null }, at(21))), ["long"]);
+  ids(V.pickTonight([SHORT, LONG], new Map(), { budgetMin: null }, at(21))), ["long"]);
 check("pickTonight: a 23 h, le format long recule derriere le court",
-  ids(V.pickTonight([SHORT, LONG], new Map(), { budgetMin: null, dayLoad: null }, at(23, 30))), ["short"]);
+  ids(V.pickTonight([SHORT, LONG], new Map(), { budgetMin: null }, at(23, 30))), ["short"]);
 
 // Le tri de nuit est CROISSANT, pas un seuil binaire long/court : sinon trois
 // candidats de 76, 139 et 201 min tombent du meme cote et c'est le plus long
@@ -361,9 +365,9 @@ const L139 = mkCard("l139", "to_watch", [mkEntry("a139", { kind: "movie", total:
 const L201 = mkCard("l201", "to_watch", [mkEntry("a201", { kind: "movie", total: 1, runtime: 201 })], { added_at: "2026-03-01" });
 const LONGS = [L139, L201, L76];
 check("pickTonight: a 21 h, budget illimite => le plus long (au plus pres du budget)",
-  ids(V.pickTonight(LONGS, new Map(), { budgetMin: null, dayLoad: null }, at(21))), ["l201"]);
+  ids(V.pickTonight(LONGS, new Map(), { budgetMin: null }, at(21))), ["l201"]);
 check("pickTonight: a 23 h 30, trois formats longs => le MOINS long l'emporte",
-  ids(V.pickTonight(LONGS, new Map(), { budgetMin: null, dayLoad: null }, at(23, 30))), ["l76"]);
+  ids(V.pickTonight(LONGS, new Map(), { budgetMin: null }, at(23, 30))), ["l76"]);
 
 // Rôle sans candidat : la carte se réduit, aucun remplissage.
 const ONLY_RESUME = mkCard("r", "watching", [mkEntry("r1", { total: 12 })], { lastTouch: 5 });
@@ -378,14 +382,11 @@ check("pickTonight: trois roles servis dans l'ordre fresh, resume, discover",
 
 // Accroche.
 check("tonightHeadline: rien a proposer => null",
-  V.tonightHeadline([], EMPTY_CTX, at(21)), null);
+  V.tonightHeadline([], at(21)), null);
 check("tonightHeadline: apres 23 h",
-  V.tonightHeadline(THREE, EMPTY_CTX, at(23, 30)), "Il est tard — plutôt un format court");
-check("tonightHeadline: grosse journee => la phrase change, pas le classement",
-  V.tonightHeadline(THREE, { budgetMin: 60, dayLoad: { count: 6, total_minutes: 300 } }, at(21)),
-  "Grosse journée — de quoi décrocher");
-check("tonightHeadline: journee normale",
-  V.tonightHeadline(THREE, EMPTY_CTX, at(21)), "Ce soir");
+  V.tonightHeadline(THREE, at(23, 30)), "Il est tard — plutôt un format court");
+check("tonightHeadline: avant 23 h",
+  V.tonightHeadline(THREE, at(21)), "Ce soir");
 
 // ── pickRail() × pickTonight() ─────────────────────────────────
 check("pickRail: liste d'exclusion vide => tout ce qui est en cours",
@@ -610,6 +611,210 @@ check("countBySection: quatre compteurs, pas trois",
   V.countBySection([mgCard, anCard], FOUR), { anime: 1, tv: 0, movie: 0, manga: 1 });
 check("invariant: quatre sections partitionnent toujours la bibliotheque",
   FOUR.reduce((n, s) => n + V.cardsOfSection([mgCard, anCard], s).length, 0), 2);
+
+// ══ 2026-11-24 : épisodes à l'heure ═══════════════════════════
+// Le sync quotidien part entre 14 h et 19 h UTC alors que les épisodes suivis
+// sortent vers 15 h (Paris) : quand il passe, la date stockée désigne déjà
+// l'épisode de la semaine SUIVANTE. Les cas ci-dessous figent les deux
+// situations (diffusion avant et après le passage du sync).
+const D_AT = (d, h, m = 0) => new Date(2026, 10, d, h, m, 0).getTime();   // novembre 2026, heure locale
+const iso = (ms) => new Date(ms).toISOString();
+const airing = (id, next, atMs, o = {}) => Object.assign({
+  id, kind: "season", season_number: 2, in_main_chain: true, sort_order: 1,
+  airing_status: "RELEASING", episodes_total: 12, runtime_minutes: 24,
+  next_episode_number: next, next_episode_airing_at: atMs == null ? null : iso(atMs),
+}, o);
+
+// released(e, nowMs)
+const AFTER_SYNC = airing("w1", 10, D_AT(29, 15, 30));      // ép. 9 diffusé le 22, sync passé ensuite
+const BEFORE_SYNC = airing("w2", 9, D_AT(22, 15, 30));      // ép. 9 diffusé le 22, sync passé avant
+check("released: diffusion annoncee passee => l'episode compte comme sorti",
+  V.released(BEFORE_SYNC, D_AT(22, 21)), 9);
+check("released: diffusion annoncee a venir => episode precedent",
+  V.released(BEFORE_SYNC, D_AT(22, 12)), 8);
+check("released: sans nowMs, comportement historique inchange (next - 1)",
+  V.released(BEFORE_SYNC), 8);
+check("released: saison RELEASING sans prochain episode => son total, plus 0",
+  V.released(airing("w3", null, null, { episodes_total: 12 })), 12);
+check("released: RELEASING sans prochain episode ni total => 0 (toujours un nombre)",
+  V.released(airing("w4", null, null, { episodes_total: null })), 0);
+
+// lastAired()
+check("lastAired: diffusion passee => date exacte",
+  V.lastAired(BEFORE_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30), estimated: false });
+check("lastAired: date stockee sur l'episode suivant => precedent estime une semaine plus tot",
+  V.lastAired(AFTER_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30), estimated: true });
+check("lastAired: prochaine diffusion a plus de 7 jours (pause) => rien d'estime",
+  V.lastAired(airing("w5", 10, D_AT(30, 15)), D_AT(22, 21)), null);
+check("lastAired: premier episode a venir => aucun precedent",
+  V.lastAired(airing("w6", 1, D_AT(25, 15)), D_AT(22, 21)), null);
+check("lastAired: saison terminee => null", V.lastAired({ airing_status: "FINISHED" }, D_AT(22, 21)), null);
+check("lastAired: sans nowMs => null (jamais d'horloge cachee)", V.lastAired(BEFORE_SYNC), null);
+
+// « Ça vient de sortir » dans les deux situations, puis sa péremption à 48 h.
+const freshCard = (entry, st) => mkCard("frais", st, [entry], { lastTouch: 1 });
+check("pickTonight: episode diffuse avant le sync (date deja sur la semaine suivante) => fresh",
+  roles(V.pickTonight([freshCard(AFTER_SYNC, "up_to_date")], new Map([["w1", 8]]), EMPTY_CTX, D_AT(22, 21))),
+  ["fresh"]);
+check("pickTonight: episode diffuse apres le sync (date passee) => fresh, sans attendre le lendemain",
+  roles(V.pickTonight([freshCard(BEFORE_SYNC, "watching")], new Map([["w2", 8]]), EMPTY_CTX, D_AT(22, 21))),
+  ["fresh"]);
+check("pickTonight: plus de 48 h apres la diffusion => plus fresh (repli sur reprendre)",
+  roles(V.pickTonight([freshCard(AFTER_SYNC, "watching")], new Map([["w1", 8]]), EMPTY_CTX, D_AT(24, 21))),
+  ["resume"]);
+check("pickTonight: episode frais deja vu => pas de fresh",
+  V.pickTonight([freshCard(AFTER_SYNC, "up_to_date")], new Map([["w1", 9]]), EMPTY_CTX, D_AT(22, 21)), []);
+check("freshEpisode: bonus hors chaine jamais frais",
+  V.freshEpisode(Object.assign({}, BEFORE_SYNC, { in_main_chain: false }), 0, D_AT(22, 21)), null);
+
+// La soirée court jusqu'à 2 h : une diffusion de 23 h est encore « aujourd'hui » à 1 h 30.
+const LATE_AIR = airing("w7", 5, D_AT(22, 23));
+check("airedToday: diffuse a 23 h, il est 1 h 30 le lendemain => encore aujourd'hui",
+  V.airedToday(LATE_AIR, D_AT(23, 1, 30)), true);
+check("airedToday: le meme episode le soir suivant => non",
+  V.airedToday(LATE_AIR, D_AT(23, 21)), false);
+check("airedLabel: le soir suivant => hier", V.airedLabel(LATE_AIR, D_AT(23, 21)), "hier");
+check("airedLabel: diffusion estimee de l'apres-midi, le soir meme => aujourd'hui",
+  V.airedLabel(AFTER_SYNC, D_AT(22, 21)), "aujourd'hui");
+
+// status() / currentEntryOf() suivent l'heure quand on la leur donne.
+check("status: episode sorti a l'heure et non vu => en cours (sans nowMs : a jour)",
+  [V.status([BEFORE_SYNC], new Map([["w2", 8]]), D_AT(22, 21)).id,
+   V.status([BEFORE_SYNC], new Map([["w2", 8]])).id],
+  ["watching", "up_to_date"]);
+check("currentEntryOf: la saison redevient courante des la diffusion",
+  (V.currentEntryOf([BEFORE_SYNC], new Map([["w2", 8]]), D_AT(22, 21)) || {}).id, "w2");
+check("nextEpLabel: le denominateur suit l'heure (total inconnu)",
+  V.nextEpLabel(airing("w8", 9, D_AT(22, 15, 30), { episodes_total: null }), 8, D_AT(22, 21)),
+  "S2 · ép. 9 sur 9");
+
+// entryFinished() : terminer n'est pas rattraper.
+check("entryFinished: saison terminee entierement vue => oui",
+  V.entryFinished({ kind: "season", airing_status: "FINISHED", episodes_total: 12 }, 12, D_AT(22, 21)), true);
+check("entryFinished: saison en diffusion rattrapee (8/8 sortis, 12 prevus) => non",
+  V.entryFinished(AFTER_SYNC, 9, D_AT(22, 21)), false);
+check("entryFinished: film vu => oui",
+  V.entryFinished({ kind: "movie", airing_status: "FINISHED", episodes_total: 1 }, 1, D_AT(22, 21)), true);
+check("entryFinished: total inconnu => non (on ne demande pas de note a l'aveugle)",
+  V.entryFinished({ kind: "season", airing_status: "FINISHED", episodes_total: null }, 30, D_AT(22, 21)), false);
+
+check("QUICK_RATINGS: cinq choix croissants sur l'echelle 0-100",
+  [V.QUICK_RATINGS.length, V.QUICK_RATINGS.every((r, i, a) => r.value >= 0 && r.value <= 100
+    && (i === 0 || r.value > a[i - 1].value))], [5, true]);
+
+// ══ Précision des dates ═══════════════════════════════════════
+// AniList annonce « 2027 » ou « avril 2027 » ; la base stocke 2027-01-01 ou
+// 2027-04-01. Afficher « 1 janv. 2027 » inventerait une précision.
+check("datePrecisionOf: la colonne explicite prime (jour, meme un 1er)",
+  V.datePrecisionOf({ source: "anilist", start_date: "2027-01-01", start_date_precision: "day" }), "day");
+check("datePrecisionOf: TMDB date toujours au jour",
+  V.datePrecisionOf({ source: "tmdb_season", start_date: "2027-01-01" }), "day");
+check("datePrecisionOf: AniList au 1er janvier sans precision connue => annee",
+  V.datePrecisionOf({ source: "anilist", start_date: "2027-01-01" }), "year");
+check("datePrecisionOf: AniList a un autre 1er => mois",
+  V.datePrecisionOf({ source: "anilist", start_date: "2027-04-01", start_date_precision: null }), "month");
+check("datePrecisionOf: un autre jour => jour", V.datePrecisionOf({ start_date: "2027-04-09" }), "day");
+check("datePrecisionOf: pas de date => null", V.datePrecisionOf({ start_date: null }), null);
+
+const NOV = D_AT(24, 10);
+check("fuzzyDateLabel: annee seule", V.fuzzyDateLabel("2027-01-01", "year", NOV), "2027");
+check("fuzzyDateLabel: mois seul, toujours avec l'annee", V.fuzzyDateLabel("2027-04-01", "month", NOV), "avr. 2027");
+check("fuzzyDateLabel: jour de l'annee en cours", V.fuzzyDateLabel("2026-12-09", "day", NOV), "9 déc.");
+check("fuzzyDateLabel: jour d'une autre annee", V.fuzzyDateLabel("2027-01-09", "day", NOV), "9 janv. 2027");
+check("fuzzyDateLabel: date illisible => null", V.fuzzyDateLabel("bientot", "day", NOV), null);
+
+const PREM = (id, start, o = {}) => Object.assign({ id, franchise_id: "f-slime", kind: "season",
+  in_main_chain: true, title_english: id, airing_status: "NOT_YET_RELEASED", start_date: start, source: "anilist" }, o);
+const WP = V.buildWeek([
+  PREM("annee", "2027-01-01"),                 // 7 suites de ce genre en base au 2026-11-24
+  PREM("mois", "2027-01-01", { start_date_precision: "month" }),
+  PREM("jour-1er", "2026-12-01", { start_date_precision: "day" }),
+  PREM("mois-en-cours", "2026-11-01"),
+], FRANCHISES, NOV);
+check("buildWeek: une annee seule n'entre pas dans l'agenda",
+  WP.later.concat(...WP.days.map((d) => d.items)).some((i) => i.entryId === "annee"), false);
+check("buildWeek: un mois seul va en « plus tard », jamais dans une colonne de jour",
+  [WP.later.filter((i) => i.entryId === "mois").map((i) => i.precision),
+   WP.days.some((d) => d.items.some((i) => i.entryId === "mois"))], [["month"], false]);
+check("buildWeek: un 1er du mois explicitement au jour reste une vraie date",
+  WP.later.filter((i) => i.entryId === "jour-1er").map((i) => i.precision), ["day"]);
+check("buildWeek: le mois en cours reste a venir tant qu'il n'est pas ecoule",
+  WP.later.filter((i) => i.entryId === "mois-en-cours").map((i) => [i.precision, i.daysAhead]), [["month", 0]]);
+check("buildWeek: une diffusion TMDB n'a pas d'heure (date seule)",
+  V.buildWeek([{ id: "tv", franchise_id: "f-slime", kind: "season", in_main_chain: true, source: "tmdb_season",
+    airing_status: "RELEASING", next_episode_number: 3, next_episode_airing_at: "2026-11-25T00:00:00Z" }],
+    FRANCHISES, NOV).days.flatMap((d) => d.items).map((i) => i.dateOnly), [true]);
+
+// ══ Vocabulaire japonais : contrôles et révision sans dette ═══
+check("jpCheckWord: emprunt tout en katakana rejete", V.jpCheckWord({ word: "ランナー", reading: "らんー" }), null);
+check("jpCheckWord: mot tout en kana => la lecture EST le mot en hiragana (celle du modele ignoree)",
+  (V.jpCheckWord({ word: "ひとりごと", reading: "ひとりこと" }) || {}).reading, "ひとりごと");
+check("jpCheckWord: kanji + kana avec une lecture en romaji => rejete",
+  V.jpCheckWord({ word: "やり直し", reading: "x" }), null);
+check("jpCheckWord: mot hiragana + katakana => lecture derivee du mot",
+  (V.jpCheckWord({ word: "おしキャラ", reading: "おしきゃら?" }) || {}).reading, "おしきゃら");
+check("jpCheckWord: lecture en katakana convertie en hiragana",
+  (V.jpCheckWord({ word: "転生", reading: "テンセイ" }) || {}).reading, "てんせい");
+check("jpCheckWord: kanji sans lecture => rejete", V.jpCheckWord({ word: "転生", reading: "" }), null);
+check("jpCheckWord: lecture en romaji => rejete", V.jpCheckWord({ word: "転生", reading: "tensei" }), null);
+check("jpCheckWord: caracteres latins dans le mot => rejete", V.jpCheckWord({ word: "Re:ゼロ", reading: "ぜろ" }), null);
+check("jpCheckWord: mot valide conserve ses autres champs",
+  V.jpCheckWord({ word: "異世界", reading: "いせかい", meaning_fr: "autre monde", franchise_id: "a" }),
+  { word: "異世界", reading: "いせかい", meaning_fr: "autre monde", franchise_id: "a" });
+
+const DAY = 86400000;
+const NOW_JP = D_AT(24, 21);
+const seenAt = (status, n, daysAgo) => ({ status, seen_count: n, updated_at: iso(NOW_JP - daysAgo * DAY) });
+check("jpIntervalMs: jamais vu 0, pas encore 12 h, serie 1 => 2 j, serie 3 => 8 j, plafond 64 j",
+  [V.jpIntervalMs(null), V.jpIntervalMs(seenAt("new", 0, 0)) / 3600000, V.jpIntervalMs(seenAt("known", 1, 0)) / DAY,
+   V.jpIntervalMs(seenAt("known", 3, 0)) / DAY, V.jpIntervalMs(seenAt("known", 12, 0)) / DAY],
+  [0, 12, 2, 8, 64]);
+check("jpIsDue: jamais vu => du ; su hier (serie 1) => pas du ; su il y a 3 j => du",
+  [V.jpIsDue(null, NOW_JP), V.jpIsDue(seenAt("known", 1, 1), NOW_JP), V.jpIsDue(seenAt("known", 1, 3), NOW_JP)],
+  [true, false, true]);
+
+const W_ = (word, franchise_id, sort_order, reading = "よみ") => ({ word, reading, meaning_fr: "sens", franchise_id, sort_order });
+const JP_WORDS = [
+  W_("異世界", "A", 0), W_("転生", "A", 1), W_("本気", "A", 2), W_("無職", "A", 3),
+  W_("ランナー", "A", 4),                    // katakana : jamais montre
+  W_("勇者", "B", 0), W_("魔王", "B", 1), W_("剣", "C", 0),
+];
+const JP_SEEN = new Map([
+  ["本気", seenAt("new", 0, 1)],            // « pas encore » hier : revient en tete
+  ["転生", seenAt("known", 2, 1)],          // su hier, serie 2 : pas du
+  ["勇者", seenAt("known", 1, 10)],         // autre titre, tres mur
+  ["魔王", seenAt("known", 1, 3)],          // autre titre, mur
+]);
+check("pickJpWords: titre mis en avant d'abord (pas encore, puis jamais vus), au plus 3",
+  V.pickJpWords(JP_WORDS, JP_SEEN, "A", NOW_JP).map((w) => w.word), ["本気", "異世界", "無職"]);
+// Titre sans mot : la bande puise dans toute la bibliotheque, parmi les mots
+// deja vus et revenus a echeance. Rapport temps ecoule / intervalle : 勇者 5
+// (10 j / 2 j), 本気 2 (24 h / 12 h apres un « pas encore »), 魔王 1,5 ; 転生
+// (su hier, serie 2 => 4 j) n'est pas du.
+check("pickJpWords: complete avec les mots murs de toute la bibliotheque, le plus mur d'abord",
+  V.pickJpWords(JP_WORDS, JP_SEEN, "Z", NOW_JP).map((w) => w.word), ["勇者", "本気", "魔王"]);
+check("pickJpWords: un mot jamais vu d'un autre titre n'est pas tire",
+  V.pickJpWords(JP_WORDS, JP_SEEN, "Z", NOW_JP).some((w) => w.word === "剣"), false);
+check("pickJpWords: jamais de katakana, meme sur le titre mis en avant",
+  V.pickJpWords(JP_WORDS, new Map(), "A", NOW_JP, 10).some((w) => w.word === "ランナー"), false);
+// SANS DETTE : 60 mots a echeance ne produisent ni file ni compteur, trois cartes.
+const MANY = Array.from({ length: 60 }, (_, i) => W_("語" + String.fromCharCode(0x4E00 + i), "X" + i, 0));
+const MANY_SEEN = new Map(MANY.map((w) => [w.word, seenAt("known", 1, 30)]));
+check("pickJpWords: 60 mots a echeance => toujours 3 cartes, rien ne s'accumule",
+  V.pickJpWords(MANY, MANY_SEEN, null, NOW_JP).length, 3);
+check("pickJpWords: un meme mot dans deux titres n'apparait qu'une fois",
+  V.pickJpWords([W_("異世界", "A", 0), W_("異世界", "B", 0)], new Map(), "A", NOW_JP).length, 1);
+
+check("jpReview: premiere reponse « je l'avais » => serie 1",
+  (({ status, seen_count }) => [status, seen_count])(V.jpReview(null, "known", NOW_JP)), ["known", 1]);
+check("jpReview: « je l'avais » apres une serie de 2 => 3",
+  V.jpReview(seenAt("known", 2, 5), "known", NOW_JP).seen_count, 3);
+check("jpReview: « pas encore » remet la serie a zero",
+  (({ status, seen_count }) => [status, seen_count])(V.jpReview(seenAt("known", 4, 5), "again", NOW_JP)), ["new", 0]);
+check("jpReview: horodatage = l'instant de la reponse", V.jpReview(null, "known", NOW_JP).updated_at, iso(NOW_JP));
+check("jpNextLabel: annonce le retour sans parler de retard",
+  [V.jpNextLabel(seenAt("new", 0, 0)), V.jpNextLabel(seenAt("known", 2, 0))],
+  ["Il revient à la prochaine soirée", "Il revient dans 4 jours"]);
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

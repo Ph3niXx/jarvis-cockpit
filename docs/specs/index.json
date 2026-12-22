@@ -9,7 +9,7 @@
       "dom_id": "brief",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "evening",
@@ -19,7 +19,7 @@
       "dom_id": "evening",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "review",
@@ -39,7 +39,7 @@
       "dom_id": "top",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-07-26"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "week",
@@ -49,7 +49,7 @@
       "dom_id": "week",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "search",
@@ -59,7 +59,7 @@
       "dom_id": "search",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "updates",
@@ -69,7 +69,7 @@
       "dom_id": "updates",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-04-27"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "claude",
@@ -79,7 +79,7 @@
       "dom_id": "claude",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "veille-outils",
@@ -89,7 +89,7 @@
       "dom_id": "veille-outils",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-08-31"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "sport",
@@ -99,7 +99,7 @@
       "dom_id": "sport",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "gaming-news",
@@ -139,7 +139,7 @@
       "dom_id": "radar",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "recos",
@@ -148,8 +148,8 @@
       "group": "Apprentissage",
       "dom_id": "recos",
       "scope": "pro",
-      "status": "documented",
-      "last_updated": "2026-04-24"
+      "status": "archived",
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "challenges",
@@ -158,8 +158,8 @@
       "group": "Apprentissage",
       "dom_id": "challenges",
       "scope": "pro",
-      "status": "documented",
-      "last_updated": "2026-04-24"
+      "status": "archived",
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "wiki",
@@ -169,7 +169,7 @@
       "dom_id": "wiki",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-04-26"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "signals",
@@ -179,7 +179,7 @@
       "dom_id": "signals",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "atlas",
@@ -189,7 +189,7 @@
       "dom_id": "atlas",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-10-05"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "opps",
@@ -198,8 +198,8 @@
       "group": "Business",
       "dom_id": "opps",
       "scope": "pro",
-      "status": "documented",
-      "last_updated": "2026-05-01"
+      "status": "archived",
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "ideas",
@@ -209,7 +209,7 @@
       "dom_id": "ideas",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "jobs",
@@ -219,7 +219,7 @@
       "dom_id": "jobs",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-10-05"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "creator",
@@ -229,7 +229,7 @@
       "dom_id": "creator",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-10-18"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "jarvis",
@@ -238,8 +238,8 @@
       "group": "Personnel",
       "dom_id": "jarvis",
       "scope": "mixte",
-      "status": "documented",
-      "last_updated": "2026-08-21"
+      "status": "archived",
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "jarvis-lab",
@@ -249,7 +249,7 @@
       "dom_id": "jarvis-lab",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-04-30"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "profile",
@@ -259,7 +259,7 @@
       "dom_id": "profile",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-04-30"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "perf",
@@ -269,7 +269,7 @@
       "dom_id": "perf",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-08-25"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "music",
@@ -278,18 +278,18 @@
       "group": "Personnel",
       "dom_id": "music",
       "scope": "perso",
-      "status": "documented",
-      "last_updated": "2026-04-24"
+      "status": "archived",
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "gaming",
-      "title": "Gaming",
+      "title": "Mes jeux",
       "order": 29,
       "group": "Personnel",
       "dom_id": "gaming",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "mediatheque",
@@ -299,7 +299,7 @@
       "dom_id": "mediatheque",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "stacks",
@@ -309,7 +309,7 @@
       "dom_id": "stacks",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-08-20"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "history",
@@ -319,7 +319,7 @@
       "dom_id": "history",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-07-26"
+      "last_updated": "2026-11-24"
     },
     {
       "slug": "sante",
@@ -329,7 +329,7 @@
       "dom_id": "sante",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-08-21"
+      "last_updated": "2026-11-24"
     }
   ]
 }

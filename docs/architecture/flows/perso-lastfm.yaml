@@ -1,10 +1,13 @@
 # Flow : Scrobbles musique Last.fm (+ enrichissement hebdo)
-# STUB — voir pipelines.yaml::lastfm_sync.
+# ARCHIVÉ le 2026-11-24 (ADR-60) : l'onglet Musique, lastfm_sync.py,
+# lastfm_enrich.py et le workflow lastfm-sync.yml ont quitté le dépôt. Fiche
+# gardée pour l'historique ; les tables music_* et la fonction
+# music_discoveries restent en base, déclarées orphelines dans dependencies.yaml.
 
 id: perso-lastfm
 label: "Musique (Last.fm scrobbles + enrich)"
 domain: perso
-status: todo
+status: archived
 
 source_api:
   - name: "Last.fm API (publique)"
@@ -14,7 +17,6 @@ source_api:
 
 pipeline:
   id: lastfm_sync
-  workflow: ".github/workflows/lastfm-sync.yml"
   script: "pipelines/lastfm_sync.py (+ pipelines/lastfm_enrich.py le lundi)"
   cron: "0 5 * * *"
 

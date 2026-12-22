@@ -285,6 +285,15 @@
   background: transparent; color: var(--tx); cursor: pointer; font-size: 14px; line-height: 1; }
 .mdt-stepper button:disabled { opacity: .35; cursor: default; }
 .mdt-stepper-count { font-family: var(--font-mono); font-size: 12px; min-width: 58px; text-align: center; cursor: pointer; }
+/* Le compteur est un bouton (focus clavier, Entrée pour saisir) : deux classes
+   pour passer devant `.mdt-stepper button`, qui en ferait un carré de 26 px. */
+.mdt-stepper .mdt-stepper-count { width: auto; height: auto; padding: 2px 6px; border: none; border-radius: 6px;
+  background: transparent; color: var(--tx); font-family: var(--font-mono); font-size: 12px; }
+.mdt-stepper .mdt-stepper-count:disabled { opacity: 1; color: var(--tx2); }
+/* « ✓ vue » est une pastille, pas un carré : sans cette règle, `.mdt-stepper
+   button` la ramenait à 26 px de large et « vue » débordait sous la case. */
+.mdt-stepper .mdt-chip { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font-size: 11px; }
+.mdt-stepper button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .mdt-stepper-count input { width: 44px; font: inherit; text-align: center; color: var(--tx); background: transparent;
   border: 1px solid var(--brand); border-radius: 4px; }
 .mdt-rating { display: inline-flex; align-items: center; margin-left: 4px; }
@@ -367,6 +376,27 @@
 .mdt-tonight-cta { margin-top: 6px; align-self: flex-start; padding: 6px 14px; border-radius: 999px;
   font-family: var(--font-mono); font-size: 11.5px; cursor: pointer;
   background: var(--tx); color: var(--bg); border: 1px solid var(--tx); }
+.mdt-tonight-cta:disabled { opacity: .45; cursor: default; }
+.mdt-tonight-cta:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* +1 et « Regarder » côte à côte, repliés à la ligne quand la carte est étroite. */
+.mdt-tonight-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.mdt-tonight-actions .mdt-tonight-cta { margin-top: 0; }
+.mdt-rail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mdt-chip:disabled { opacity: .45; cursor: default; }
+.mdt-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* « Regarder » : un lien vers le diffuseur, habillé en pastille. La couleur de
+   marque le distingue du +1, qui écrit, alors que lui ne fait qu'ouvrir. */
+.mdt-watch { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 12px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
+  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.2; text-decoration: none;
+  color: var(--brand); background: transparent; transition: background-color .15s ease; }
+.mdt-watch-site { color: var(--tx2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdt-watch--compact { padding: 5px 10px; font-size: 11px; }
+.mdt-watch:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (hover: hover) {
+  .mdt-watch:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+}
 
 .mdt-tonight-empty { padding: 22px; border-radius: var(--radius-lg, 12px);
   border: 1px dashed color-mix(in srgb, var(--tx) 16%, transparent); color: var(--tx2); }
@@ -437,18 +467,61 @@
   padding: 0;
 }
 
-.mdt-jp-word {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* Carte retournable : le mot seul (un bouton), puis lecture, sens et réponse.
+   La carte garde sa place après la réponse : rien ne disparaît sous le doigt. */
+.mdt-jp-card {
   flex: 1 1 180px;
-  padding: var(--space-3);
+  min-width: 0;
   border: 1px solid var(--bd);
   border-radius: var(--radius);
   background: var(--bg2);
 }
+.mdt-jp-card.is-answered { border-style: dashed; }
 
-.mdt-jp-main { display: flex; align-items: baseline; gap: var(--space-2); }
+.mdt-jp-face {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: 76px;
+  padding: var(--space-3);
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--tx);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mdt-jp-face .mdt-jp-kanji { font-size: 26px; }
+.mdt-jp-hint { font-size: var(--text-2xs); color: var(--tx3); }
+.mdt-jp-face:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.mdt-jp-back { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); }
+
+.mdt-jp-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+
+.mdt-jp-say {
+  align-self: center;
+  width: 30px; height: 30px;
+  padding: 0;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tx2);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mdt-jp-say:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+.mdt-jp-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
+.mdt-jp-answers .mdt-jp-btn { margin-top: 0; }
+.mdt-jp-btn--known { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 45%, transparent); }
+.mdt-jp-btn:disabled { opacity: .5; cursor: default; }
+.mdt-jp-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.mdt-jp-result { margin: var(--space-1) 0 0; font-size: var(--text-2xs); color: var(--tx3); }
 
 /* Pile de polices japonaises : sans elle, un rendu de secours casse les
    glyphes et rend la lecture des kana pénible. */
@@ -464,15 +537,8 @@
   line-height: 1.2;
 }
 
-.mdt-jp-reading { font-size: var(--text-xs); color: var(--tx3); }
+.mdt-jp-reading { font-size: var(--text-sm); color: var(--tx2); }
 
-.mdt-jp-gloss {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.mdt-jp-romaji { font-size: var(--text-2xs); color: var(--tx3); font-style: italic; }
 .mdt-jp-meaning { font-size: var(--text-sm); color: var(--tx2); }
 
 .mdt-jp-btn {
@@ -502,7 +568,64 @@
 .mdt-jp-done-text { margin: 0; font-size: var(--text-sm); color: var(--tx3); }
 
 @media (max-width: 720px) {
-  .mdt-jp-word { flex: 1 1 100%; }
+  .mdt-jp-card { flex: 1 1 100%; }
+}
+
+/* ═══ Toast du panel ═════════════════════════════════════════
+   « Ép. 9 enregistré · Annuler », la note de fin de saison et « Vu ? +1 »
+   demandent des boutons : le toast partagé du cockpit n'en a pas. Au-dessus de
+   la fiche (z-index 60), sous les dialogues du cockpit (2100). Une largeur
+   bornée est normale pour une surcouche ; la règle « pas de max-width » vaut
+   pour le contenu de la page.
+   ────────────────────────────────────────────────────────── */
+.mdt-toast {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  /* Au-dessus de la barre d'onglets mobile du cockpit quand elle existe
+     (--mtb-space, styles-mobile.css : sa hauteur + la zone de sécurité),
+     sinon au-dessus de la barre d'accueil de l'iPhone. */
+  bottom: calc(var(--mtb-space, max(8px, env(safe-area-inset-bottom, 0px))) + 12px);
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 10px 10px 16px;
+  background: var(--surface, var(--bg));
+  color: var(--tx);
+  border: 1px solid var(--bd, color-mix(in srgb, var(--tx) 15%, transparent));
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius-lg, 12px);
+  box-shadow: var(--shadow-lg, 0 16px 40px rgba(0,0,0,.18));
+  animation: mdt-toast-in .2s ease-out;
+}
+.mdt-toast--error { border-left-color: var(--alert, #B54B3B); }
+.mdt-toast--rate { border-left-color: var(--positive, var(--brand)); }
+@keyframes mdt-toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .mdt-toast { animation: none; } }
+
+.mdt-toast-text { flex: 1 1 220px; min-width: 0; margin: 0; font-size: 13.5px; line-height: 1.4; }
+.mdt-toast-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.mdt-toast-btn { padding: 6px 13px; border-radius: 999px; font-family: var(--font-mono); font-size: 11.5px;
+  border: 1px solid color-mix(in srgb, var(--tx) 25%, transparent); background: transparent;
+  color: var(--tx); cursor: pointer; }
+.mdt-toast-btn--primary { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+.mdt-toast-close { width: 30px; height: 30px; padding: 0; border: none; border-radius: 999px;
+  background: transparent; color: var(--tx3); font-size: 13px; cursor: pointer; }
+.mdt-toast-rates { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.mdt-rate-chip { padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
+  background: color-mix(in srgb, var(--brand) 6%, transparent); color: var(--tx); cursor: pointer; }
+.mdt-toast-btn:focus-visible, .mdt-toast-close:focus-visible, .mdt-rate-chip:focus-visible {
+  outline: 2px solid var(--brand); outline-offset: 2px; }
+@media (hover: hover) {
+  .mdt-rate-chip:hover { border-color: var(--brand); }
+  .mdt-toast-close:hover { color: var(--tx); }
 }
 
 /* ═══ MOBILE — cibles tactiles et clavier iOS ════════════════════
@@ -527,7 +650,15 @@
   .mdt-stepper { gap: 8px; }
   .mdt-stepper button { width: 44px; height: 44px; font-size: 18px; }
   .mdt-stepper-count { min-width: 64px; min-height: 44px; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; }
+  .mdt-stepper .mdt-stepper-count { width: auto; height: auto; min-width: 64px; min-height: 44px; font-size: 16px; }
+  .mdt-stepper .mdt-chip { width: auto; height: auto; min-height: 44px; padding: 0 14px; font-size: 13px; }
   .mdt-stepper-count input { width: 60px; height: 40px; font-size: 16px; }
+
+  /* Regarder, réponses, toast */
+  .mdt-watch { min-height: 44px; padding: 0 14px; }
+  .mdt-jp-say { width: 44px; height: 44px; font-size: 18px; }
+  .mdt-toast-btn, .mdt-rate-chip { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; }
+  .mdt-toast-close { width: 44px; height: 44px; }
 
   /* — Note par saison — */
   .mdt-rating-pill { min-height: 44px; padding: 0 14px; font-size: 13px; }

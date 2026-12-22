@@ -14,6 +14,13 @@
 // Données : window.MEDIATHEQUE_DATA (T2 brut) — statuts dérivés et libellés
 // calculés par cockpit/lib/mediatheque-view.js (window.mdtView).
 // Spec : docs/superpowers/specs/2026-07-14-mediatheque-anime-tracker-design.md
+//
+// Globales du navigateur lues SANS préfixe (document, speechSynthesis,
+// cockpitDataLoader via mdtLoader()) : tests/test_mediatheque_entry.mjs vérifie
+// que chaque globale lue avec le préfixe a un fournisseur chargé par
+// mediatheque.html, et sa table ne connaît pas ces trois-là.
+// cockpitDataLoader est fourni par cockpit/lib/data-loader.js, chargé par les
+// deux pages d'entrée.
 // ═══════════════════════════════════════════════════════════════
 
 const { useState: useMdtState, useMemo: useMdtMemo, useEffect: useMdtEffect, useRef: useMdtRef } = React;
@@ -23,13 +30,37 @@ const { useState: useMdtState, useMemo: useMdtMemo, useEffect: useMdtEffect, use
 // tests/test_mediatheque_view.mjs). Rien de contractuel ne se calcule ici :
 // statuts dérivés, saison courante, libellés et règle du hero y vivent, sinon
 // ils dérivent sans qu'aucun test ne le voie. Ces délégués d'une ligne gardent
-// les sites d'appel courts (`mdtStatus(chain, progressById)`).
-function mdtReleased(e) { return window.mdtView.released(e); }
-function mdtStatus(chainEntries, progressById) { return window.mdtView.status(chainEntries, progressById); }
-function currentEntryOf(entries, progressById) { return window.mdtView.currentEntryOf(entries, progressById); }
-function mdtCurLabel(cur, progressById) { return window.mdtView.curLabel(cur, progressById); }
+// les sites d'appel courts (`mdtStatus(chain, progressById, now)`).
+// `nowMs` est passé partout : sans lui, un épisode diffusé à 15 h ne compterait
+// qu'au sync suivant (voir released() côté vue).
+function mdtReleased(e, nowMs) { return window.mdtView.released(e, nowMs); }
+function mdtStatus(chainEntries, progressById, nowMs) { return window.mdtView.status(chainEntries, progressById, nowMs); }
+function currentEntryOf(entries, progressById, nowMs) { return window.mdtView.currentEntryOf(entries, progressById, nowMs); }
+function mdtCurLabel(cur, progressById, nowMs) { return window.mdtView.curLabel(cur, progressById, nowMs); }
 function nextAiringOf(card) { return window.mdtView.nextAiringOf(card); }
 function pickHero(cards) { return window.mdtView.pickHero(cards); }
+
+// Chargeur partagé (cockpit/lib/data-loader.js), lu sans préfixe window. :
+// voir l'en-tête. null en démo file:// ou si le script n'a pas chargé.
+function mdtLoader() { return typeof cockpitDataLoader !== "undefined" ? cockpitDataLoader : null; }
+
+// ── Réglages du rattrapage en rafale ───────────────────────────
+// Le geste réel de l'onglet est le rattrapage : 10 « +1 » en 5 secondes le
+// 2026-11-11, 5 en une seconde le 2026-11-17. Une écriture part 400 ms après
+// le dernier tap ; la sélection de « Ce soir », du hero et du rail reste gelée
+// tant que les taps continuent (3 s de calme), pour qu'aucun titre ne glisse
+// sous le doigt.
+const MDT_WRITE_DEBOUNCE_MS = 400;
+const MDT_FREEZE_MS = 3000;
+// Au retour au premier plan après 5 min d'absence, les données sont relues
+// (iOS suspend l'application, un onglet de PC reste ouvert des jours).
+const MDT_STALE_MS = 5 * 60 * 1000;
+const MDT_CLOCK_MS = 5 * 60 * 1000;          // l'heure avance : épisodes sortis, bascule du soir
+const MDT_RELOAD_AFTER_MS = 6 * 3600 * 1000; // onglet resté visible des heures : relecture complète
+// « Vu ? » au retour d'un « Regarder » : un épisode d'anime dure 24 min.
+const MDT_WATCH_MIN_MS = 15 * 60 * 1000;
+const MDT_WATCH_MAX_MS = 6 * 3600 * 1000;
+const MDT_TOAST_MS = { progress: 6000, rate: 15000, watched: 20000, info: 4500, error: 8000 };
 
 // ── Budget « Ce soir » ─────────────────────────────────────────
 // Daté du jour de DÉBUT de session, pas du jour calendaire : entre minuit et
@@ -82,6 +113,16 @@ function mdtFmtDate(iso) {
   } catch { return iso; }
 }
 
+// Date d'une première ou d'un événement à la précision RÉELLEMENT connue :
+// « 2027 » ou « janv. 2027 » plutôt qu'un « 1 janv. 2027 » inventé.
+function mdtFmtFuzzy(dateStr, precision) {
+  if (!dateStr) return null;
+  if (precision === "year" || precision === "month") {
+    return window.mdtView.fuzzyDateLabel(dateStr, precision, Date.now());
+  }
+  return mdtFmtDate(dateStr);
+}
+
 // Date courte pour l'agenda (« 7 août ») : dans un horizon de 90 jours l'année
 // n'apporte rien et alourdit une ligne déjà dense. On ne la remet que si elle
 // diffère de l'année courante — fin décembre, « 5 janv. 2027 » reste utile.
@@ -92,10 +133,151 @@ function mdtFmtShort(ms) {
   return d.toLocaleDateString("fr-FR", opts);
 }
 
-function MdtStepper({ entry, progressById, onProgress }) {
+// Les événements « Date annoncée » écrits avant le 2026-11-24 portent la date
+// ISO en fin de titre, précédée d'un tiret long, en doublon de la date
+// affichée à côté. On la retire à l'affichage ; le sync ne l'écrit plus.
+// Tirets construits par leur code (cadratin, demi-cadratin) : la source n'en
+// contient pas.
+const MDT_ISO_SUFFIX = new RegExp("\\s+[" + String.fromCharCode(0x2014, 0x2013) + "-]\\s+\\d{4}-\\d{2}-\\d{2}$");
+function mdtReleaseTitle(t) {
+  return String(t || "").replace(MDT_ISO_SUFFIX, "");
+}
+
+// Libellé d'une entrée vue jusqu'au bout de ce qui est sorti.
+function mdtDoneLabel(entry, watched, nowMs) {
+  if (entry.kind === "movie") return window.mdtView.nextEpLabel(entry, watched, nowMs);
+  const tag = window.mdtView.kindTag(entry);
+  return window.mdtView.entryFinished(entry, watched, nowMs) ? `${tag} · terminée` : `${tag} · à jour`;
+}
+
+// ── Lignes de progression : état local et état connu du serveur ─
+// Chaque ligne de MEDIATHEQUE_DATA.progress porte, en plus des colonnes :
+//   _local          : créée ici, pas encore confirmée par la base ;
+//   _srv_updated_at : updated_at tel que la base le connaît (la colonne
+//                     updated_at, elle, bouge dès le tap pour le tri) ;
+//   _srv_value      : dernière valeur confirmée (pour revenir en arrière).
+// L'écriture est CONDITIONNELLE à _srv_updated_at : si un autre appareil a
+// écrit entre-temps, rien n'est écrasé (voir mdtPersistProgress).
+function mdtRowOf(entryId) {
+  const D2 = window.MEDIATHEQUE_DATA;
+  return D2 && Array.isArray(D2.progress) ? D2.progress.find((p) => p.entry_id === entryId) || null : null;
+}
+
+function mdtSrvOf(row) {
+  if (!row || row._local) return { exists: false, updatedAt: null, value: 0 };
+  return {
+    exists: true,
+    updatedAt: row._srv_updated_at || row.updated_at,
+    value: row._srv_value != null ? row._srv_value : (row.episodes_watched || 0),
+  };
+}
+
+function mdtSetLocal(entryId, value) {
+  const D2 = window.MEDIATHEQUE_DATA;
+  const nowIso = new Date().toISOString();
+  const row = mdtRowOf(entryId);
+  if (!row) {
+    D2.progress.push({ entry_id: entryId, episodes_watched: value, rating: null, updated_at: nowIso, _local: true });
+    return;
+  }
+  if (!row._local) {
+    if (row._srv_updated_at == null) row._srv_updated_at = row.updated_at;
+    if (row._srv_value == null) row._srv_value = row.episodes_watched || 0;
+  }
+  row.episodes_watched = value;
+  row.updated_at = nowIso;   // « Dernière activité » bouge tout de suite, sans attendre la base
+}
+
+function mdtAdoptRow(entryId, server) {
+  const D2 = window.MEDIATHEQUE_DATA;
+  const i = D2.progress.findIndex((p) => p.entry_id === entryId);
+  if (!server) { if (i >= 0) D2.progress.splice(i, 1); return; }
+  const fresh = Object.assign({}, server,
+    { _local: false, _srv_updated_at: server.updated_at, _srv_value: server.episodes_watched });
+  if (i >= 0) Object.assign(D2.progress[i], fresh);
+  else D2.progress.push(fresh);
+}
+
+function mdtRollbackLocal(entryId) {
+  const D2 = window.MEDIATHEQUE_DATA;
+  const row = mdtRowOf(entryId);
+  if (!row) return;
+  if (row._local) {
+    const i = D2.progress.indexOf(row);
+    if (i >= 0 && row.rating == null) D2.progress.splice(i, 1);
+    else row.episodes_watched = 0;
+    return;
+  }
+  const srv = mdtSrvOf(row);
+  row.episodes_watched = srv.value;
+  row.updated_at = srv.updatedAt;
+}
+
+function mdtRemoveWhere(arr, pred) {
+  if (!Array.isArray(arr)) return;
+  for (let i = arr.length - 1; i >= 0; i--) if (pred(arr[i])) arr.splice(i, 1);
+}
+
+async function mdtHeaders() {
+  try { if (window.sb.freshHeaders) return await window.sb.freshHeaders(); } catch (_) { /* jeton illisible : on tente avec l'actuel */ }
+  return window.sb.headers;
+}
+
+// Écriture d'une valeur ABSOLUE, protégée contre une valeur plus récente en
+// base. Ligne connue : PATCH conditionné à son updated_at. Ligne inconnue :
+// insertion qui ignore un doublon. Zéro ligne touchée = quelqu'un a écrit
+// entre-temps (le PC a déclaré 8, le téléphone en était à 5) : on relit la
+// ligne au lieu d'écraser. Rend { status: "ok" | "conflict", row }.
+async function mdtPersistProgress(entryId, value) {
+  const base = window.SUPABASE_URL + "/rest/v1/media_progress";
+  const headers = await mdtHeaders();
+  const srv = mdtSrvOf(mdtRowOf(entryId));
+  const nowIso = new Date().toISOString();
+  const res = srv.exists
+    ? await fetch(`${base}?entry_id=eq.${entryId}&updated_at=eq.${encodeURIComponent(srv.updatedAt)}`, {
+        method: "PATCH",
+        headers: { ...headers, "Content-Type": "application/json", "Prefer": "return=representation" },
+        body: JSON.stringify({ episodes_watched: value, updated_at: nowIso }),
+      })
+    : await fetch(`${base}?on_conflict=entry_id`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json", "Prefer": "resolution=ignore-duplicates,return=representation" },
+        body: JSON.stringify([{ entry_id: entryId, episodes_watched: value, updated_at: nowIso }]),
+      });
+  if (!res.ok) throw new Error("progress " + res.status);
+  const rows = await res.json();
+  if (Array.isArray(rows) && rows.length) return { status: "ok", row: rows[0] };
+  return { status: "conflict", row: await mdtRereadProgress(entryId, headers) };
+}
+
+async function mdtRereadProgress(entryId, headers) {
+  const res = await fetch(`${window.SUPABASE_URL}/rest/v1/media_progress?entry_id=eq.${entryId}&select=*`, { headers });
+  if (!res.ok) throw new Error("progress reread " + res.status);
+  const rows = await res.json();
+  return (Array.isArray(rows) && rows[0]) || null;
+}
+
+// Annulation d'une rafale qui avait CRÉÉ la ligne : on la supprime, sous la
+// même garde que l'écriture.
+async function mdtDeleteProgress(entryId) {
+  const srv = mdtSrvOf(mdtRowOf(entryId));
+  if (!srv.exists) return { status: "ok", row: null };
+  const headers = await mdtHeaders();
+  const res = await fetch(
+    `${window.SUPABASE_URL}/rest/v1/media_progress?entry_id=eq.${entryId}&updated_at=eq.${encodeURIComponent(srv.updatedAt)}`,
+    { method: "DELETE", headers: { ...headers, "Prefer": "return=representation" } });
+  if (!res.ok) throw new Error("progress delete " + res.status);
+  const rows = await res.json();
+  if (Array.isArray(rows) && rows.length) return { status: "ok", row: null };
+  return { status: "conflict", row: await mdtRereadProgress(entryId, headers) };
+}
+
+function MdtStepper({ entry, progressById, onProgress, now }) {
   const [editing, setEditing] = useMdtState(false);
+  const cancelEditRef = useMdtRef(false);
   const watched = progressById.get(entry.id) || 0;
-  const released = mdtReleased(entry);
+  const released = mdtReleased(entry, now);
+  const unitLong = window.mdtView.unitLongOf(entry);
   // Un manga dont AniList ne connaît pas encore le nombre de tomes donnerait
   // max=0, donc un stepper désactivé sur une série qu'on est en train de lire.
   // On le déplafonne plutôt que de le condamner.
@@ -103,6 +285,9 @@ function MdtStepper({ entry, progressById, onProgress }) {
   const max = released;
   const disabled = entry.airing_status === "NOT_YET_RELEASED" || (max === 0 && !uncapped);
   const clamp = (v) => (uncapped ? Math.max(0, v) : Math.max(0, Math.min(max, v)));
+  // Une valeur inchangée n'écrit rien : pas de requête, pas d'événement, et
+  // surtout pas de « mise à jour » qui ferait remonter le titre dans le tri.
+  const write = (v) => { if (v !== watched) onProgress(entry, v, { origin: "fiche" }); };
   // Dénominateur : pour une saison en diffusion on montre les épisodes SORTIS
   // à date (released), pas le total planifié — évite le « x/? » quand AniList
   // n'a pas encore renseigné episodes_total. Le total prévu reste en contexte.
@@ -117,19 +302,39 @@ function MdtStepper({ entry, progressById, onProgress }) {
         : `${watched}/${total != null ? total : (released || "?")}`;
   return (
     <div className="mdt-stepper">
-      <button disabled={disabled || watched <= 0} onClick={() => onProgress(entry, clamp(watched - 1))} aria-label={`Un ${window.mdtView.unitLongOf(entry)} de moins`}>−</button>
-      <span className="mdt-stepper-count" onClick={() => !disabled && setEditing(true)}>
-        {editing ? (
+      <button type="button" disabled={disabled || watched <= 0} onClick={() => write(clamp(watched - 1))}
+        aria-label={`Un ${unitLong} de moins`}>−</button>
+      {editing ? (
+        <span className="mdt-stepper-count">
           <input
-            autoFocus type="number" inputMode="numeric" min="0" max={max} defaultValue={watched}
-            onBlur={(e) => { setEditing(false); onProgress(entry, clamp(Number(e.target.value) || 0)); }}
-            onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }}
+            autoFocus type="number" inputMode="numeric" min="0" max={uncapped ? undefined : max} defaultValue={watched}
+            aria-label={`Nombre de ${unitLong}s ${entry.kind === "manga" ? "lus" : "vus"}`}
+            onBlur={(e) => {
+              setEditing(false);
+              if (cancelEditRef.current) { cancelEditRef.current = false; return; }
+              // Champ vidé : on n'écrit pas 0, on abandonne la saisie.
+              const raw = String(e.target.value).trim();
+              if (raw === "") return;
+              const n = Number(raw);
+              if (!Number.isFinite(n)) return;
+              write(clamp(Math.round(n)));
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.target.blur();
+              if (e.key === "Escape") { cancelEditRef.current = true; e.target.blur(); }
+            }}
           />
-        ) : countLabel}
-      </span>
-      <button disabled={disabled || (!uncapped && watched >= max)} onClick={() => onProgress(entry, clamp(watched + 1))} aria-label={`Un ${window.mdtView.unitLongOf(entry)} de plus`}>+</button>
-      <button disabled={disabled || watched >= max} className="mdt-chip" style={{ marginLeft: 4 }}
-        onClick={() => onProgress(entry, max)} title={`Marquer tous les ${window.mdtView.unitLongOf(entry)}s sortis comme ${entry.kind === "manga" ? "lus" : "vus"}`}>✓ {entry.kind === "manga" ? "lue" : "vue"}</button>
+        </span>
+      ) : (
+        <button type="button" className="mdt-stepper-count" disabled={disabled}
+          onClick={() => setEditing(true)} aria-label={`${countLabel}, modifier`}>
+          {countLabel}
+        </button>
+      )}
+      <button type="button" disabled={disabled || (!uncapped && watched >= max)} onClick={() => write(clamp(watched + 1))}
+        aria-label={`Un ${unitLong} de plus`}>+</button>
+      <button type="button" disabled={disabled || watched >= max} className="mdt-chip" style={{ marginLeft: 4 }}
+        onClick={() => write(max)} title={`Marquer tous les ${unitLong}s sortis comme ${entry.kind === "manga" ? "lus" : "vus"}`}>✓ {entry.kind === "manga" ? "lue" : "vue"}</button>
     </div>
   );
 }
@@ -144,10 +349,11 @@ function MdtRating({ entry, ratingById, onRating }) {
         <input
           autoFocus type="number" inputMode="numeric" min="0" max="100"
           defaultValue={rating != null ? rating : ""}
+          aria-label="Note sur 100"
           onBlur={(e) => {
             setEditing(false);
             const raw = e.target.value.trim();
-            onRating(entry, raw === "" ? null : clamp(Number(raw) || 0));
+            onRating(entry, raw === "" ? null : clamp(Number(raw) || 0), "fiche");
           }}
           onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") setEditing(false); }}
         />
@@ -156,7 +362,7 @@ function MdtRating({ entry, ratingById, onRating }) {
   }
   return (
     <span className="mdt-rating">
-      <button className={`mdt-rating-pill ${rating != null ? "is-rated" : ""}`}
+      <button type="button" className={`mdt-rating-pill ${rating != null ? "is-rated" : ""}`}
         onClick={() => setEditing(true)} title="Noter (0–100)">
         {rating != null ? rating : "Noter"}
       </button>
@@ -164,7 +370,7 @@ function MdtRating({ entry, ratingById, onRating }) {
   );
 }
 
-function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, onProgress, onRemove, onShelve, onRating }) {
+function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, onProgress, onRemove, onShelve, onRating, now }) {
   // Normalise les deux modes vers un shape commun d'affichage.
   let head, rows;
   if (fiche.mode === "preview") {
@@ -190,7 +396,7 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
         key: e.source_id, in_main_chain: e.in_main_chain, kind: e.kind,
         season_number: e.season_number, title: e.title_english,
         status: e.airing_status, episodes_total: e.episodes_total,
-        start_date: e.start_date, next_episode_number: e.next_episode_number,
+        start_date: e.start_date, precision: "day", next_episode_number: e.next_episode_number,
         next_episode_airing_at: e.next_episode_airing_at, entry: null,
       }));
     } else {
@@ -209,6 +415,8 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
           title: (m.title && (m.title.english || m.title.romaji)) || "?",
           status: m.status, episodes_total: m.episodes != null ? m.episodes : (m.format === "MOVIE" ? 1 : null),
           start_date: window.anilist.fuzzyDate(m.startDate),
+          // La fiche en direct connaît la VRAIE précision (date AniList brute).
+          precision: window.anilist.fuzzyPrecision ? window.anilist.fuzzyPrecision(m.startDate) : null,
           next_episode_number: m.nextAiringEpisode && m.nextAiringEpisode.episode,
           next_episode_airing_at: m.nextAiringEpisode && m.nextAiringEpisode.airingAt ? new Date(m.nextAiringEpisode.airingAt * 1000).toISOString() : null,
           entry: null,
@@ -224,7 +432,7 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
     rows = entries.map((e) => ({
       key: e.id, in_main_chain: e.in_main_chain, kind: e.kind, season_number: e.season_number,
       title: e.title_english || e.title_romaji, status: e.airing_status, episodes_total: e.episodes_total,
-      start_date: e.start_date, next_episode_number: e.next_episode_number,
+      start_date: e.start_date, precision: window.mdtView.datePrecisionOf(e), next_episode_number: e.next_episode_number,
       next_episode_airing_at: e.next_episode_airing_at, entry: e,
     }));
   }
@@ -241,10 +449,17 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
   // (terminee/annoncee/annulee/en pause) s'appliquent tels quels a un tome
   // comme a une saison, aucune branche necessaire.
   const statusLabel = (r) => (r.kind === "manga" && r.status === "RELEASING") ? "En publication" : (STATUS_FR[r.status] || r.status);
+  // Une saison annoncée montre sa date à la précision connue (« 2027 »,
+  // « avr. 2027 », « 9 avr. 2027 ») ; les autres, leur seule année.
+  const dateLabel = (r) => {
+    if (!r.start_date) return "date ?";
+    if (r.status === "NOT_YET_RELEASED") return mdtFmtFuzzy(r.start_date, r.precision || "day");
+    return r.start_date.slice(0, 4);
+  };
 
   return (
     <div className="mdt-modal-backdrop" onClick={onClose}>
-      <div className="mdt-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+      <div className="mdt-modal" role="dialog" aria-modal="true" aria-label={head.title} onClick={(e) => e.stopPropagation()}>
         <button className="mdt-fiche-close" onClick={onClose} aria-label="Fermer la fiche">✕</button>
         <div className="mdt-fiche-head" style={head.banner ? { backgroundImage: `url(${head.banner})` } : undefined}>
           <div className="mdt-fiche-scrim" />
@@ -264,7 +479,7 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
             <div className="mdt-entry-info">
               <strong>{rowLabel(r)}</strong> · {r.title}
               <div className="mdt-entry-sub">
-                {r.start_date ? r.start_date.slice(0, 4) : "date ?"} · {r.episodes_total != null ? `${r.episodes_total} ${window.mdtView.unitOf(r)}` : `${window.mdtView.unitOf(r)} ?`} · {statusLabel(r)}
+                {dateLabel(r)} · {r.episodes_total != null ? `${r.episodes_total} ${window.mdtView.unitOf(r)}` : `${window.mdtView.unitOf(r)} ?`} · {statusLabel(r)}
                 {/* r.next_episode_number est toujours null pour un manga : AniList ne
                     renvoie pas de nextAiringEpisode pour le type MANGA (fait cite dans
                     mediatheque-view.js::released()). Cette branche ne peut donc jamais
@@ -273,7 +488,7 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
                   ? ` · ép. ${r.next_episode_number} le ${mdtFmtDate(r.next_episode_airing_at)}` : ""}
               </div>
             </div>
-            {r.entry && onProgress && <MdtStepper entry={r.entry} progressById={progressById} onProgress={onProgress} />}
+            {r.entry && onProgress && <MdtStepper entry={r.entry} progressById={progressById} onProgress={onProgress} now={now} />}
             {r.entry && onRating && <MdtRating entry={r.entry} ratingById={ratingById} onRating={onRating} />}
           </div>
         ))}
@@ -284,9 +499,9 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
             <div key={r.key} className="mdt-entry">
               <div className="mdt-entry-info">
                 <strong>{rowLabel(r)}</strong> · {r.title}
-                <div className="mdt-entry-sub">{r.start_date ? r.start_date.slice(0, 4) : "date ?"} · {r.episodes_total != null ? `${r.episodes_total} ${window.mdtView.unitOf(r)}` : `${window.mdtView.unitOf(r)} ?`}</div>
+                <div className="mdt-entry-sub">{dateLabel(r)} · {r.episodes_total != null ? `${r.episodes_total} ${window.mdtView.unitOf(r)}` : `${window.mdtView.unitOf(r)} ?`}</div>
               </div>
-              {r.entry && onProgress && <MdtStepper entry={r.entry} progressById={progressById} onProgress={onProgress} />}
+              {r.entry && onProgress && <MdtStepper entry={r.entry} progressById={progressById} onProgress={onProgress} now={now} />}
               {r.entry && onRating && <MdtRating entry={r.entry} ratingById={ratingById} onRating={onRating} />}
             </div>
           ))}
@@ -308,20 +523,32 @@ function FicheFranchise({ fiche, D, progressById, ratingById, onClose, onAdd, on
 }
 
 // Événements non acquittés uniquement — le calendrier des prochaines diffusions
-// est passé dans <MdtWeek> (semainier).
+// est passé dans <MdtWeek> (semainier). La date suit la précision connue de
+// l'entrée : une suite annoncée pour « 2027 » ne s'affiche pas « 1 janv. 2027 ».
 function MdtReleasesStrip({ D, onAck }) {
   const events = D.releases.filter((r) => !r.acknowledged);
   if (!events.length) return null;
+  const entryById = new Map(D.entries.map((e) => [e.id, e]));
+  const dateOf = (r) => {
+    if (!r.event_date) return mdtFmtDate(r.detected_at);
+    const e = entryById.get(r.entry_id);
+    const precision = e && e.start_date === r.event_date ? window.mdtView.datePrecisionOf(e) : "day";
+    return mdtFmtFuzzy(r.event_date, precision);
+  };
   return (
     <section className="mdt-releases" aria-label="Sorties">
       <div className="mdt-releases-head">Sorties de ta bibliothèque</div>
-      {events.map((r) => (
-        <div key={r.id} className="mdt-release">
-          <span>🆕 {r.title}</span>
-          <span className="mdt-release-date">{r.event_date ? mdtFmtDate(r.event_date) : mdtFmtDate(r.detected_at)}</span>
-          <button className="mdt-release-ack" onClick={() => onAck(r)} title="Marquer comme vu" aria-label="Acquitter">✓</button>
-        </div>
-      ))}
+      {events.map((r) => {
+        const title = mdtReleaseTitle(r.title);
+        return (
+          <div key={r.id} className="mdt-release">
+            <span>🆕 {title}</span>
+            <span className="mdt-release-date">{dateOf(r)}</span>
+            <button type="button" className="mdt-release-ack" onClick={() => onAck(r)} title="Marquer comme vu"
+              aria-label={`Acquitter : ${title}`}>✓</button>
+          </div>
+        );
+      })}
     </section>
   );
 }
@@ -331,7 +558,7 @@ function MdtReleasesStrip({ D, onAck }) {
 // qu'il remplace donnait le même poids visuel à un jour vide qu'à un jour
 // chargé et laissait ~120 px de large à des titres de 40 caractères : il
 // fallait lire chaque case pour savoir laquelle portait quelque chose.
-function MdtWeek({ D, tick, section, onOpen }) {
+function MdtWeek({ D, tick, section, onOpen, now }) {
   // Le filtre de section s'applique via la map de franchises : buildWeek écarte
   // déjà toute entrée dont la franchise est absente, on n'a donc pas à
   // dupliquer la règle côté logique pure.
@@ -341,8 +568,8 @@ function MdtWeek({ D, tick, section, onOpen }) {
       .map((f) => [f.id, f])),
     [D.franchises, section, tick]);
   const week = useMdtMemo(
-    () => window.mdtView.buildWeek(D.entries, franchiseById, Date.now()),
-    [D.entries, franchiseById, tick]);
+    () => window.mdtView.buildWeek(D.entries, franchiseById, now),
+    [D.entries, franchiseById, tick, now]);
 
   if (!week.count && !week.later.length) return null;
 
@@ -359,9 +586,15 @@ function MdtWeek({ D, tick, section, onOpen }) {
   };
   const laterNote = (item) => {
     if (item.reason === "undated") return "date inconnue";
-    if (item.reason === "premiere") return `première ${mdtFmtShort(item.at)}`;
+    if (item.reason === "premiere") {
+      return item.precision === "month"
+        ? `première ${window.mdtView.fuzzyDateLabel(item.dateStr, "month", now)}`
+        : `première ${mdtFmtShort(item.at)}`;
+    }
     return `ép. ${item.ep || "?"} · ${mdtFmtShort(item.at)}`;
   };
+  // Une diffusion TMDB n'a qu'une date : pas d'heure inventée.
+  const epLabel = (item) => (item.dateOnly ? `ép. ${item.ep}` : `ép. ${item.ep} · ${timeLabel(item.at)}`);
 
   const withIndex = week.days.map((d, i) => ({ d, i }));
   const filled = withIndex.filter((x) => x.d.items.length);
@@ -391,7 +624,7 @@ function MdtWeek({ D, tick, section, onOpen }) {
                     <span className="mdt-agenda-txt">
                       <span className="mdt-agenda-name">{item.label}</span>
                       <span className="mdt-agenda-ep">
-                        {item.ep ? `ép. ${item.ep} · ${timeLabel(item.at)}` : "première"}
+                        {item.ep ? epLabel(item) : "première"}
                       </span>
                     </span>
                   </button>
@@ -432,7 +665,28 @@ function MdtWeek({ D, tick, section, onOpen }) {
   );
 }
 
-function MdtHero({ hero, progressById, onOpen, onProgress }) {
+// Bouton « Regarder » : un lien, pas un bouton (nouvel onglet, rel protégé),
+// affiché seulement quand un service joignable depuis la France est connu.
+// Le site vient d'AniList ou de TMDB : rendu en texte, jamais en HTML.
+function MdtWatchLink({ link, compact, onClick }) {
+  if (!link) return null;
+  const tmdb = link.source === "tmdb";
+  const label = tmdb ? "Où regarder" : "Regarder";
+  const aria = tmdb
+    ? `Où regarder en France : ${link.site}, données JustWatch via TMDB (nouvel onglet)`
+    : `Regarder ${link.episode ? `l'épisode ${link.episode} ` : ""}sur ${link.site} (nouvel onglet)`;
+  return (
+    <a className={"mdt-watch" + (compact ? " mdt-watch--compact" : "")} href={link.url}
+      target="_blank" rel="noopener noreferrer" aria-label={aria}
+      title={tmdb ? "Disponibilités en France, données JustWatch via TMDB" : undefined}
+      onClick={onClick}>
+      <span aria-hidden="true">▶</span> {label}
+      <span className="mdt-watch-site">{link.site}{tmdb ? " · JustWatch" : ""}</span>
+    </a>
+  );
+}
+
+function MdtHero({ hero, progressById, onOpen, onProgress, now }) {
   if (!hero) {
     return (
       <section className="mdt-hero mdt-hero--empty">
@@ -446,7 +700,7 @@ function MdtHero({ hero, progressById, onOpen, onProgress }) {
   }
   const { card, kind } = hero;
   const fr = card.f;
-  const cur = currentEntryOf(card.entries, progressById);
+  const cur = currentEntryOf(card.entries, progressById, now);
   const st = card.st;
   // cur peut être null si tout est rattrapé (currentEntryOf) -- exactement le
   // cas manga "à jour" que ce correctif cible. On retombe sur card.entries[0]
@@ -455,7 +709,7 @@ function MdtHero({ hero, progressById, onOpen, onProgress }) {
   const copy = heroCopy(kind, window.mdtView.unitLongOf(cur || card.entries[0]));
   const nextAt = nextAiringOf(card);
   const meta = [
-    mdtCurLabel(cur, progressById),
+    mdtCurLabel(cur, progressById, now),
     st.id === "seen" ? "Terminé" : null,
     kind === "next_ep" && nextAt ? `nouvel ép. ${mdtFmtDate(new Date(nextAt).toISOString())}` : null,
   ].filter(Boolean).join(" · ");
@@ -479,8 +733,9 @@ function MdtHero({ hero, progressById, onOpen, onProgress }) {
         <div className="mdt-hero-actions">
           <button className="mdt-btn mdt-hero-cta" onClick={openFiche}>{copy.cta}</button>
           {copy.quick && cur && (
-            <button className="mdt-btn mdt-btn--ghost mdt-hero-quick"
-              onClick={() => onProgress(cur, Math.min(mdtReleased(cur), (progressById.get(cur.id) || 0) + 1))}>
+            <button type="button" className="mdt-btn mdt-btn--ghost mdt-hero-quick"
+              disabled={(progressById.get(cur.id) || 0) >= mdtReleased(cur, now)}
+              onClick={() => onProgress(cur, Math.min(mdtReleased(cur, now), (progressById.get(cur.id) || 0) + 1), { origin: "hero" })}>
               +1 {window.mdtView.unitLongOf(cur)}
             </button>
           )}
@@ -565,73 +820,131 @@ function mdtBudgetLabel(budget) {
   return b ? b.label : "1 h";
 }
 
-// ── Bande « Avant l'épisode » ──────────────────────────────────
-// 2-3 mots japonais tirés du titre natif de la série qu'on s'apprête à
-// lancer. Duolingo enseigne « le chat boit du lait », Anki fait tourner le
-// deck qu'on lui donne : ni l'un ni l'autre ne sait qu'on va lancer 無職転生
-// dans dix minutes. C'est le seul angle que le cockpit peut couvrir mieux.
+// ── Bande « Avant l'épisode » : rappel actif ───────────────────
+// Le mot seul d'abord. Un tap révèle la lecture et le sens (et la
+// prononciation si l'appareil a une voix japonaise), puis on répond
+// « je l'avais » ou « pas encore ». La carte reste affichée avec sa réponse :
+// la récompense d'un geste n'est plus de faire disparaître le contenu.
 //
-// Aucune notion d'échéance, de série de jours ou de retard, VOLONTAIREMENT.
-// Un tap marque « je connais » et le mot sort de la rotation ; ne rien taper
-// n'accumule rien. Le mot revient quand la série revient, pas quand une file
-// d'attente l'exige — c'est un backlog de 47 cartes en retard qui a tué la
-// tentative précédente (app Atlas, une seule journée de pratique en 3 mois).
-const MDT_JP_MAX = 3;
+// Répétition espacée SANS DETTE (mediatheque-view.js::pickJpWords) : trois
+// mots au plus, aucun compteur de retard, rien ne s'accumule si on saute une
+// soirée : c'est un arriéré de 47 cartes qui a tué l'outil précédent (app
+// Atlas, une seule journée de pratique en trois mois).
 
-function MdtJapanese({ franchise, words, seenByWord, onMark }) {
-  if (!franchise) return null;
-  const mine = (words || []).filter((w) => w.franchise_id === franchise.id);
-  if (!mine.length) return null;
+// Voix japonaise de l'appareil, si elle existe. Les voix arrivent parfois
+// après le premier rendu (Chrome) : on réécoute « voiceschanged ».
+function useMdtJaVoice() {
+  const [voice, setVoice] = useMdtState(null);
+  useMdtEffect(() => {
+    if (typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return undefined;
+    const pick = () => {
+      try {
+        const v = (speechSynthesis.getVoices() || []).find((x) => /^ja([-_]|$)/i.test(x.lang || ""));
+        setVoice(v || null);
+      } catch (_) { setVoice(null); }
+    };
+    pick();
+    try { speechSynthesis.addEventListener("voiceschanged", pick); } catch (_) { /* vieux Safari */ }
+    return () => { try { speechSynthesis.removeEventListener("voiceschanged", pick); } catch (_) {} };
+  }, []);
+  return voice;
+}
 
-  const isKnown = (w) => (seenByWord.get(w.word) || {}).status === "known";
-  const fresh = mine.filter((w) => !isKnown(w));
-  const shown = fresh.slice(0, MDT_JP_MAX);
+function mdtSpeak(text, voice) {
+  if (!voice || !text) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = "ja-JP";
+    u.voice = voice;
+    u.rate = 0.9;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  } catch (_) { /* synthèse indisponible : rien à faire */ }
+}
 
-  const title = franchise.title_romaji || franchise.title_english || franchise.title_native;
+function MdtJpCard({ w, onReview, voice }) {
+  const [revealed, setRevealed] = useMdtState(false);
+  const [answer, setAnswer] = useMdtState(null);   // { row, result }
+  const [busy, setBusy] = useMdtState(false);
+  const reveal = () => setRevealed(true);
+  const respond = async (result) => {
+    if (busy) return;
+    setBusy(true);
+    const row = await onReview(w, result);
+    setBusy(false);
+    if (row) setAnswer({ row, result });
+  };
+  return (
+    <li className={"mdt-jp-card" + (revealed ? " is-revealed" : "") + (answer ? " is-answered" : "")}>
+      {!revealed ? (
+        <button type="button" className="mdt-jp-face" onClick={reveal}
+          aria-label={`${w.word} : afficher la lecture et le sens`}>
+          <span className="mdt-jp-kanji" lang="ja">{w.word}</span>
+          <span className="mdt-jp-hint">Tu le lis ? Retourne la carte pour vérifier</span>
+        </button>
+      ) : (
+        <div className="mdt-jp-back">
+          <div className="mdt-jp-main">
+            <span className="mdt-jp-kanji" lang="ja">{w.word}</span>
+            <span className="mdt-jp-reading" lang="ja">{w.reading}</span>
+            {voice && (
+              <button type="button" className="mdt-jp-say" onClick={() => mdtSpeak(w.reading, voice)}
+                aria-label={`Écouter ${w.reading}`} title="Écouter">🔊</button>
+            )}
+          </div>
+          <span className="mdt-jp-meaning">{w.meaning_fr}</span>
+          {answer ? (
+            <p className="mdt-jp-result" role="status">
+              {answer.result === "known" ? "Je l'avais" : "Pas encore"} · {window.mdtView.jpNextLabel(answer.row)}
+            </p>
+          ) : (
+            <div className="mdt-jp-answers" role="group" aria-label={`Ta réponse pour ${w.word}`}>
+              <button type="button" className="mdt-jp-btn mdt-jp-btn--known" disabled={busy}
+                onClick={() => respond("known")}>Je l'avais</button>
+              <button type="button" className="mdt-jp-btn" disabled={busy}
+                onClick={() => respond("again")}>Pas encore</button>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
 
-  // Tout connu : on le dit une fois, sobrement, plutôt que de faire
-  // disparaître la bande — une UI qui s'évapore se lit comme un bug.
-  if (!shown.length) {
+function MdtJapanese({ pick, onReview, onTouch }) {
+  const voice = useMdtJaVoice();
+  if (!pick || !pick.key) return null;
+  const { words, franchise, featuredHasWords } = pick;
+  const title = franchise ? (franchise.title_romaji || franchise.title_english || franchise.title_native) : null;
+  if (!words.length) {
+    // Rien à réviser : on le dit sobrement plutôt que de faire disparaître la
+    // bande : une UI qui s'évapore se lit comme un bug. Seulement si le titre
+    // mis en avant a des mots : sans mot, la bande n'a rien à dire.
+    if (!featuredHasWords) return null;
     return (
-      <section className="mdt-jp mdt-jp--done">
+      <section className="mdt-jp mdt-jp--done" aria-label="Avant l'épisode">
         <span className="mdt-jp-kicker">Avant l'épisode</span>
-        <p className="mdt-jp-done-text">Tu connais déjà les mots de ce titre.</p>
+        <p className="mdt-jp-done-text">Rien à réviser ce soir : les mots de ce titre reviendront plus tard.</p>
       </section>
     );
   }
-
+  const featured = franchise && words.some((w) => w.franchise_id === franchise.id);
   return (
-    <section className="mdt-jp">
+    <section className="mdt-jp" aria-label="Avant l'épisode" onClickCapture={onTouch}>
       <header className="mdt-jp-head">
         <span className="mdt-jp-kicker">Avant l'épisode</span>
-        <span className="mdt-jp-sub">{title}</span>
+        <span className="mdt-jp-sub">{featured && title ? title : "Révision"}</span>
       </header>
       <ul className="mdt-jp-words">
-        {shown.map((w) => (
-          <li key={w.word} className="mdt-jp-word">
-            <div className="mdt-jp-main">
-              <span className="mdt-jp-kanji" lang="ja">{w.word}</span>
-              {w.reading && <span className="mdt-jp-reading" lang="ja">{w.reading}</span>}
-            </div>
-            <div className="mdt-jp-gloss">
-              {w.romaji && <em className="mdt-jp-romaji">{w.romaji}</em>}
-              <span className="mdt-jp-meaning">{w.meaning_fr}</span>
-            </div>
-            <button type="button" className="mdt-jp-btn"
-              onClick={() => onMark(w, "known")}
-              aria-label={`Marquer ${w.word} comme connu`}>
-              je connais
-            </button>
-          </li>
-        ))}
+        {words.map((w) => <MdtJpCard key={w.word} w={w} onReview={onReview} voice={voice} />)}
       </ul>
     </section>
   );
 }
 
-function MdtTonight({ picks, headline, budget, onBudget, progressById, onOpen, onProgress }) {
+function MdtTonight({ picks, headline, budget, onBudget, progressById, onOpen, onProgress, now, watchFor, onWatch }) {
   return (
-    <section className="mdt-tonight">
+    <section className="mdt-tonight" aria-label="Ce soir">
       <header className="mdt-tonight-head">
         <h2 className="mdt-tonight-title">{headline || "Ce soir"}</h2>
         <div className="mdt-tonight-budgets" role="group" aria-label="Temps disponible">
@@ -657,37 +970,48 @@ function MdtTonight({ picks, headline, budget, onBudget, progressById, onOpen, o
         <ul className="mdt-tonight-list">
           {picks.map((p) => {
             const watched = progressById.get(p.entry.id) || 0;
+            const rel = mdtReleased(p.entry, now);
+            // La sélection est gelée pendant une rafale : la carte peut montrer
+            // une saison qu'on vient de finir. Le +1 s'arrête net plutôt que de
+            // déborder sur un épisode qui n'existe pas.
+            const done = rel > 0 && watched >= rel;
             const title = p.card.f.title_english || p.card.f.title_romaji || "?";
+            const aired = p.role === "fresh" ? window.mdtView.airedLabel(p.entry, now) : null;
+            const link = done ? null : watchFor(p.card, p.entry, watched);
             return (
-              <li key={p.role} className="mdt-tonight-card">
+              // Indexée par FRANCHISE, pas par rôle : quand un titre change de
+              // rôle (Sortir du lot → Reprendre au premier épisode), React ne
+              // recycle pas la carte d'un autre titre sous le doigt.
+              <li key={p.card.f.id} className="mdt-tonight-card">
                 <button type="button" className="mdt-tonight-cover"
-                  onClick={() => onOpen(p.card.f)} aria-label={title}>
+                  onClick={() => onOpen(p.card.f)} aria-label={`Ouvrir la fiche de ${title}`}>
                   {p.card.f.cover_url
                     ? <img src={p.card.f.cover_url} alt="" loading="lazy" />
                     : <span className="mdt-tonight-nocover" aria-hidden="true" />}
                 </button>
                 <div className="mdt-tonight-meta">
-                  <span className="mdt-tonight-role">{MDT_ROLE_LABEL[p.role]}</span>
+                  <span className="mdt-tonight-role">{MDT_ROLE_LABEL[p.role]}{aired ? ` · ${aired}` : ""}</span>
                   <span className="mdt-tonight-name" title={title}>{title}</span>
                   <span className="mdt-tonight-sub">
-                    {window.mdtView.nextEpLabel(p.entry, watched)}
+                    {done ? mdtDoneLabel(p.entry, watched, now) : window.mdtView.nextEpLabel(p.entry, watched, now)}
                     {p.runtime != null ? ` · ${p.runtime} min` : ""}
                   </span>
-                  <button type="button" className="mdt-tonight-cta"
-                    onClick={() => {
-                      mdtTrack("mediatheque_tonight_pick", {
-                        role: p.role,
-                        media_type: p.card.f.media_type || "anime",
-                        runtime_minutes: p.runtime,
-                        budget_min: budget,
-                      });
-                      onProgress(p.entry, watched + 1);
-                    }}>
-                    {/* Jamais de manga ici : pickTonight l'exclut par construction
-                       (WATCHABLE_TYPES, mediatheque-view.js, Tâche 1-3) — "+1 épisode"
-                       reste toujours vrai ; ne pas le remplacer par unitLongOf. */}
-                    {p.role === "discover" ? "▶ Commencer" : "+1 épisode"}
-                  </button>
+                  <div className="mdt-tonight-actions">
+                    <button type="button" className="mdt-tonight-cta" disabled={done}
+                      onClick={() => onProgress(p.entry, Math.min(rel, watched + 1), {
+                        origin: "tonight", role: p.role,
+                        // Émis une fois par rafale, au premier tap (voir onProgressIntent).
+                        pick: { role: p.role, media_type: p.card.f.media_type || "anime",
+                          runtime_minutes: p.runtime, budget_min: budget },
+                      })}>
+                      {/* Jamais de manga ici : pickTonight l'exclut par construction
+                         (WATCHABLE_TYPES, mediatheque-view.js, Tâche 1-3) : "+1 épisode"
+                         reste toujours vrai ; ne pas le remplacer par unitLongOf. */}
+                      {p.role === "discover" && watched === 0 ? "▶ Commencer" : "+1 épisode"}
+                    </button>
+                    <MdtWatchLink link={link}
+                      onClick={() => onWatch(link, p.card, p.entry, watched, "tonight", p.role)} />
+                  </div>
                 </div>
               </li>
             );
@@ -698,7 +1022,7 @@ function MdtTonight({ picks, headline, budget, onBudget, progressById, onOpen, o
   );
 }
 
-function MdtRail({ cards, progressById, onOpen, onProgress }) {
+function MdtRail({ cards, progressById, onOpen, onProgress, now, watchFor, onWatch }) {
   if (!cards.length) return null;
   return (
     <section className="mdt-section" aria-label="Continuer à regarder">
@@ -707,12 +1031,14 @@ function MdtRail({ cards, progressById, onOpen, onProgress }) {
         <span className="mdt-section-count">{cards.length}</span>
       </div>
       <div className="mdt-rail">
-        {cards.map(({ f, entries }) => {
-          const cur = currentEntryOf(entries, progressById);
+        {cards.map((card) => {
+          const { f, entries } = card;
+          const cur = currentEntryOf(entries, progressById, now);
           const watched = cur ? (progressById.get(cur.id) || 0) : 0;
-          const rel = cur ? mdtReleased(cur) : 0;
+          const rel = cur ? mdtReleased(cur, now) : 0;
           const pct = rel ? Math.min(100, Math.round((100 * watched) / rel)) : 0;
           const shot = f.banner_url || f.cover_url;
+          const link = cur ? watchFor(card, cur, watched) : null;
           return (
             <div className="mdt-rail-card" key={f.id}>
               <button className="mdt-rail-shot" onClick={() => onOpen(f)}
@@ -722,12 +1048,16 @@ function MdtRail({ cards, progressById, onOpen, onProgress }) {
               </button>
               <div className="mdt-rail-body">
                 <p className="mdt-rail-title">{f.title_english || f.title_romaji}</p>
-                <p className="mdt-rail-sub">{window.mdtView.nextEpLabel(cur, watched)}</p>
+                <p className="mdt-rail-sub">{window.mdtView.nextEpLabel(cur, watched, now)}</p>
                 {cur && (
-                  <button className="mdt-chip mdt-rail-plus"
-                    onClick={() => onProgress(cur, Math.min(rel, watched + 1))}>
-                    +1 {window.mdtView.unitLongOf(cur)}
-                  </button>
+                  <div className="mdt-rail-actions">
+                    <button type="button" className="mdt-chip mdt-rail-plus" disabled={watched >= rel}
+                      onClick={() => onProgress(cur, Math.min(rel, watched + 1), { origin: "rail" })}>
+                      +1 {window.mdtView.unitLongOf(cur)}
+                    </button>
+                    <MdtWatchLink link={link} compact
+                      onClick={() => onWatch(link, card, cur, watched, "rail", null)} />
+                  </div>
                 )}
               </div>
             </div>
@@ -738,11 +1068,11 @@ function MdtRail({ cards, progressById, onOpen, onProgress }) {
   );
 }
 
-function MdtCard({ f, entries, st, cur, progressById, onOpen }) {
+function MdtCard({ f, entries, st, cur, progressById, onOpen, now }) {
   const chainLen = entries.filter((e) => e.in_main_chain).length;
   const pct = st.released ? Math.min(100, Math.round((100 * st.watched) / st.released)) : 0;
   const showBar = st.watched > 0 && st.id !== "to_watch";
-  const curLabel = mdtCurLabel(cur, progressById);
+  const curLabel = mdtCurLabel(cur, progressById, now);
   return (
     <div className="mdt-card">
       <button className="mdt-card-poster" onClick={() => onOpen(f)}
@@ -770,7 +1100,7 @@ function MdtCard({ f, entries, st, cur, progressById, onOpen }) {
 // Les chips de type ont quitté cet en-tête pour devenir les onglets du panel
 // (ADR-42) ; ne restent ici que le statut et le tri, qui sont propres au rayon.
 function MdtCollection({ visible, total, open, onToggle, statusFilter, onStatusFilter,
-                         sort, onSort, progressById, onOpen, queryActive, query, emptyHint, manga }) {
+                         sort, onSort, progressById, onOpen, queryActive, query, emptyHint, manga, now }) {
   return (
     <section className="mdt-section" aria-label="Ma collection">
       <div className="mdt-section-head">
@@ -788,6 +1118,7 @@ function MdtCollection({ visible, total, open, onToggle, statusFilter, onStatusF
                 n'y sont pas concernés non plus. */}
             {[["all", "Tous"], ["to_watch", manga ? "À lire" : "À voir"], ["watching", "En cours"], ["seen", manga ? "Lu" : "Vu"], ["shelved", "Mis de côté"]].map(([id, label]) => (
               <button key={id} className={`mdt-chip ${statusFilter === id ? "is-active" : ""}`}
+                aria-pressed={statusFilter === id}
                 onClick={() => onStatusFilter(id)}>{label}</button>
             ))}
           </div>
@@ -813,14 +1144,54 @@ function MdtCollection({ visible, total, open, onToggle, statusFilter, onStatusF
           <div className="mdt-grid">
             {visible.map(({ f, entries, st }) => (
               <MdtCard key={f.id} f={f} entries={entries} st={st}
-                cur={currentEntryOf(entries, progressById)}
+                cur={currentEntryOf(entries, progressById, now)}
                 progressById={progressById}
-                onOpen={onOpen} />
+                onOpen={onOpen} now={now} />
             ))}
           </div>
         )
       )}
     </section>
+  );
+}
+
+// Toast propre au panel : le toast partagé (cockpitToast) n'a pas d'action,
+// or « Annuler », la note de fin de saison et « Vu ? +1 » en demandent une.
+// Annoncé poliment aux lecteurs d'écran ; la minuterie s'arrête tant que la
+// souris ou le focus clavier est dessus.
+function MdtToast({ toast, onClose, onUndo, onRate, onAction }) {
+  const timerRef = useMdtRef(null);
+  const start = () => {
+    clearTimeout(timerRef.current);
+    if (toast) timerRef.current = setTimeout(onClose, MDT_TOAST_MS[toast.kind] || 5000);
+  };
+  const pause = () => clearTimeout(timerRef.current);
+  useMdtEffect(() => { start(); return pause; }, [toast && toast.id]);
+  if (!toast) return null;
+  return (
+    <div className={`mdt-toast mdt-toast--${toast.kind}`} role={toast.kind === "error" ? "alert" : "status"}
+      onMouseEnter={pause} onMouseLeave={start} onFocus={pause} onBlur={start}>
+      <p className="mdt-toast-text">{toast.text}</p>
+      {toast.kind === "rate" && (
+        <div className="mdt-toast-rates" role="group" aria-label="Ta note">
+          {window.mdtView.QUICK_RATINGS.map((r) => (
+            <button key={r.value} type="button" className="mdt-rate-chip"
+              aria-label={`${r.label}, ${r.value} sur 100`} title={`${r.value}/100`}
+              onClick={() => onRate(toast, r)}>{r.label}</button>
+          ))}
+        </div>
+      )}
+      <div className="mdt-toast-actions">
+        {toast.undo && (
+          <button type="button" className="mdt-toast-btn" onClick={() => onUndo(toast)}>Annuler</button>
+        )}
+        {toast.action && (
+          <button type="button" className="mdt-toast-btn mdt-toast-btn--primary"
+            onClick={() => onAction(toast)}>{toast.action.label}</button>
+        )}
+        <button type="button" className="mdt-toast-close" onClick={onClose} aria-label="Fermer le message">✕</button>
+      </div>
+    </div>
   );
 }
 
@@ -842,9 +1213,19 @@ function mdtTrack(type, payload){
   window.track && window.track(type, Object.assign({}, payload || {}, { surface: mdtSurface() }));
 }
 
+// Libellé d'unité pour les toasts (« Ép. 9 », « Tome 4 », « Film »).
+function mdtUnitShort(entry, value) {
+  const s = entry.kind === "movie" ? "film" : `${window.mdtView.unitOf(entry)} ${value}`;
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function PanelMediatheque({ data, onNavigate }) {
   const D = window.MEDIATHEQUE_DATA || { franchises: [], entries: [], progress: [], releases: [] };
   const [tick, setTick] = useMdtState(0);            // bump après mutation locale de D
+  // L'instant de référence du rendu : un seul Date.now() par tick, passé à
+  // toute la logique pure, pour que libellés, sélection et agenda parlent du
+  // même moment.
+  const now = useMdtMemo(() => Date.now(), [tick]);
   const [statusFilter, setStatusFilter] = useMdtState("all");
   const [sort, setSort] = useMdtState("activity");
   const [collectionOpen, setCollectionOpen] = useMdtState(() => {
@@ -868,8 +1249,8 @@ function PanelMediatheque({ data, onNavigate }) {
   const [results, setResults] = useMdtState(null);   // null = idle, [] = zéro résultat
   const [section, setSection] = useMdtState(mdtReadSection);
   const sectionDef = mdtSectionOf(section);
-  // Même pattern que lastfm_api_key (panel-musique.jsx) : clé plate dans
-  // user_profile, lue au Tier 1. Absente => la recherche n'interroge qu'AniList.
+  // Clé plate dans user_profile, lue au Tier 1. Absente => la recherche
+  // n'interroge qu'AniList.
   const tmdbKey = ((window.PROFILE_DATA && window.PROFILE_DATA._values) || {}).tmdb_api_key || null;
   const [searchErr, setSearchErr] = useMdtState(null);
   const inSearchView = queryActive && view === "search"; // corps = résultats AniList ; sinon = bibliothèque
@@ -878,6 +1259,20 @@ function PanelMediatheque({ data, onNavigate }) {
   // devenu la SECTION et non la bibliothèque entière — sur « Séries » à zéro
   // titre, un pli fermé au milieu d'une page vide ne se lit pas comme un pli.
   // Déclaré plus bas, après `sectionCards` (voir l'avertissement Babel).
+
+  const [toast, setToast] = useMdtState(null);
+  const showToast = (t) => setToast(Object.assign({ id: Date.now() + Math.random() }, t));
+  // Rafales en cours (entryId -> rafale), écritures sérialisées par entrée,
+  // gel de la sélection. Hors état React : ces valeurs changent à chaque tap
+  // et n'ont pas à déclencher de rendu par elles-mêmes.
+  const burstsRef = useMdtRef(new Map());
+  const chainsRef = useMdtRef(new Map());
+  const freezeRef = useMdtRef({ active: false, timer: null });
+  const [frozen, setFrozen] = useMdtState(null);     // { tonight, hero, rail } pendant une rafale
+  const mountedRef = useMdtRef(true);
+  const pendingWatchRef = useMdtRef(null);           // dernier « Regarder » : { entry, ep, at, title }
+  const lastLoadRef = useMdtRef(Date.now());
+  const refreshingRef = useMdtRef(false);
 
   const prevQ = useMdtRef("");
   // Vue par défaut : ta bibliothèque d'abord. On ne bascule sur AniList que si
@@ -985,18 +1380,19 @@ function PanelMediatheque({ data, onNavigate }) {
     [D.entries, tick]);
 
   const cards = useMdtMemo(() => {
+    const touchById = new Map(D.progress.map((p) => [p.entry_id, new Date(p.updated_at || 0).getTime()]));
     return D.franchises.map((f) => {
       const entries = entriesByFranchise.get(f.id) || [];
       const chain = entries.filter((e) => e.in_main_chain);
-      const derived = mdtStatus(chain, progressById);
+      const derived = mdtStatus(chain, progressById, now);
       const st = f.shelved ? { ...derived, id: "shelved", label: "Mis de côté" } : derived;
       const lastTouch = Math.max(
         new Date(f.added_at || 0).getTime(),
-        ...entries.map((e) => progressById.has(e.id) ? new Date(D.progress.find((p) => p.entry_id === e.id)?.updated_at || 0).getTime() : 0)
+        ...entries.map((e) => touchById.get(e.id) || 0)
       );
       return { f, entries, st, lastTouch };
     });
-  }, [D.franchises, entriesByFranchise, progressById, tick]);
+  }, [D.franchises, entriesByFranchise, progressById, tick, now]);
 
   // La section gouverne la NAVIGATION (hero, rail, agenda, collection), jamais
   // la décision : `pickTonight` lit `cards`, pas `sectionCards`. Restreindre
@@ -1066,18 +1462,385 @@ function PanelMediatheque({ data, onNavigate }) {
   // rendu nulle part entre 18 h et 2 h. Deux surfaces de mise en avant à 22 h,
   // c'en est une de trop — les séparer de 200 px ne les réconcilie pas.
   const [budget, setBudget] = useMdtState(() => mdtReadBudget(Date.now()));
-  const evening = useMdtMemo(() => window.mdtView.isEvening(Date.now()), [tick]);
-  const dayLoad = D.dayLoad || null;
+  const evening = useMdtMemo(() => window.mdtView.isEvening(now), [now]);
 
   const tonight = useMdtMemo(
     () => (evening
-      ? window.mdtView.pickTonight(cards, progressById, { budgetMin: budget, dayLoad }, Date.now())
+      ? window.mdtView.pickTonight(cards, progressById, { budgetMin: budget }, now)
       : []),
-    [evening, cards, progressById, budget, dayLoad, tick]);
+    [evening, cards, progressById, budget, now]);
+
+  // Un même titre ne doit jamais apparaître deux fois : le rail retire ce que
+  // la page met déjà en avant : le hero en journée, « Ce soir » après 18 h.
+  const railCards = useMdtMemo(
+    () => window.mdtView.pickRail(sectionCards, evening
+      ? tonight.map((p) => p.card.f.id)
+      : (hero && hero.card ? [hero.card.f.id] : [])),
+    [sectionCards, hero, tonight, evening]);
+
+  // Pendant une rafale, la page montre la sélection d'AVANT la rafale : le
+  // titre qu'on rattrape ne saute pas d'une carte à l'autre, et la carte qu'il
+  // libère n'est pas remplacée sous le doigt par un autre titre.
+  const tonightShown = frozen ? frozen.tonight : tonight;
+  const heroShown = frozen ? frozen.hero : hero;
+  const railShown = frozen ? frozen.rail : railCards;
 
   const tonightHeadline = useMdtMemo(
-    () => window.mdtView.tonightHeadline(tonight, { budgetMin: budget, dayLoad }, Date.now()),
-    [tonight, budget, dayLoad, tick]);
+    () => window.mdtView.tonightHeadline(tonightShown, now),
+    [tonightShown, now]);
+
+  // Dernière sélection calculée. Les gestionnaires posés au montage (retour au
+  // premier plan, « Vu ? +1 », démontage) appellent des fonctions de CE rendu-là :
+  // sans cette ref, une rafale lancée depuis eux gèlerait la sélection du
+  // premier rendu.
+  const latestRef = useMdtRef({});
+  latestRef.current = { tonight, hero, railCards, cards };
+
+  // ── Progression : rafales, écriture groupée, annulation ──────
+  function mdtChain(entryId, task) {
+    const prev = chainsRef.current.get(entryId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    chainsRef.current.set(entryId, next);
+    next.catch(() => {}).then(() => {
+      if (chainsRef.current.get(entryId) === next) chainsRef.current.delete(entryId);
+    });
+    return next;
+  }
+
+  function onProgressIntent(entry, value, meta) {
+    if (!entry || value == null || !Number.isFinite(value)) return;
+    const m = meta || {};
+    const L = latestRef.current;
+    const row = mdtRowOf(entry.id);
+    const current = row ? (row.episodes_watched || 0) : 0;
+    if (value === current) return;
+    const card = (L.cards || []).find((c) => c.f.id === entry.franchise_id);
+    let b = burstsRef.current.get(entry.id);
+    // Retaper après « Annuler » ouvre une NOUVELLE rafale : l'annulée se clôt
+    // tout de suite (son événement part), sinon les nouveaux taps seraient
+    // comptés comme annulés. Les écritures restent dans l'ordre (mdtChain).
+    if (b && b.undone) { finalizeBurst(entry.id, b); b = null; }
+    if (!b) {
+      b = {
+        entry, startValue: current, startExisted: !!row && !row._local,
+        title: card ? (card.f.title_english || card.f.title_romaji || "") : "",
+        taps: 0, origin: m.origin || "fiche", timer: null, inflight: 0,
+        target: current, written: null, undone: false,
+      };
+      burstsRef.current.set(entry.id, b);
+      // Un seul « choix du soir » par rafale : 10 des 22 choix comptés sur 90
+      // jours venaient d'une seule rafale de 10 taps.
+      if (m.pick) mdtTrack("mediatheque_tonight_pick", m.pick);
+    }
+    b.taps += 1;
+    b.target = value;
+    mdtSetLocal(entry.id, value);
+    if (!freezeRef.current.active) {
+      freezeRef.current.active = true;
+      setFrozen({ tonight: L.tonight || [], hero: L.hero || null, rail: L.railCards || [] });
+    }
+    clearTimeout(freezeRef.current.timer);
+    freezeRef.current.timer = setTimeout(endFreeze, MDT_FREEZE_MS);
+    clearTimeout(b.timer);
+    b.timer = setTimeout(() => flushWrite(entry.id), MDT_WRITE_DEBOUNCE_MS);
+    setTick((t) => t + 1);
+  }
+
+  function dropBurst(entryId) {
+    const b = burstsRef.current.get(entryId);
+    if (b) clearTimeout(b.timer);
+    burstsRef.current.delete(entryId);
+  }
+
+  function flushWrite(entryId) {
+    const b = burstsRef.current.get(entryId);
+    if (!b) return;
+    clearTimeout(b.timer);
+    b.timer = null;
+    const value = b.target;
+    // Rien à écrire si la base a déjà cette valeur (+1 puis −1 dans la même
+    // rafale, ou valeur déjà envoyée).
+    if (value === (b.written == null ? b.startValue : b.written)) return;
+    b.inflight += 1;
+    mdtChain(entryId, async () => {
+      try {
+        const r = await mdtPersistProgress(entryId, value);
+        if (r.status === "conflict") { handleConflict(entryId, r.row); return; }
+        const row = mdtRowOf(entryId);
+        if (row) {
+          row._local = false;
+          row._srv_updated_at = r.row.updated_at;
+          row._srv_value = r.row.episodes_watched;
+          if (b.target === value) row.updated_at = r.row.updated_at;
+        }
+        b.written = value;
+        afterWrite(b, value);
+      } catch (e) {
+        mdtRollbackLocal(entryId);
+        dropBurst(entryId);
+        if (mountedRef.current) showToast({ kind: "error", text: "Progression non enregistrée. Réessaie." });
+      } finally {
+        b.inflight -= 1;
+        if (mountedRef.current) setTick((t) => t + 1);
+      }
+    });
+  }
+
+  function afterWrite(b, value) {
+    // Rafale annulée pendant qu'une écriture était en vol : pas de « enregistré »
+    // après « Annuler ».
+    if (!mountedRef.current || b.undone || burstsRef.current.get(b.entry.id) !== b) return;
+    const nowMs = Date.now();
+    const finishedNow = window.mdtView.entryFinished(b.entry, value, nowMs)
+      && !window.mdtView.entryFinished(b.entry, b.startValue, nowMs);
+    const row = mdtRowOf(b.entry.id);
+    const rated = row && row.rating != null;
+    const undo = { entryId: b.entry.id, startValue: b.startValue, startExisted: b.startExisted };
+    if (finishedNow && !rated) {
+      const what = b.entry.kind === "movie" ? "Film vu" : b.entry.kind === "manga" ? "Série terminée" : "Saison terminée";
+      showToast({ kind: "rate", text: `${what}${b.title ? ` (${b.title})` : ""}, ta note ?`, entry: b.entry, undo });
+      return;
+    }
+    showToast({ kind: "progress", text: `${mdtUnitShort(b.entry, value)} enregistré${b.title ? ` · ${b.title}` : ""}`,
+      entry: b.entry, undo });
+  }
+
+  function finalizeBurst(entryId, b) {
+    burstsRef.current.delete(entryId);
+    if (b.undone) {
+      mdtTrack("mediatheque_progress", { entry_kind: b.entry.kind, delta: 0, completed: false,
+        taps: b.taps, origin: b.origin, undo: true });
+      return;
+    }
+    if (b.written == null || b.written === b.startValue) return;
+    const rel = mdtReleased(b.entry, Date.now());
+    mdtTrack("mediatheque_progress", { entry_kind: b.entry.kind, delta: b.written - b.startValue,
+      completed: b.written >= rel && rel > 0, taps: b.taps, origin: b.origin, undo: false });
+  }
+
+  function endFreeze() {
+    const pending = [...burstsRef.current.values()].some((b) => b.timer || b.inflight > 0);
+    if (pending) { freezeRef.current.timer = setTimeout(endFreeze, 500); return; }
+    for (const [id, b] of [...burstsRef.current]) finalizeBurst(id, b);
+    freezeRef.current.active = false;
+    freezeRef.current.timer = null;
+    if (mountedRef.current) { setFrozen(null); setTick((t) => t + 1); }
+  }
+
+  function flushAll() {
+    for (const id of [...burstsRef.current.keys()]) {
+      const b = burstsRef.current.get(id);
+      if (b && b.timer) flushWrite(id);
+    }
+  }
+
+  function handleConflict(entryId, serverRow) {
+    dropBurst(entryId);
+    mdtAdoptRow(entryId, serverRow);
+    if (!mountedRef.current) return;
+    const entry = D.entries.find((e) => e.id === entryId);
+    const v = serverRow ? (serverRow.episodes_watched || 0) : 0;
+    const where = v === 0 ? "rien de déclaré" : (entry ? `${mdtUnitShort(entry, v).toLowerCase()} vu` : `${v} vu`);
+    showToast({ kind: "info",
+      text: `Mis à jour depuis un autre appareil (${where}) : rien n'a été écrasé. Vérifie avant de retaper.` });
+    setTick((t) => t + 1);
+  }
+
+  function undoProgress(t) {
+    const u = t && t.undo;
+    if (!u) return;
+    setToast(null);
+    const entryId = u.entryId;
+    const b = burstsRef.current.get(entryId);
+    if (b) { clearTimeout(b.timer); b.timer = null; b.target = u.startValue; b.undone = true; }
+    const row = mdtRowOf(entryId);
+    const before = row ? (row.episodes_watched || 0) : 0;
+    if (u.startExisted) mdtSetLocal(entryId, u.startValue);
+    else if (row) row.episodes_watched = 0;
+    setTick((x) => x + 1);
+    const entry = t.entry;
+    mdtChain(entryId, async () => {
+      try {
+        const r = u.startExisted ? await mdtPersistProgress(entryId, u.startValue) : await mdtDeleteProgress(entryId);
+        if (r.status === "conflict") { handleConflict(entryId, r.row); return; }
+        mdtAdoptRow(entryId, u.startExisted ? r.row : null);
+        if (b) b.written = u.startValue;
+        // Annulation après la fin de la rafale : événement propre, en négatif.
+        // Pendant la rafale, c'est la rafale elle-même qui se clôt en « annulée ».
+        if (!b) {
+          mdtTrack("mediatheque_progress", { entry_kind: entry.kind, delta: u.startValue - before,
+            completed: false, taps: 0, origin: "undo", undo: true });
+        }
+        if (mountedRef.current) showToast({ kind: "info", text: "Annulé." });
+      } catch (e) {
+        mdtRollbackLocal(entryId);
+        if (mountedRef.current) showToast({ kind: "error", text: "Annulation non enregistrée. Réessaie." });
+      } finally {
+        if (mountedRef.current) setTick((x) => x + 1);
+      }
+    });
+  }
+
+  // Écrire sans attendre : un tap suivi d'un changement d'onglet ou d'une mise
+  // en veille ne doit rien perdre. Au démontage, les événements des rafales
+  // partent une fois les écritures terminées.
+  useMdtEffect(() => {
+    const onHide = () => flushAll();
+    addEventListener("pagehide", onHide);
+    return () => {
+      mountedRef.current = false;
+      removeEventListener("pagehide", onHide);
+      flushAll();
+      clearTimeout(freezeRef.current.timer);
+      Promise.allSettled([...chainsRef.current.values()]).then(() => {
+        for (const [id, b] of [...burstsRef.current]) finalizeBurst(id, b);
+      });
+    };
+  }, []);
+
+  // ── Fraîcheur des données ───────────────────────────────────
+  // Relit les tables de la médiathèque (jeton renouvelé d'abord : au réveil
+  // du PC ou d'un iPhone, l'ancien a souvent expiré). En cas d'échec, l'écran
+  // garde ce qu'il montrait et le dit : jamais une bibliothèque vidée.
+  async function refreshFromServer() {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    try {
+      flushAll();
+      await Promise.allSettled([...chainsRef.current.values()]);
+      const dl = mdtLoader();
+      if (!dl || !window.sb) return;
+      await mdtHeaders();
+      dl.invalidateCache("media_");
+      dl.invalidateCache("jp_");
+      await dl.loadPanel("mediatheque");
+      lastLoadRef.current = Date.now();
+      if (mountedRef.current) {
+        setBudget(mdtReadBudget(Date.now()));
+        setTick((t) => t + 1);
+      }
+    } catch (e) {
+      if (mountedRef.current) {
+        showToast({ kind: "error", text: "Rafraîchissement impossible : l'écran montre les données d'avant.",
+          action: { label: "Réessayer", run: () => refreshFromServer() } });
+      }
+    } finally {
+      refreshingRef.current = false;
+    }
+  }
+
+  function maybePromptWatched() {
+    const pw = pendingWatchRef.current;
+    if (!pw) return;
+    const away = Date.now() - pw.at;
+    if (away < MDT_WATCH_MIN_MS) return;
+    pendingWatchRef.current = null;
+    if (away > MDT_WATCH_MAX_MS || !mountedRef.current) return;
+    const row = mdtRowOf(pw.entry.id);
+    if ((row ? row.episodes_watched || 0 : 0) >= pw.ep) return;
+    const movie = pw.entry.kind === "movie";
+    showToast({ kind: "watched",
+      text: movie ? `${pw.title || "Film"} vu ?` : `${mdtUnitShort(pw.entry, pw.ep)}${pw.title ? ` de ${pw.title}` : ""} vu ?`,
+      action: { label: movie ? "Marquer vu" : "+1 épisode",
+        run: () => onProgressIntent(pw.entry, pw.ep, { origin: "retour" }) } });
+  }
+
+  useMdtEffect(() => {
+    let hiddenAt = null;
+    const onVis = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        flushAll();
+        return;
+      }
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      hiddenAt = null;
+      if (away > MDT_STALE_MS) refreshFromServer().then(maybePromptWatched, maybePromptWatched);
+      else maybePromptWatched();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    // L'heure avance même sans interaction : un épisode sort à 15 h, la bande
+    // du soir prend la place du hero à 18 h. Un onglet resté visible des heures
+    // relit aussi la base.
+    const clock = setInterval(() => {
+      if (document.visibilityState !== "visible" || freezeRef.current.active) return;
+      if (Date.now() - lastLoadRef.current > MDT_RELOAD_AFTER_MS) refreshFromServer();
+      else setTick((t) => t + 1);
+    }, MDT_CLOCK_MS);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(clock);
+    };
+  }, []);
+
+  // ── « Regarder » ────────────────────────────────────────────
+  // Liens demandés à la demande, pour les seuls titres affichés en carte du
+  // soir ou au rail : un appel AniList groupé, un appel TMDB par film ou
+  // série, le tout gardé en cache dans le navigateur.
+  const [watchInfo, setWatchInfo] = useMdtState({});
+  const watchTargets = useMdtMemo(() => {
+    const list = [];
+    for (const p of tonightShown) list.push({ card: p.card, entry: p.entry });
+    for (const c of railShown) {
+      const cur = currentEntryOf(c.entries, progressById, now);
+      if (cur) list.push({ card: c, entry: cur });
+    }
+    return list.filter(({ card }) => window.mdtView.typeOf(card.f) !== "manga");
+  }, [tonightShown, railShown, progressById, now]);
+  const watchKey = watchTargets.map(({ card, entry }) =>
+    `${card.f.source || "anilist"}:${card.f.source_root_id}:${entry.source_id}`).sort().join("|");
+
+  useMdtEffect(() => {
+    if (!watchTargets.length) return undefined;
+    let cancelled = false;
+    const ani = [], tm = [];
+    for (const { card, entry } of watchTargets) {
+      const src = card.f.source || "anilist";
+      if (src === "anilist" && entry.source_id != null) ani.push(entry.source_id);
+      else if (src === "tmdb_tv" || src === "tmdb_movie") {
+        tm.push({ kind: src === "tmdb_tv" ? "tv" : "movie", id: card.f.source_root_id });
+      }
+    }
+    (async () => {
+      const next = {};
+      if (ani.length && window.anilist && window.anilist.fetchStreamingInfo) {
+        try {
+          const info = await window.anilist.fetchStreamingInfo(ani);
+          for (const id of Object.keys(info)) next["a:" + id] = info[id];
+        } catch (_) { /* AniList muet : pas de bouton */ }
+      }
+      if (tm.length && tmdbKey && window.tmdb && window.tmdb.fetchWatchProvider) {
+        for (const t of tm) {
+          try { next[`t:${t.kind}:${t.id}`] = await window.tmdb.fetchWatchProvider(t.id, t.kind, tmdbKey); }
+          catch (_) { /* TMDB muet : pas de bouton */ }
+        }
+      }
+      if (!cancelled && Object.keys(next).length) setWatchInfo((prev) => Object.assign({}, prev, next));
+    })();
+    return () => { cancelled = true; };
+  }, [watchKey, tmdbKey]);
+
+  function watchFor(card, entry, watched) {
+    const src = card.f.source || "anilist";
+    if (src === "anilist") {
+      const info = watchInfo["a:" + entry.source_id];
+      const l = info && window.anilist && window.anilist.pickStreamingLink
+        ? window.anilist.pickStreamingLink(info, watched + 1) : null;
+      return l ? { url: l.url, site: l.site, episode: l.episode, source: "anilist", link: l.episode ? "episode" : "series" } : null;
+    }
+    const kind = src === "tmdb_tv" ? "tv" : src === "tmdb_movie" ? "movie" : null;
+    const p = kind ? watchInfo[`t:${kind}:${card.f.source_root_id}`] : null;
+    return p ? { url: p.url, site: p.site, episode: null, source: "tmdb", link: "providers", offer: p.offer } : null;
+  }
+
+  function onWatch(link, card, entry, watched, origin, role) {
+    mdtTrack("mediatheque_watch_click", { source: link.source, site: link.site, link: link.link,
+      origin, role: role || null });
+    if (entry.kind !== "movie" || watched === 0) {
+      pendingWatchRef.current = { entry, ep: watched + 1, at: Date.now(),
+        title: card.f.title_english || card.f.title_romaji || "" };
+    }
+  }
 
   // ── « Avant l'épisode » ────────────────────────────────────
   // Les mots suivent la série que la page met déjà en avant : la première
@@ -1098,10 +1861,26 @@ function PanelMediatheque({ data, onNavigate }) {
   const jpFranchise = useMdtMemo(() => {
     if (!sectionDef.japanese) return null;
     const pick = evening
-      ? (tonight.find((p) => window.mdtView.typeOf(p.card.f) === "anime") || null)
-      : hero;
+      ? (tonightShown.find((p) => window.mdtView.typeOf(p.card.f) === "anime") || null)
+      : heroShown;
     return (pick && pick.card && pick.card.f) || null;
-  }, [sectionDef, evening, tonight, hero]);
+  }, [sectionDef, evening, tonightShown, heroShown]);
+
+  // Les cartes sont tirées UNE fois par titre mis en avant et restent posées :
+  // répondre ne les fait pas disparaître, et une fois qu'on a commencé à en
+  // retourner, un changement de titre mis en avant ne rebat plus les cartes.
+  const [jpPick, setJpPick] = useMdtState({ key: null, words: [], franchise: null, featuredHasWords: false });
+  const jpTouchedRef = useMdtRef(false);
+  const jpKey = sectionDef.japanese ? `${jpFranchise ? jpFranchise.id : "-"}:${jpWords.length}` : null;
+  useMdtEffect(() => {
+    if (!jpKey) return;
+    if (jpTouchedRef.current && jpPick.key) return;
+    const fid = jpFranchise ? jpFranchise.id : null;
+    const words = window.mdtView.pickJpWords(jpWords, jpSeenByWord, fid, Date.now());
+    const featuredHasWords = fid != null
+      && jpWords.some((w) => w.franchise_id === fid && window.mdtView.jpCheckWord(w));
+    setJpPick({ key: jpKey, words, franchise: jpFranchise, featuredHasWords });
+  }, [jpKey]);
 
   // Dénominateur de la sonde de survie. Sans lui, « 0 marquage » ne distingue
   // pas « jamais affiché » de « affiché et ignoré » — et le critère d'arrêt
@@ -1109,14 +1888,11 @@ function PanelMediatheque({ data, onNavigate }) {
   // Une seule fois par montage : c'est une mesure d'exposition, pas de rendu.
   const jpShownRef = useMdtRef(false);
   useMdtEffect(() => {
-    if (jpShownRef.current || !jpFranchise) return;
-    const fresh = jpWords.filter((w) => w.franchise_id === jpFranchise.id
-      && (jpSeenByWord.get(w.word) || {}).status !== "known").length;
-    if (!fresh) return;
+    if (jpShownRef.current || !jpPick.words.length || queryActive) return;
     jpShownRef.current = true;
-    mdtTrack("jp_band_shown",
-      { words: Math.min(fresh, MDT_JP_MAX), evening });
-  }, [jpFranchise, jpWords, jpSeenByWord, evening]);
+    mdtTrack("jp_band_shown", { words: jpPick.words.length, evening,
+      featured: !!(jpPick.franchise && jpPick.words.some((w) => w.franchise_id === jpPick.franchise.id)) });
+  }, [jpPick, queryActive]);
 
   // Une seule section active, toujours : contrairement aux chips qu'elle
   // remplace, il n'existe pas d'état « rien de coché » à garder contre
@@ -1145,14 +1921,6 @@ function PanelMediatheque({ data, onNavigate }) {
         { budget_min: budget, hour: new Date().getHours() });
     }
   }, [evening, tonight.length, budget]);
-
-  // Un même titre ne doit jamais apparaître deux fois : le rail retire ce que
-  // la page met déjà en avant — le hero en journée, « Ce soir » après 18 h.
-  const railCards = useMdtMemo(
-    () => window.mdtView.pickRail(sectionCards, evening
-      ? tonight.map((p) => p.card.f.id)
-      : (hero && hero.card ? [hero.card.f.id] : [])),
-    [sectionCards, hero, tonight, evening]);
 
   // `res` est une ligne de résultat normalisée ({src, kind, id, …}). La fiche
   // de prévisualisation porte désormais sa source pour qu'addFranchise sache
@@ -1220,61 +1988,27 @@ function PanelMediatheque({ data, onNavigate }) {
     }
   }
 
-  async function writeProgress(entry, value) {
-    const D2 = window.MEDIATHEQUE_DATA;
-    const prev = D2.progress.find((p) => p.entry_id === entry.id);
-    const prevValue = prev ? prev.episodes_watched : null;
-    // Optimiste : muter le global tout de suite.
-    if (prev) prev.episodes_watched = value;
-    else D2.progress.push({ entry_id: entry.id, episodes_watched: value, updated_at: new Date().toISOString() });
-    setTick((t) => t + 1);
-    try {
-      const url = window.SUPABASE_URL + "/rest/v1/media_progress?on_conflict=entry_id";
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { ...window.sb.headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify([{ entry_id: entry.id, episodes_watched: value, updated_at: new Date().toISOString() }]),
-      });
-      if (!res.ok) throw new Error("progress " + res.status);
-      const released = mdtReleased(entry);
-      mdtTrack("mediatheque_progress", { entry_kind: entry.kind, delta: value - (prevValue || 0), completed: value >= released && released > 0 });
-    } catch (e) {
-      // Rollback.
-      if (prevValue === null) { const i = D2.progress.findIndex((p) => p.entry_id === entry.id); if (i >= 0) D2.progress.splice(i, 1); }
-      else { const p = D2.progress.find((x) => x.entry_id === entry.id); if (p) p.episodes_watched = prevValue; }
-      setTick((t) => t + 1);
-      cockpitToast("Progression non enregistrée — réessaie.", { kind: "error" });
-    }
-  }
-
-  // Marque un mot comme connu. Optimiste + rollback, comme writeProgress.
-  // seen_count s'incrémente pour mesurer si la bande sert vraiment ; il ne
-  // pilote aucune planification — il n'y en a pas.
-  async function markWord(word, status) {
+  // Avant l'épisode : réponse à une carte. Optimiste + retour arrière, comme la
+  // progression. Rend la ligne enregistrée (pour afficher « il revient dans
+  // 4 jours ») ou null en cas d'échec.
+  async function reviewWord(word, result) {
     const D2 = window.MEDIATHEQUE_DATA;
     if (!Array.isArray(D2.jpSeen)) D2.jpSeen = [];
     const prev = D2.jpSeen.find((r) => r.word === word.word);
-    // Copie complète et non le seul statut : `row` écrase aussi seen_count et
-    // updated_at, qu'un rollback partiel laisserait durablement faux.
     const snapshot = prev ? { ...prev } : null;
-    const row = {
-      word: word.word,
-      status,
-      seen_count: (prev ? prev.seen_count || 0 : 0) + 1,
-      updated_at: new Date().toISOString(),
-    };
+    const row = Object.assign({ word: word.word }, window.mdtView.jpReview(prev || null, result, Date.now()));
     if (prev) Object.assign(prev, row);
     else D2.jpSeen.push(row);
-    setTick((t) => t + 1);
     try {
-      const url = window.SUPABASE_URL + "/rest/v1/jp_seen?on_conflict=word";
-      const res = await fetch(url, {
+      const headers = await mdtHeaders();
+      const res = await fetch(window.SUPABASE_URL + "/rest/v1/jp_seen?on_conflict=word", {
         method: "POST",
-        headers: { ...window.sb.headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
+        headers: { ...headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
         body: JSON.stringify([row]),
       });
       if (!res.ok) throw new Error("jp_seen " + res.status);
-      mdtTrack("jp_word_marked", { status, first_time: snapshot === null });
+      mdtTrack("jp_word_marked", { status: row.status, first_time: snapshot === null, streak: row.seen_count });
+      return row;
     } catch (e) {
       if (snapshot === null) {
         const i = D2.jpSeen.findIndex((r) => r.word === word.word);
@@ -1282,34 +2016,61 @@ function PanelMediatheque({ data, onNavigate }) {
       } else if (prev) {
         Object.assign(prev, snapshot);
       }
-      setTick((t) => t + 1);
-      cockpitToast("Mot non enregistré — réessaie.", { kind: "error" });
+      if (mountedRef.current) showToast({ kind: "error", text: "Réponse non enregistrée. Réessaie." });
+      return null;
     }
   }
 
-  async function writeRating(entry, value) {
+  async function writeRating(entry, value, origin) {
     const D2 = window.MEDIATHEQUE_DATA;
-    const prev = D2.progress.find((p) => p.entry_id === entry.id);
+    const prev = mdtRowOf(entry.id);
     const prevRating = prev ? (prev.rating != null ? prev.rating : null) : undefined; // undefined = aucune ligne
     // Optimiste. On n'envoie PAS episodes_watched → merge-duplicates préserve la valeur existante.
     if (prev) prev.rating = value;
-    else D2.progress.push({ entry_id: entry.id, episodes_watched: 0, rating: value, updated_at: new Date().toISOString() });
+    else D2.progress.push({ entry_id: entry.id, episodes_watched: 0, rating: value, updated_at: new Date().toISOString(), _local: true });
     setTick((t) => t + 1);
-    try {
-      const url = window.SUPABASE_URL + "/rest/v1/media_progress?on_conflict=entry_id";
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { ...window.sb.headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify([{ entry_id: entry.id, rating: value, updated_at: new Date().toISOString() }]),
-      });
-      if (!res.ok) throw new Error("rating " + res.status);
-      mdtTrack("mediatheque_rate", { entry_kind: entry.kind, rating: value, cleared: value === null });
-    } catch (e) {
-      if (prevRating === undefined) { const i = D2.progress.findIndex((p) => p.entry_id === entry.id); if (i >= 0) D2.progress.splice(i, 1); }
-      else { const p = D2.progress.find((x) => x.entry_id === entry.id); if (p) p.rating = prevRating; }
-      setTick((t) => t + 1);
-      cockpitToast("Note non enregistrée — réessaie.", { kind: "error" });
-    }
+    // Même file que la progression : une note ne double jamais une écriture
+    // d'épisodes en vol, et l'updated_at qu'elle rend sert à la suivante.
+    return mdtChain(entry.id, async () => {
+      try {
+        const headers = await mdtHeaders();
+        const res = await fetch(window.SUPABASE_URL + "/rest/v1/media_progress?on_conflict=entry_id", {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
+          body: JSON.stringify([{ entry_id: entry.id, rating: value, updated_at: new Date().toISOString() }]),
+        });
+        if (!res.ok) throw new Error("rating " + res.status);
+        const rows = await res.json();
+        const srv = Array.isArray(rows) ? rows[0] : null;
+        const row = mdtRowOf(entry.id);
+        if (srv && row) {
+          row._local = false;
+          row._srv_updated_at = srv.updated_at;
+          row._srv_value = srv.episodes_watched;
+          row.updated_at = srv.updated_at;
+          // La base peut en savoir plus (autre appareil) : sans rafale en
+          // cours, on s'aligne sur elle.
+          if (!burstsRef.current.has(entry.id)) row.episodes_watched = srv.episodes_watched;
+        }
+        mdtTrack("mediatheque_rate", { entry_kind: entry.kind, rating: value, cleared: value === null, origin: origin || "fiche" });
+        return true;
+      } catch (e) {
+        if (prevRating === undefined) {
+          const row = mdtRowOf(entry.id);
+          if (row && row._local) { const i = D2.progress.indexOf(row); if (i >= 0) D2.progress.splice(i, 1); }
+        } else { const p = mdtRowOf(entry.id); if (p) p.rating = prevRating; }
+        if (mountedRef.current) showToast({ kind: "error", text: "Note non enregistrée. Réessaie." });
+        return false;
+      } finally {
+        if (mountedRef.current) setTick((t) => t + 1);
+      }
+    });
+  }
+
+  async function rateFromToast(t, choice) {
+    setToast(null);
+    const ok = await writeRating(t.entry, choice.value, "toast");
+    if (ok && mountedRef.current) showToast({ kind: "info", text: `Noté « ${choice.label} » (${choice.value}/100).` });
   }
 
   async function removeFranchise(franchiseId) {
@@ -1323,10 +2084,17 @@ function PanelMediatheque({ data, onNavigate }) {
       if (!res.ok) throw new Error("delete " + res.status);
       const D2 = window.MEDIATHEQUE_DATA;
       const entryIds = new Set(D2.entries.filter((e) => e.franchise_id === franchiseId).map((e) => e.id));
-      D2.franchises = D2.franchises.filter((x) => x.id !== franchiseId);
-      D2.entries = D2.entries.filter((e) => e.franchise_id !== franchiseId);
-      D2.progress = D2.progress.filter((p) => !entryIds.has(p.entry_id));
-      D2.releases = D2.releases.filter((r) => r.franchise_id !== franchiseId);
+      // EN PLACE, pas des copies filtrées : les tableaux sont ceux que le
+      // chargeur garde en cache. Des copies laissaient le cache intact, et la
+      // franchise retirée réapparaissait au retour sur l'onglet (tandis qu'un
+      // titre ajouté après disparaissait). Le cache est aussi invalidé : la
+      // prochaine visite relit la base.
+      mdtRemoveWhere(D2.franchises, (x) => x.id === franchiseId);
+      mdtRemoveWhere(D2.entries, (e) => e.franchise_id === franchiseId);
+      mdtRemoveWhere(D2.progress, (p) => entryIds.has(p.entry_id));
+      mdtRemoveWhere(D2.releases, (r) => r.franchise_id === franchiseId);
+      const dl = mdtLoader();
+      if (dl) dl.invalidateCache("media_");
       setTick((t) => t + 1);
       setFiche(null);
       mdtTrack("mediatheque_remove", { franchise_root_id: f ? f.source_root_id : null });
@@ -1370,6 +2138,8 @@ function PanelMediatheque({ data, onNavigate }) {
     }
   }
 
+  const openLibrary = (fr) => setFiche({ mode: "library", franchiseId: fr.id });
+
   return (
     <div className="panel-mediatheque">
       <div className="mdt-kicker">{sectionDef.kicker}</div>
@@ -1382,10 +2152,10 @@ function PanelMediatheque({ data, onNavigate }) {
       {/* De 18 h à 2 h la décision prime sur la mise en avant : deux surfaces
           qui se disputent la même place à 22 h, c'est une de trop. */}
       {!queryActive && evening && (
-        <MdtTonight picks={tonight} headline={tonightHeadline}
+        <MdtTonight picks={tonightShown} headline={tonightHeadline}
           budget={budget} onBudget={pickBudget} progressById={progressById}
-          onOpen={(fr) => setFiche({ mode: "library", franchiseId: fr.id })}
-          onProgress={writeProgress} />
+          onOpen={openLibrary} onProgress={onProgressIntent} now={now}
+          watchFor={watchFor} onWatch={onWatch} />
       )}
 
       {/* Masqués pendant une recherche : celle-ci porte sur toute la
@@ -1395,26 +2165,25 @@ function PanelMediatheque({ data, onNavigate }) {
       )}
 
       {!queryActive && !evening && (
-        <MdtHero hero={hero} progressById={progressById}
-          onOpen={(fr) => setFiche({ mode: "library", franchiseId: fr.id })}
-          onProgress={writeProgress} />
+        <MdtHero hero={heroShown} progressById={progressById}
+          onOpen={openLibrary} onProgress={onProgressIntent} now={now} />
       )}
 
       {/* Après la mise en avant, jamais avant : on décide quoi regarder, puis
           on s'échauffe. L'inverse ferait barrage à l'usage principal. */}
-      {!queryActive && (
-        <MdtJapanese franchise={jpFranchise} words={jpWords}
-          seenByWord={jpSeenByWord} onMark={markWord} />
+      {!queryActive && sectionDef.japanese && (
+        <MdtJapanese pick={jpPick} onReview={reviewWord}
+          onTouch={() => { jpTouchedRef.current = true; }} />
       )}
 
       {!queryActive && (
-        <MdtRail cards={railCards} progressById={progressById}
-          onOpen={(fr) => setFiche({ mode: "library", franchiseId: fr.id })}
-          onProgress={writeProgress} />
+        <MdtRail cards={railShown} progressById={progressById}
+          onOpen={openLibrary} onProgress={onProgressIntent} now={now}
+          watchFor={watchFor} onWatch={onWatch} />
       )}
 
       {!queryActive && (
-        <MdtWeek D={D} tick={tick} section={section}
+        <MdtWeek D={D} tick={tick} section={section} now={now}
           onOpen={(id) => setFiche({ mode: "library", franchiseId: id })} />
       )}
 
@@ -1484,22 +2253,26 @@ function PanelMediatheque({ data, onNavigate }) {
           statusFilter={statusFilter} onStatusFilter={setStatusFilter}
           sort={sort} onSort={setSort}
           progressById={progressById}
-          onOpen={(fr) => setFiche({ mode: "library", franchiseId: fr.id })}
+          onOpen={openLibrary}
           queryActive={queryActive} query={q}
-          emptyHint={sectionDef.emptyHint} manga={sectionDef.id === "manga"} />
+          emptyHint={sectionDef.emptyHint} manga={sectionDef.id === "manga"} now={now} />
       )}
 
       {fiche && (
         <FicheFranchise
-          fiche={fiche} D={D} progressById={progressById} ratingById={ratingById}
+          fiche={fiche} D={D} progressById={progressById} ratingById={ratingById} now={now}
           onClose={() => setFiche(null)}
           onAdd={fiche.mode === "preview" && (fiche.built || fiche.detail) ? () => addFranchise(fiche) : null}
-          onProgress={fiche.mode === "library" ? writeProgress : null}
+          onProgress={fiche.mode === "library" ? onProgressIntent : null}
           onRemove={fiche.mode === "library" ? () => removeFranchise(fiche.franchiseId) : null}
           onShelve={fiche.mode === "library" ? () => toggleShelved(fiche.franchiseId) : null}
           onRating={fiche.mode === "library" ? writeRating : null}
         />
       )}
+
+      <MdtToast toast={toast} onClose={() => setToast(null)}
+        onUndo={undoProgress} onRate={rateFromToast}
+        onAction={(t) => { setToast(null); if (t.action && t.action.run) t.action.run(); }} />
     </div>
   );
 }

@@ -157,7 +157,8 @@ import requests
 
 # Socle partagé avec tmdb_tracker_sync : transport Supabase + détection
 # d'événements, qui ne connaissent aucune source.
-from media_tracker_common import sb_env, sb_get, sb_upsert, sb_patch, diff_events
+from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
+                                  has_column, log_label, release_rows)
 
 GQL_URL = "https://graphql.anilist.co"
 MEDIA_FIELDS = """
@@ -177,23 +178,66 @@ BATCH_QUERY = "query($ids:[Int]){Page(page:1,perPage:25){media(id_in:$ids){%s}}}
 THROTTLE_S = 2.5
 _last_call = [0.0]
 
+# Relances. Un 403 d'AniList a fait échouer le sync cinq jours de suite en
+# septembre 2026 (runs du 07 au 11), sans une seule nouvelle tentative : gql()
+# ne relançait que sur 429. 403 et 5xx arrivent par vagues depuis les IP de
+# datacenter (cf. ADR-44) ; on réessaie deux fois avec une attente croissante.
+# L'échec final reste un échec : pipeline_health doit voir la panne.
+MAX_ATTEMPTS = 3
+RETRY_STATUSES = {403, 500, 502, 503, 504}
+RETRY_WAITS_S = (20, 40)
+# requests envoie « python-requests/x.y » par défaut, souvent filtré depuis
+# une IP de datacenter. Un nom explicite, sans rien qui identifie la personne.
+USER_AGENT = "media-tracker-sync/1.0 (+personal library sync; low volume)"
+GQL_HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"}
 
-def gql(query, variables):
-    for attempt in range(3):
+
+def retry_wait(status, attempt, retry_after=None):
+    """Attente (s) avant de relancer après le statut `status` à l'essai `attempt`
+    (0 = premier essai), ou None s'il ne faut plus relancer."""
+    if attempt >= MAX_ATTEMPTS - 1:
+        return None
+    if status == 429:
+        try:
+            return max(1.0, float(retry_after)) if retry_after else 3.0
+        except (TypeError, ValueError):
+            return 3.0
+    if status in RETRY_STATUSES:
+        return float(RETRY_WAITS_S[min(attempt, len(RETRY_WAITS_S) - 1)])
+    return None
+
+
+def gql(query, variables, _post=None, _sleep=None):
+    post = _post or requests.post
+    sleep = _sleep or time.sleep
+    last = None
+    for attempt in range(MAX_ATTEMPTS):
         wait = _last_call[0] + THROTTLE_S - time.time()
         if wait > 0:
-            time.sleep(wait)
+            sleep(wait)
         _last_call[0] = time.time()
-        resp = requests.post(GQL_URL, json={"query": query, "variables": variables}, timeout=30)
-        if resp.status_code == 429:
-            time.sleep(int(resp.headers.get("Retry-After", "3")))
+        try:
+            resp = post(GQL_URL, json={"query": query, "variables": variables},
+                        headers=GQL_HEADERS, timeout=30)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            pause = retry_wait(503, attempt)
+            if pause is None:
+                raise
+            print(f"  AniList injoignable ({type(exc).__name__}), nouvel essai dans {pause:.0f} s")
+            sleep(pause)
+            continue
+        last = resp.status_code
+        pause = retry_wait(resp.status_code, attempt, resp.headers.get("Retry-After"))
+        if pause is not None:
+            print(f"  AniList {resp.status_code}, nouvel essai dans {pause:.0f} s")
+            sleep(pause)
             continue
         resp.raise_for_status()
         payload = resp.json()
         if payload.get("errors"):
             raise RuntimeError(f"AniList: {payload['errors'][0].get('message')}")
         return payload["data"]
-    raise RuntimeError("AniList 429 persistant")
+    raise RuntimeError(f"AniList {last or 429} persistant")
 
 
 def fetch_media_batch(ids):
@@ -251,6 +295,23 @@ def fuzzy_date(d):
     return f"{d['year']}-{(d.get('month') or 1):02d}-{(d.get('day') or 1):02d}"
 
 
+def fuzzy_precision(d):
+    """Ce qui était vraiment connu d'une date AniList : 'day', 'month', 'year'.
+
+    fuzzy_date() complète le mois et le jour manquants par 1 (la colonne est
+    une DATE) : « 2027 » devient 2027-01-01. Au 2026-11-24, 11 des 14 sorties
+    à venir étaient dans ce cas et s'affichaient comme des dates exactes.
+    Jumeau JS : cockpit/lib/anilist.js::fuzzyPrecision.
+    """
+    if not d or not d.get("year"):
+        return None
+    if not d.get("month"):
+        return "year"
+    if not d.get("day"):
+        return "month"
+    return "day"
+
+
 def strip_synopsis(html):
     if not html:
         return None
@@ -260,12 +321,12 @@ def strip_synopsis(html):
     return text[:2000] or None
 
 
-def to_entry_row(entry, media):
+def to_entry_row(entry, media, with_precision=False):
     releasing = media.get("status") == "RELEASING" and media.get("nextAiringEpisode")
     nae = media.get("nextAiringEpisode") or {}
     title = media.get("title") or {}
     episodes = media.get("episodes")
-    return {
+    row = {
         "source": "anilist",
         "source_id": entry["source_id"],
         "in_main_chain": entry["in_main_chain"],
@@ -295,6 +356,11 @@ def to_entry_row(entry, media):
         "sort_order": entry["sort_order"],
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
+    # Colonne de sql/039, écrite seulement quand elle existe (has_column) :
+    # avant la migration, un upsert qui la porterait échouerait en entier.
+    if with_precision:
+        row["start_date_precision"] = fuzzy_precision(media.get("startDate"))
+    return row
 
 
 # Toute lecture du tracker est bornée à sa source. Sans ce filtre, une
@@ -312,34 +378,44 @@ def franchises_qs():
             "&select=id,source_root_id,title_english,title_romaji,media_type&order=added_at")
 
 
-def entries_qs():
-    return (f"source=eq.{ANILIST_SOURCE}"
-            "&select=id,franchise_id,source_id,airing_status,start_date&order=sort_order")
+def entries_qs(with_precision=False):
+    cols = "id,franchise_id,source_id,airing_status,start_date"
+    if with_precision:
+        cols += ",start_date_precision"
+    return f"source=eq.{ANILIST_SOURCE}&select={cols}&order=sort_order"
 
 
-def run_sync(dry_run):
+def run_sync(dry_run, verbose=False):
+    """Rafraîchit les franchises AniList suivies.
+
+    Journaux : identifiants opaques et compteurs seulement (dépôt public,
+    journaux d'Actions lisibles par tous) ; titres avec --verbose, en local.
+    """
     url, headers = sb_env()
+    with_precision = has_column(url, headers, "media_entries", "start_date_precision")
     franchises = sb_get(url, headers, "media_franchises", franchises_qs())
-    entries = sb_get(url, headers, "media_entries", entries_qs())
+    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision))
     by_franchise = {}
     for e in entries:
         by_franchise.setdefault(e["franchise_id"], []).append(e)
-    print(f"Tracker sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}")
+    print(f"Tracker sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}, "
+          f"précision des dates={'oui' if with_precision else 'non (sql/039 absente)'}")
 
     # Mutualise le fetch initial : toutes les entrées connues en batchs.
     seed = fetch_media_batch([e["source_id"] for e in entries] +
                              [f["source_root_id"] for f in franchises])
 
-    total_new, total_events = 0, 0
+    total_new, total_events, skipped = 0, 0, 0
     for fr in franchises:
-        name = fr.get("title_english") or fr.get("title_romaji") or fr["id"]
+        name = log_label(fr, verbose)
         try:
             graph = fetch_franchise_graph(fr["source_root_id"], seed=seed)
             built = build_franchise(graph, fr["source_root_id"])
         except Exception as exc:
+            skipped += 1
             print(f"  WARN {name}: walk KO ({exc}) — franchise sautée, rattrapée au prochain run")
             continue
-        fresh_rows = [{**to_entry_row(e, graph[e["source_id"]]), "franchise_id": fr["id"]}
+        fresh_rows = [{**to_entry_row(e, graph[e["source_id"]], with_precision), "franchise_id": fr["id"]}
                       for e in built["entries"]]
         old_by_sid = {e["source_id"]: e for e in by_franchise.get(fr["id"], [])}
         events = diff_events(fr, old_by_sid, fresh_rows) if emits_events(fr) else []
@@ -349,19 +425,14 @@ def run_sync(dry_run):
         total_events += len(events)
         if dry_run:
             for ev in events:
-                print(f"    [dry-run] {ev[0]}: {ev[1]}")
+                print(f"    [dry-run] {ev[0]}" + (f": {ev[1]}" if verbose else ""))
             continue
         try:
             saved = sb_upsert(url, headers, "media_entries", fresh_rows, "source,source_id")
             id_by_sid = {r["source_id"]: r["id"] for r in saved}
-            release_rows = [{
-                "franchise_id": fr["id"],
-                "entry_id": id_by_sid.get(sid),
-                "event_type": etype,
-                "title": title,
-                "event_date": edate,
-            } for (etype, title, edate, sid) in events if id_by_sid.get(sid)]
-            sb_upsert(url, headers, "media_releases", release_rows, "entry_id,event_type", ignore_dupes=True)
+            fresh_events, refreshed_events = release_rows(fr["id"], events, id_by_sid, old_by_sid)
+            sb_upsert(url, headers, "media_releases", fresh_events, "entry_id,event_type", ignore_dupes=True)
+            sb_upsert(url, headers, "media_releases", refreshed_events, "entry_id,event_type")
             root = graph.get(fr["source_root_id"]) or {}
             sb_patch(url, headers, "media_franchises", f"id=eq.{fr['id']}", {
                 "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -369,12 +440,15 @@ def run_sync(dry_run):
                 "cover_url": (root.get("coverImage") or {}).get("large"),
             })
         except Exception as exc:
+            skipped += 1
             print(f"  WARN {name}: écriture Supabase KO ({exc}) — franchise sautée, rattrapée au prochain run")
             continue
-    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements.")
+    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, {skipped} franchise(s) sautée(s).")
 
 
 def run_check(anchor_id):
+    # Diagnostic MANUEL d'une fiche (--check ID), lancé à la main en local :
+    # il imprime les titres, c'est son objet. Jamais appelé par le workflow.
     graph = fetch_franchise_graph(anchor_id)
     built = build_franchise(graph, anchor_id)
     root = graph[built["root_id"]]
@@ -399,8 +473,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--check", type=int, metavar="ANILIST_ID")
+    parser.add_argument("--verbose", action="store_true",
+                        help="imprime les titres (local seulement : les journaux d'Actions sont publics)")
     args = parser.parse_args()
     if args.check:
         run_check(args.check)
     else:
-        run_sync(args.dry_run)
+        run_sync(args.dry_run, verbose=args.verbose)

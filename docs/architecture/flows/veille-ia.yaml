@@ -9,23 +9,26 @@ status: active
 
 source_api:
   - name: "RSS veille IA"
-    detail: "~15 flux (OpenAI blog, Anthropic, Google AI, HuggingFace, arXiv, Simon Willison, Latent Space, The Rundown, etc.)"
+    detail: "43 flux en 10 sections (Claude, OpenAI, Google, HuggingFace, arXiv, Simon Willison, finance, énergie, régulation, etc.)"
   - name: "Gemini 2.5 Flash-Lite"
-    detail: "Google AI Studio — enrichissement + classification + brief"
+    detail: "Google AI Studio, API v1beta : recherche web ancrée, brief du jour, articles RTE, fiches du wiki"
 
 pipeline:
   id: daily_digest
   workflow: ".github/workflows/daily_digest.yml"
   script: "main.py"
-  cron: "0 6 * * *"
+  cron: "23 3 * * *"
   steps:
-    - "Fetch RSS → dedup par URL"
-    - "Gemini enrichit : tags, section, date_published, score"
-    - "Extraction concepts IA (CONCEPT_KEYWORDS ~120 termes) → wiki_concepts"
-    - "Comptage mentions par terme × semaine ISO → signal_tracking"
-    - "generate_brief() → HTML ~420 chars + macro du jour"
-    - "Retry ×4 avec fallback _fallback_brief_html() si 503"
-    - "Log chaque appel Gemini dans gemini_api_calls"
+    - "Fetch RSS (délai 30 s par flux) : échec classé mort (404, 410, XML invalide) ou indisponible (429, 5xx, délai, 0 entrée)"
+    - "Sauvegarde des articles AVANT tout appel Gemini : upsert par url, batch de 50, lignes nouvelles rendues"
+    - "Concepts IA (CONCEPT_KEYWORDS, mot entier, sans casse ni accents) des seuls articles nouveaux → compteurs wiki_concepts"
+    - "Signaux de la semaine ISO recalculés depuis articles (nombre d'articles par terme) → signal_tracking, tendance à périmètre égal"
+    - "Recherche web ancrée (5 requêtes) : seules les réponses réussies entrent dans le prompt du brief"
+    - "generate_brief() → HTML enregistré seulement s'il est valide, sinon le dernier brief reste"
+    - "Articles RTE (recherche ancrée) → rte_articles, upsert par url"
+    - "Fiches du wiki : 3 concepts sans fiche par jour, rédigés par Gemini (JSON)"
+    - "Gemini : nouvelles tentatives sur 429/5xx (5, 15, 45 s), chaque tentative journalisée dans gemini_api_calls"
+    - "Mail de notification facultatif ; verdict en fin de run (rouge : collecte, sauvegarde, flux mort, étape interne)"
 
 tables:
   - name: articles
@@ -36,10 +39,13 @@ tables:
     detail: "1 ligne/jour, brief_html Gemini"
   - name: wiki_concepts
     write: true
-    detail: "Upsert slug, bump mention_count"
+    detail: "Upsert slug, mention_count + articles nouveaux ; fiches 3 niveaux écrites si vides (3 par jour)"
   - name: signal_tracking
     write: true
-    detail: "Upsert (term, week_start) + update trend (rising/declining/new/stable)"
+    detail: "Semaine en cours réécrite à chaque run sur (term, week_start), tendance rising/declining/new/stable"
+  - name: rte_articles
+    write: true
+    detail: "Upsert par url (on_conflict), purge à 30 jours ; aucun lecteur front"
   - name: gemini_api_calls
     write: true
     detail: "Log fire-and-forget pour panel Stacks"
@@ -56,7 +62,7 @@ panels:
   - id: search
     detail: "Recherche live dans articles + wiki_concepts"
   - id: wiki
-    detail: "Wiki IA — glossaire auto-alimenté, enrichi le dimanche par Claude"
+    detail: "Wiki IA : glossaire alimenté chaque jour (concepts, mentions, et fiches des nouveaux concepts rédigées par Gemini depuis le 2026-11-24)"
   - id: signals
     detail: "Signaux faibles — 3 vues (éditorial, hype cycle, co-occurrences)"
   - id: history

@@ -1,10 +1,11 @@
 # Routine Cowork — Miroir du soir
 
-> Routine **quotidienne** 19h Paris qui maintient à jour la table `daily_mirror`. Contrepartie réflexive du brief Gemini du matin : "voici comment tu as pensé aujourd'hui". Distincte de la routine "Veille Claude hebdo" (`claude_veille`) et de la routine "Catalogue écosystème" (`claude_ecosystem`).
+> Routine **quotidienne** du soir (ligne écrite vers 19:10 UTC) qui maintient à jour la table `daily_mirror`. Contrepartie réflexive du brief Gemini du matin : "voici comment tu as pensé aujourd'hui". Distincte de la routine "Veille Claude hebdo" (`claude_veille`) et de la routine "Catalogue écosystème" (`claude_ecosystem`).
 
 ## Quand la lancer
 
-- **Cadence** : quotidienne, 19h00 Europe/Paris.
+- **Cadence** : quotidienne. La fiche de création ci-dessous dit 19h00 Europe/Paris, mais la routine en service écrit sa ligne entre 19:03 et 19:20 UTC, été comme hiver (relevé de `daily_mirror.generated_at` du 2026-11-26, d'avril à novembre) : soit 20 h à Paris l'hiver, 21 h l'été.
+- **Lecteurs** : l'onglet Miroir du soir (`evening`) et la carte Miroir du poste de pilotage du Brief (dernière ligne, repliée).
 - **Durée typique** : 1-3 min (lecture Supabase + génération + UPSERT).
 - **Coût estimé** : ~0.01-0.02 €/run avec Claude Haiku 4.5 → ~5 €/an.
 - **Mode** : **remote** (sandbox cloud Anthropic), pour ne pas dépendre du PC local.
@@ -238,10 +239,14 @@ LIMITES ASSUMÉES
 
 - **Pas de mémoire inter-jours** : la routine ne lit pas le miroir d'hier pour repérer les tendances multi-jours (sauf via l'optionnelle ÉTAPE 5). À ajouter en V2 si on veut un "miroir hebdo" agrégé le dimanche soir.
 - **Pas de feedback de l'utilisateur** : pas de bouton "ce miroir m'a parlé / ce miroir était à côté de la plaque" pour ajuster le ton. À envisager si le ton dérive systématiquement.
-- **Best-effort pur** : si la routine Cowork tombe (sandbox down, MCP indispo, quota Anthropic), aucune alerte automatique — il faut consulter Cowork pour le voir. Acceptable en V1 vu que le miroir est nice-to-have, pas critique.
-- **Couverture sources de données** : on lit usage_events + business_ideas + strava + withings + daily_briefs. Pas encore last.fm (musique), steam (gaming), tft (matchs). Faisable, juste pas encore branché — à ajouter si le miroir devient creux faute de signal.
+- **Surveillée par Santé depuis le 2026-11-24** : la brique `daily_mirror_routine` de [pipelines.yaml](../architecture/pipelines.yaml) juge la fraîcheur de `daily_mirror.generated_at` (36 h, un soir sauté se voit) et alerte l'onglet `evening`. Si la routine tombe (sandbox down, MCP indispo, quota), la ligne passe en `stale` dans Santé, avec le geste de reprise. Aucun run GitHub à interroger : c'est la seule mesure.
+- **Couverture sources de données** : on lit usage_events + business_ideas + strava + withings + daily_briefs. Pas encore steam (gaming). Faisable, juste pas encore branché : à ajouter si le miroir devient creux faute de signal.
 - **Cap 280 mots** : suffisant pour 4 paragraphes, mais peut sembler court certains soirs très denses. Si on observe des troncatures fréquentes, monter à 350 mots.
 
 ## Dernière MAJ
+
+2026-11-24 : la routine est surveillée par Santé (`daily_mirror_routine`, 36 h, onglet `evening`) ; heure réelle d'écriture (vers 19:10 UTC) et lecteurs (onglet et carte du Brief) précisés. Prompt inchangé.
+
+2026-11-24 : last.fm et tft sortent de la liste des sources à brancher (ADR-59, ADR-60). Le prompt ci-dessus n'a pas changé : il interroge encore les événements `challenge_completed` et `skill_radar_bumped`, qui ne sont plus émis depuis le retrait de l'onglet Challenges (ADR-58). Ces requêtes rendent zéro ligne sans faire échouer le run ; les retirer demande de modifier ce prompt et celui de la routine en service, ensemble.
 
 2026-04-26 — création initiale du prompt v1, accompagne la migration `jarvis/migrations/006_daily_mirror.sql` et le panel `cockpit/panel-evening.jsx`.

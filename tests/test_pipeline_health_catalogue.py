@@ -37,28 +37,37 @@ by_id = {p["id"]: p for p in pipes}
 
 print("-- le catalogue")
 
-# 18 depuis le 2026-10-08 (creator_sync, ADR-54) ; 17 depuis le 2026-08-25, après
-# 18 le 2026-08-21 et 19 avant : tft_sync puis strava_sync sont passés en
-# `status: paused` et sortent du catalogue surveillé.
+# 18 depuis le 2026-11-24 au soir : 16 actives, plus strava_sync, en pause
+# depuis le 2026-08-25 (ADR-48) et de nouveau AFFICHÉ en pause au lieu d'être
+# élagué, plus la routine distante Miroir du soir, enfin surveillée.
+# Le matin même : 16, weekly_analysis (ADR-58) et lastfm_sync (ADR-60) ayant
+# quitté le dépôt. 18 depuis le 2026-10-08 (creator_sync, ADR-54) ; 17
+# depuis le 2026-08-25, après 18 le 2026-08-21 et 19 avant.
 # Ce compteur est un inventaire, pas un seuil : il doit bouger quand le catalogue
 # bouge, et c'est précisément ce qu'on veut voir.
 check("18 briques surveillees", len(pipes), 18)
+# backup_supabase en pause depuis le 2026-11-24 : désactivé exprès en attendant
+# le secret BACKUP_PASSPHRASE (ADR-68).
+check("dont deux en pause", sorted(p["id"] for p in pipes if p.get("paused")),
+      ["backup_supabase", "strava_sync"])
 
 EXPECTED = {
     "veille_ia": {"daily_digest", "veille_picks"},
-    "apprentissage": {"weekly_analysis"},
+    # Vide du retrait de weekly_analysis (ADR-58) jusqu'à l'arrivée du Miroir
+    # du soir, dont l'onglet veut « transformer la consommation passive en
+    # apprentissage actif ».
+    "apprentissage": {"daily_mirror_routine"},
     "veille_satellite": {"sport_sync", "gaming_sync", "anime_sync", "news_sync"},
     "mediatheque": {"anime_tracker_sync", "tmdb_tracker_sync", "jp_vocab_sync"},
-    # tft_sync retiré le 2026-08-21 : passé en `status: paused` (ADR-45), il ne
-    # fait plus partie du catalogue surveillé. Le remettre ici exigerait de
-    # remettre son cron, ce qui suppose une clé Riot non expirante.
+    # tft_sync, passé en `status: paused` le 2026-08-21 (ADR-45), a été retiré
+    # du dépôt le 2026-11-24 avec le bloc TFT de Gaming (ADR-59). lastfm_sync
+    # est parti le même jour avec l'onglet Musique (ADR-60).
     #
-    # strava_sync retiré le 2026-08-25 pour la même raison (ADR-48) : les appels
-    # à l'API Strava sont devenus réservés aux abonnés. Le remettre ici suppose
-    # un abonnement et la réactivation de l'application — rien que le dépôt
-    # puisse faire. withings_sync RESTE surveillé : lui est réparable ici.
-    "perso": {"withings_sync", "lastfm_sync", "steam_sync",
-              "igdb_tracker_sync"},
+    # strava_sync est en pause depuis le 2026-08-25 (ADR-48) : les appels à
+    # l'API Strava sont devenus réservés aux abonnés. Il revient dans la section
+    # le 2026-11-24, affiché « en pause » avec sa raison et son geste de reprise.
+    # withings_sync RESTE actif : lui est réparable ici.
+    "perso": {"withings_sync", "steam_sync", "igdb_tracker_sync", "strava_sync"},
     "business": {"jobs_radar_routine", "creator_sync"},
     "socle": {"backup_supabase", "pipeline_health"},
 }
@@ -109,6 +118,35 @@ check("igdb reste sans sonde, assume",
       by_id["igdb_tracker_sync"]["health"].get("table"), None)
 check("igdb alerte aussi l'onglet Gaming",
       sorted(by_id["igdb_tracker_sync"]["health"]["panels"]), ["brief", "gaming"])
+
+print("-- les pauses disent pourquoi, et comment reprendre")
+
+# validate-arch ne regarde que les briques actives : ce test tient le contrat
+# des briques en pause, qui s'affichent elles aussi dans Santé.
+for p in (p for p in pipes if p.get("paused")):
+    h = p["health"]
+    check(f"{p['id']} : raison de la pause", bool(str(h.get("paused_reason") or "").strip()), True)
+    check(f"{p['id']} : date de la pause lisible",
+          ph.parse_ts(h.get("paused_since")) is not None, True)
+    check(f"{p['id']} : geste de reprise", bool(h.get("remediation")), True)
+check("la phrase de Strava se lit d'un trait",
+      ph.pause_sentence(by_id["strava_sync"]["health"]).startswith(
+          "En pause depuis le 25 août 2026 : les appels à l'API Strava"), True)
+
+print("-- le Miroir du soir est surveille sur sa propre table")
+
+mirror = by_id["daily_mirror_routine"]
+check("routine distante", mirror["remote"], True)
+check("jugee sur daily_mirror.generated_at",
+      (mirror["health"]["table"], mirror["health"]["date_column"]), ("daily_mirror", "generated_at"))
+check("seuil de 36 h (un passage par jour, un soir saute se voit)",
+      mirror["health"]["max_age_hours"], 36)
+check("alerte l'onglet Miroir du soir", mirror["health"]["panels"], ["evening"])
+
+print("-- le remede de la veille quotidienne ne presume plus de la cause")
+
+check("daily_digest ne renvoie plus d'office au quota Gemini",
+      by_id["daily_digest"]["health"]["remediation"].startswith("Ouvrir le dernier run"), True)
 
 print()
 if failures:

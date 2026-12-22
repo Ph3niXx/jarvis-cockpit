@@ -4,11 +4,15 @@ on:
   push:
     paths:
       - 'jarvis/spec.json'
+      - 'docs/specs/index.json'
+      - 'cockpit/nav.js'
       - 'scripts/validate_spec.py'
       - '.github/workflows/validate-spec.yml'
   pull_request:
     paths:
       - 'jarvis/spec.json'
+      - 'docs/specs/index.json'
+      - 'cockpit/nav.js'
       - 'scripts/validate_spec.py'
 
 jobs:

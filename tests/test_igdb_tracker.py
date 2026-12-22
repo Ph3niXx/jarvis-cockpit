@@ -1,4 +1,5 @@
-"""La garde anti-inondation du tracker jeux : should_emit_events est pure.
+"""Les fonctions pures du tracker jeux : la garde anti-inondation
+(should_emit_events) et les titres deja annonces (upcoming_igdb_ids).
 
 C'est l'invariant central du lot 1 : tant que la collection d'une franchise
 n'a pas ete parcourue au moins une fois, aucun evenement ne doit sortir —
@@ -12,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
-from igdb_tracker_sync import should_emit_events
+from igdb_tracker_sync import should_emit_events, upcoming_igdb_ids
 
 failures = 0
 
@@ -61,6 +62,31 @@ check("id absent d'un ensemble d'entiers => n'emet pas",
 # ── la valeur de retour est un booleen, pas un truthy ────────
 check("retour booleen (present)", should_emit_events(1, BOOTSTRAPPED) is True, True)
 check("retour booleen (absent)", should_emit_events(99, BOOTSTRAPPED) is False, True)
+
+# ── upcoming_igdb_ids : les titres deja annonces « a venir » ─
+# C'est ce qui autorise diff_game_events a dire « sorti » quand leur jour
+# tombe, meme apres un run manque. Seuls announced et date_announced comptent.
+TITLES = [
+    {"id": "t-a", "igdb_id": 101},
+    {"id": "t-b", "igdb_id": 102},
+    {"id": "t-c", "igdb_id": 103},
+    {"id": None, "igdb_id": 104},          # ligne illisible : ignoree
+]
+RELEASES = [
+    {"title_id": "t-a", "event_type": "announced"},
+    {"title_id": "t-b", "event_type": "date_announced"},
+    {"title_id": "t-c", "event_type": "cancelled"},      # pas une annonce
+    {"title_id": "t-c", "event_type": "released"},       # deja sorti : pas une annonce
+    {"title_id": "orphelin", "event_type": "announced"}, # titre inconnu
+    {"title_id": None, "event_type": "announced"},
+]
+check("annonces et dates annoncees retenues, le reste ignore",
+      upcoming_igdb_ids(RELEASES, TITLES), {101, 102})
+check("aucune annonce => ensemble vide", upcoming_igdb_ids([], TITLES), set())
+check("entrees nulles toleree", upcoming_igdb_ids(None, None), set())
+check("deux evenements du meme titre => un seul id",
+      upcoming_igdb_ids([{"title_id": "t-a", "event_type": "announced"},
+                         {"title_id": "t-a", "event_type": "date_announced"}], TITLES), {101})
 
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

@@ -1,16 +1,34 @@
 // App root — theme switcher + router
 const { useState, useEffect, useRef } = React;
 
+// Ctrl/Cmd+1..8 → saut direct vers ces 8 onglets, dans cet ordre. Le
+// libellé « Ctrl 1-8 » de KEYBOARD_SHORTCUTS (juste en dessous) suit cette
+// liste.
+const QUICK_PANELS = ["brief", "creator", "jobs", "mediatheque", "updates", "signals", "ideas", "top"];
+
+// Onglets sur lesquels le filtre « Récent · 24h » agit : le Brief et les six
+// flux de veille. Ailleurs, son bouton n'est pas affiché.
+const RECENT_FILTER_PANELS = new Set(["brief", "updates", "claude", "sport", "gaming_news", "anime", "news"]);
+// Choix explicite du filtre, conservé sans limite de durée. Les anciennes
+// clés (auto-activation et choix valable une heure) sont effacées au
+// démarrage.
+const RECENT_CHOICE_KEY = "cockpit-recent-choice";
+
 // Global keyboard shortcuts (PC/Mac). Anything panel-specific stays in the
 // panel file; this is only the top-level index.
+//
+// Ctrl+N et Ctrl+Maj+N n'atteignent jamais la page : Chrome, Edge et Firefox
+// les réservent (nouvelle fenêtre). La capture d'idée passe donc par Alt+N.
+// Les chiffres se lisent sur la touche physique (e.code) : en AZERTY, Ctrl+1
+// donne la touche « & ».
 const KEYBOARD_SHORTCUTS = [
-  { group: "Navigation", keys: ["Ctrl", "K"],         label: "Ouvrir la palette de commandes (nav, articles, Jarvis, idée)" },
-  { group: "Navigation", keys: ["Ctrl", "N"],         label: "Capture rapide (carnet)" },
-  { group: "Navigation", keys: ["Ctrl", "Shift", "N"], label: "Nouvelle idée avec modal (titre, description, libellés)" },
-  { group: "Navigation", keys: ["Ctrl", "1-8"],       label: "Aller au panel N (Brief, Top, Nouveautés, Signaux, Opportunités, Idées, Radar, Jarvis)" },
+  { group: "Navigation", keys: ["Ctrl", "K"],         label: "Palette : onglets, articles, wiki, nouvelle idée (flèches pour choisir, Entrée pour ouvrir)" },
+  { group: "Navigation", keys: ["Ctrl", "1-8"],       label: "Aller à l'onglet N (Brief, Once Upon a Nerd, Jobs Radar, Médiathèque, Veille IA, Signaux, Idées, Top), rangée des chiffres en AZERTY comme en QWERTY" },
   { group: "Navigation", keys: ["Ctrl", "B"],         label: "Replier / déplier la sidebar" },
   { group: "Navigation", keys: ["?"],                  label: "Afficher cette aide" },
   { group: "Navigation", keys: ["Échap"],              label: "Fermer un panneau / modale" },
+  { group: "Carnet d'idées", keys: ["Alt", "N"],       label: "Capture rapide, depuis n'importe quel onglet" },
+  { group: "Carnet d'idées", keys: ["Alt", "Maj", "N"], label: "Nouvelle idée sans quitter l'onglet (titre et #libellés)" },
   { group: "Carnet d'idées", keys: ["P"],              label: "Vue pipeline" },
   { group: "Carnet d'idées", keys: ["G"],              label: "Vue galerie" },
   { group: "Carnet d'idées", keys: ["#libellé"],       label: "Tagger l'idée pendant la capture" },
@@ -28,11 +46,11 @@ function ShortcutsOverlay({ open, onClose }) {
   });
   return (
     <div className="kbd-overlay" onClick={onClose}>
-      <div className="kbd-panel" onClick={(e) => e.stopPropagation()}>
+      <div className="kbd-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="kbd-title">
         <div className="kbd-head">
           <div className="kbd-eyebrow">Aide</div>
-          <h2 className="kbd-title">Raccourcis clavier</h2>
-          <p className="kbd-sub">PC : utilise <kbd>Ctrl</kbd>. Mac : <kbd>⌘</kbd> équivalent.</p>
+          <h2 className="kbd-title" id="kbd-title">Raccourcis clavier</h2>
+          <p className="kbd-sub">PC : <kbd>Ctrl</kbd> et <kbd>Alt</kbd>. Mac : <kbd>⌘</kbd> et <kbd>⌥</kbd>.</p>
         </div>
         {Object.entries(groups).map(([groupName, items]) => (
           <div key={groupName} className="kbd-group">
@@ -96,17 +114,71 @@ class PanelErrorBoundary extends React.Component {
   }
 }
 
-function Stub({ id, theme, onBack }) {
-  return (
-    <div className="stub">
-      <span className="stub-kicker">Panel {id}</span>
-      <h2 className="stub-title">Ce panel reste à designer</h2>
-      <p className="stub-body">
-        Cette itération se concentre sur le Brief du jour (la home). Les autres panels garderont la même grammaire visuelle — même hiérarchie, mêmes composants — une fois qu'on aura validé la direction.
-      </p>
-      <button className="btn btn--ghost stub-back" onClick={onBack}>← Retour au Brief</button>
-    </div>
-  );
+// ── Routage ──────────────────────────────────────────────────────────
+// Un onglet existe s'il est déclaré dans la sidebar (cockpit/nav.js, source
+// unique). Tout autre id (ancien favori #jarvis, #opps, #music, #recos,
+// #challenges, faute de frappe, reste d'un retour OAuth, bouton resté vers
+// un onglet retiré) ramène au Brief.
+function isKnownPanel(id) {
+  return !!id && (window.COCKPIT_NAV || []).some(g => (g.items || []).some(it => it.id === id));
+}
+
+// "#wiki/slug-x" → { panel: "wiki", sub: "slug-x" } ; "#gaming" → { panel: "gaming", sub: null }.
+function readPanelHash() {
+  const h = (window.location.hash || "").replace(/^#/, "").trim();
+  const slashIdx = h.indexOf("/");
+  if (slashIdx > 0) return { panel: h.slice(0, slashIdx), sub: h.slice(slashIdx + 1) };
+  return { panel: h || null, sub: null };
+}
+
+// Réécrit un hash inconnu en #brief sans créer d'entrée d'historique : un
+// rechargement ne doit pas y revenir. replaceState ne déclenche pas hashchange.
+function resetUnknownHash() {
+  try { window.history.replaceState(window.history.state, "", "#brief"); } catch {}
+}
+
+// Résolution id → composant d'onglet. Rendue À L'INTÉRIEUR de
+// <PanelErrorBoundary> : un composant absent (script non chargé ou non
+// compilé par Babel) lève une ReferenceError ici, que la frontière change en
+// carte d'erreur. Résolue dans App, la même erreur démontait toute
+// l'application et laissait une page blanche.
+function PanelContent({ id, data, theme, onNavigate, recentOnly, setRecentOnly }) {
+  if (id === "brief") return <Home theme={theme} data={data} onNavigate={onNavigate} recentOnly={recentOnly} setRecentOnly={setRecentOnly} />;
+  if (id === "evening") return <PanelEvening data={data} onNavigate={onNavigate} />;
+  if (id === "top") return <PanelTop data={data} onNavigate={onNavigate} />;
+  if (id === "review") return <PanelReview data={data} onNavigate={onNavigate} />;
+  if (id === "signals") return <PanelSignals data={data} onNavigate={onNavigate} />;
+  if (id === "atlas") return <PanelAtlas data={data} onNavigate={onNavigate} />;
+  if (id === "radar") return <PanelRadar data={data} onNavigate={onNavigate} />;
+  if (id === "wiki") return <PanelWiki data={data} onNavigate={onNavigate} />;
+  if (id === "ideas") return <PanelIdeas data={data} onNavigate={onNavigate} />;
+  if (id === "veille-outils") return <PanelVeilleOutils data={data} onNavigate={onNavigate} />;
+  if (id === "jobs") return <PanelJobsRadar data={data} onNavigate={onNavigate} />;
+  if (id === "creator") return <PanelCreator data={data} onNavigate={onNavigate} />;
+  if (id === "week") return <PanelWeek data={data} onNavigate={onNavigate} />;
+  if (id === "jarvis-lab") return <PanelJarvisLab data={data} onNavigate={onNavigate} />;
+  if (id === "profile") return <PanelProfile data={data} onNavigate={onNavigate} />;
+  if (id === "perf") return <PanelForme data={data} onNavigate={onNavigate} />;
+  if (id === "gaming") return <PanelGaming data={data} onNavigate={onNavigate} />;
+  if (id === "mediatheque") return <PanelMediatheque data={data} onNavigate={onNavigate} />;
+  if (id === "sante") return <PanelSante data={data} onNavigate={onNavigate} />;
+  if (id === "stacks") return <PanelStacks data={data} onNavigate={onNavigate} />;
+  if (id === "history") return <PanelHistory data={data} onNavigate={onNavigate} />;
+  if (id === "search") return <PanelSearch data={data} onNavigate={onNavigate} />;
+  if (id === "updates")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="VEILLE_DATA" title="Veille IA" actorsLabel="labos + éditeurs" prodSection={null} />;
+  if (id === "claude")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="CLAUDE_DATA" title="Claude" actorsLabel="canaux Anthropic" categoryLabel="Source" typeLabel="Format" prodSection={null} />;
+  if (id === "sport")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="SPORT_DATA" title="Sport" showActors={false} categoryLabel="Discipline" typeLabel="Format" prodSection={null} />;
+  if (id === "gaming_news")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="GAMING_DATA" title="Gaming" showActors={false} categoryLabel="Rubrique" typeLabel="Format" prodSection={null} />;
+  if (id === "anime")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="ANIME_DATA" title="Anime / Ciné / Séries" showActors={false} categoryLabel="Statut" typeLabel="Format" prodSection={{ kicker: "Prochaines sorties", title: "Animes + films + séries à venir" }} prodTableMode={true} />;
+  if (id === "news")
+    return <PanelVeille data={data} onNavigate={onNavigate} corpus="NEWS_DATA" title="Actualités" showActors={false} categoryLabel="Zone" typeLabel="Rubrique" prodSection={null} />;
+  // Déclaré dans nav.js mais sans route ici : la frontière affiche l'erreur.
+  throw new Error(`Aucune route pour l'onglet « ${id} » dans cockpit/app.jsx`);
 }
 
 // ── Bandeau santé des pipelines ──────────────────────────────────────
@@ -142,7 +214,7 @@ function PipelineHealthBanner({ panelId, rows, onNavigate }) {
 
   // Le Brief est le point de passage quotidien : il porte TOUTES les pannes,
   // pas seulement celles de son domaine. Ailleurs, on garde le filtrage
-  // contextuel — un bandeau Strava sur l'onglet Musique serait du bruit.
+  // contextuel : un bandeau Strava sur l'onglet Gaming serait du bruit.
   //
   // Sans ça, une alerte n'atteint que l'onglet propriétaire du pipeline en
   // panne — c'est-à-dire, très exactement, l'onglet que la panne a fait
@@ -303,22 +375,16 @@ function PanelError({ id, err, onRetry }) {
 function App() {
   const [activePanel, setActivePanel] = useState(() => {
     try {
-      const h = (window.location.hash || "").replace(/^#/, "").trim();
-      if (!h) return "brief";
+      const { panel, sub } = readPanelHash();
+      if (!panel) return "brief";
+      if (!isKnownPanel(panel)) { resetUnknownHash(); return "brief"; }
       // Compound deep-links like `#wiki/slug-x`: route to the panel and stash
       // the sub-id so the panel can consume it at mount. panel-wiki.jsx reads
       // `wiki-open-entry` from localStorage to auto-open the detail view.
-      const slashIdx = h.indexOf("/");
-      if (slashIdx > 0) {
-        const panel = h.slice(0, slashIdx);
-        const subId = h.slice(slashIdx + 1);
-        if (panel === "wiki" && subId) {
-          try { localStorage.setItem("wiki-open-entry", decodeURIComponent(subId)); } catch {}
-          return "wiki";
-        }
-        return panel;
+      if (panel === "wiki" && sub) {
+        try { localStorage.setItem("wiki-open-entry", decodeURIComponent(sub)); } catch {}
       }
-      return h;
+      return panel;
     } catch {}
     return "brief";
   });
@@ -336,31 +402,39 @@ function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [showKbdFab, setShowKbdFab] = useState(true);
   const [cpOpen, setCpOpen] = useState(false);
+  // "search" (palette complète) ou "idea" (Alt+Maj+N : saisie d'une idée).
+  const [cpMode, setCpMode] = useState("search");
+  // Filtre « Récent · 24h » : il ne s'active plus jamais tout seul (il
+  // s'allumait sur 61 % des chargements et vidait des blocs du Brief sans
+  // rien dire). Seul un clic le change, et ce choix est gardé tel quel.
   const [recentOnly, setRecentOnly] = useState(() => {
     try {
-      const explicit = Number(localStorage.getItem("cockpit-recent-explicit"));
-      const explicitFresh = Number.isFinite(explicit) && explicit > 0 && (Date.now() - explicit) < 3600 * 1000;
-      if (explicitFresh) {
-        return localStorage.getItem("filter-recent-only") === "1";
-      }
-      const lastVisit = Number(localStorage.getItem("cockpit-last-visit-ts"));
-      if (Number.isFinite(lastVisit) && lastVisit > 0) {
-        const diff = Date.now() - lastVisit;
-        if (diff > 30 * 60 * 1000 && diff < 18 * 3600 * 1000) {
-          if (!window.__recentAutoTracked) {
-            window.__recentAutoTracked = true;
-            try { window.track && window.track("recent_filter_auto_on", { reason: "recent_visit" }); } catch {}
-          }
-          return true;
-        }
-      }
-      return false;
+      localStorage.removeItem("cockpit-recent-explicit");
+      localStorage.removeItem("filter-recent-only");
+      return localStorage.getItem(RECENT_CHOICE_KEY) === "1";
     } catch { return false; }
   });
+  const chooseRecent = (v) => setRecentOnly(prev => {
+    const next = typeof v === "function" ? !!v(prev) : !!v;
+    try { localStorage.setItem(RECENT_CHOICE_KEY, next ? "1" : "0"); } catch {}
+    return next;
+  });
   useEffect(() => {
-    try { localStorage.setItem("filter-recent-only", recentOnly ? "1" : "0"); } catch {}
     document.documentElement.dataset.filterRecent = recentOnly ? "1" : "0";
   }, [recentOnly]);
+  // Barre d'onglets mobile : les 4 onglets les plus ouverts sur cet appareil,
+  // calculés UNE fois par session. Recalculés à chaque navigation, ils
+  // changeraient de place sous le pouce.
+  const favorites = React.useMemo(() => {
+    const cn = window.cockpitNav;
+    if (!cn) return ["brief", "creator", "jobs", "mediatheque"];
+    try { return cn.barOrder(cn.topPanels(cn.openCounts(), { n: 4 })); }
+    catch { return cn.DEFAULT_FAVORITES.slice(); }
+  }, []);
+  // Origine de la prochaine navigation (sidebar, barre, palette, raccourci,
+  // lien d'un onglet, historique du navigateur), lue par l'effet de
+  // télémétrie section_opened.
+  const navViaRef = useRef(null);
   const [themeId, setThemeId] = useState(() => {
     try {
       const stored = localStorage.getItem("cockpit-theme");
@@ -400,16 +474,35 @@ function App() {
     return () => clearInterval(id);
   }, [themeId]);
 
-  const handleNavigate = (id) => {
-    setActivePanel(id);
+  // `via` dit d'où vient la navigation (télémétrie) : "sidebar", "barre",
+  // "palette", "raccourci" ; par défaut "lien" (bouton ou carte d'un onglet,
+  // qui appellent onNavigate(id) sans second argument). `opts.wikiSlug`
+  // ouvre directement une fiche du wiki.
+  const handleNavigate = (id, via, opts) => {
+    // Même règle que pour l'URL : un id absent de la sidebar ramène au Brief.
+    const target = isKnownPanel(id) ? id : "brief";
+    navViaRef.current = typeof via === "string" ? via : "lien";
+    if (target === "wiki" && opts && opts.wikiSlug) {
+      try { localStorage.setItem("wiki-open-entry", String(opts.wikiSlug)); } catch {}
+      // Déjà sur le Wiki : on remonte l'onglet pour qu'il lise la fiche.
+      if (activePanel === "wiki") setDataVersion(v => v + 1);
+    }
+    setActivePanel(target);
     setSbMobileOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
-    try { window.location.hash = id; } catch {}
+    try { window.location.hash = target; } catch {}
     // `section_opened` n'est PLUS émis ici : voir l'effet sur [activePanel]
     // plus bas. Émettre depuis handleNavigate ne comptait que les clics, donc
     // jamais l'écran d'atterrissage.
     // Tier 2 lazy load happens in the effect below — triggering on every
     // activePanel change including the first mount (deep-linked refresh).
+  };
+
+  // Une idée vient d'être créée depuis la palette : le Carnet la montrera à
+  // sa prochaine ouverture ; s'il est affiché, on le recharge tout de suite.
+  const refreshIdeas = () => {
+    try { window.cockpitDataLoader && window.cockpitDataLoader.invalidateCache && window.cockpitDataLoader.invalidateCache("ideas"); } catch {}
+    if (activePanel === "ideas") setRetryTick(t => t + 1);
   };
 
   // Télémétrie d'ouverture de panel.
@@ -424,19 +517,35 @@ function App() {
   // Le champ `entry` distingue les deux régimes sans casser l'historique :
   // les lignes antérieures n'ont pas de `entry` et restent comparables aux
   // futures `entry='nav'`.
+  //
+  // `via` (navigation seulement) dit d'où vient le clic : c'est la mesure
+  // d'adoption de la barre d'onglets mobile et de la palette. `restored`
+  // marque un atterrissage sur le dernier onglet utilisé (application
+  // installée, cf. lib/bootstrap.js).
+  //
+  // Le même effet tient le compteur d'ouvertures de l'appareil (barre mobile,
+  // liste par défaut de la palette) et le dernier onglet utilisé.
   const firstPanelRef = useRef(true);
   useEffect(() => {
-    const entry = firstPanelRef.current ? "landing" : "nav";
+    const landing = firstPanelRef.current;
     firstPanelRef.current = false;
-    try { window.track && window.track("section_opened", { section: activePanel, entry }); } catch {}
+    const payload = { section: activePanel, entry: landing ? "landing" : "nav" };
+    if (!landing) payload.via = navViaRef.current || "autre";
+    if (landing && window.__cockpitRestoredPanel && window.__cockpitRestoredPanel === activePanel) payload.restored = true;
+    navViaRef.current = null;
+    try { window.track && window.track("section_opened", payload); } catch {}
+    try {
+      const cn = window.cockpitNav;
+      if (cn) { cn.noteOpen(activePanel); cn.rememberPanel(activePanel); }
+    } catch {}
   }, [activePanel]);
 
   // Tier 2 lazy load: fires whenever activePanel changes or retry is
-  // requested. Covers deep-link refreshes (#music, #perf…) — the panel
+  // requested. Covers deep-link refreshes (#perf, #gaming…): the panel
   // never renders against untouched fake *_DATA globals: we either
   // show a loader until real data arrives, or an error with retry.
   //
-  // Tier 1-only panels (brief/top/week/jarvis/search) don't go through
+  // Tier 1-only panels (brief/top/week/search) don't go through
   // this path (their data is already populated by bootTier1 before
   // React mounts).
   useEffect(() => {
@@ -481,88 +590,111 @@ function App() {
   };
 
   // Hash deep-link: sync browser hash → activePanel (back/forward nav).
-  // Supports compound links like `#wiki/slug-x` — same parsing as the
-  // initial-state reader.
+  // Supports compound links like `#wiki/slug-x`: same parsing and same
+  // unknown-id rule as the initial-state reader.
   useEffect(() => {
     const onHash = () => {
-      const h = (window.location.hash || "").replace(/^#/, "").trim();
-      if (!h) return;
-      const slashIdx = h.indexOf("/");
-      if (slashIdx > 0) {
-        const panel = h.slice(0, slashIdx);
-        const subId = h.slice(slashIdx + 1);
-        if (panel === "wiki" && subId) {
-          try { localStorage.setItem("wiki-open-entry", decodeURIComponent(subId)); } catch {}
-          if (panel !== activePanel) setActivePanel(panel);
-          return;
-        }
-        if (panel !== activePanel) setActivePanel(panel);
+      const { panel, sub } = readPanelHash();
+      if (!panel) return;
+      if (!isKnownPanel(panel)) {
+        resetUnknownHash();
+        if (activePanel !== "brief") { navViaRef.current = "historique"; setActivePanel("brief"); }
         return;
       }
-      if (h !== activePanel) setActivePanel(h);
+      if (panel === "wiki" && sub) {
+        try { localStorage.setItem("wiki-open-entry", decodeURIComponent(sub)); } catch {}
+      }
+      if (panel !== activePanel) { navViaRef.current = "historique"; setActivePanel(panel); }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [activePanel]);
 
-  // Cmd/Ctrl+K → ouvre la command palette (modale unifiée)
+  // ── Raccourcis clavier globaux : un seul écouteur ──
+  // L'écouteur est posé une fois ; il lit l'état courant dans kbdStateRef.
+  // handleNavigate n'utilise que des setters et des refs : la version du
+  // premier rendu reste valable. Chaque branche ignore AltGr (Ctrl+Alt sous
+  // Windows), qui sert à taper # { [ en AZERTY.
+  const kbdStateRef = useRef({});
+  kbdStateRef.current = { activePanel, shortcutsOpen, sbMobileOpen };
+
+  // Alt+N : capture rapide du Carnet. Alt+Maj+N : nouvelle idée sans quitter
+  // l'onglet (palette en mode idée), ou la fenêtre complète du Carnet si
+  // celui-ci est affiché et l'expose.
+  const openIdeaCapture = (detailed) => {
+    const st = kbdStateRef.current;
+    if (detailed) {
+      if (st.activePanel === "ideas" && typeof window.__ideasOpenCreate === "function") {
+        try { window.__ideasOpenCreate(); } catch {}
+        return;
+      }
+      setCpMode("idea");
+      setCpOpen(true);
+      return;
+    }
+    const focus = () => { try { window.__ideasFocusCapture && window.__ideasFocusCapture(); } catch {} };
+    if (st.activePanel === "ideas") { focus(); return; }
+    handleNavigate("ideas", "raccourci");
+    // Le Carnet se charge à la demande : on attend qu'il soit monté (4 s au
+    // plus) au lieu d'un délai fixe qui tombait avant la fin du chargement.
+    let tries = 0;
+    const wait = () => {
+      if (window.__ideasFocusCapture || tries++ >= 40) { focus(); return; }
+      setTimeout(wait, 100);
+    };
+    setTimeout(wait, 50);
+  };
+
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      const st = kbdStateRef.current;
+      const t = e.target;
+      const tag = (t && t.tagName || "").toLowerCase();
+      const inInput = tag === "input" || tag === "textarea" || tag === "select" || !!(t && t.isContentEditable);
+      const mod = e.ctrlKey || e.metaKey;
+      const key = (e.key || "").toLowerCase();
+
+      // Ctrl/Cmd+K : la palette, même depuis un champ de saisie.
+      if (mod && !e.altKey && !e.shiftKey && (e.code === "KeyK" || key === "k")) {
         e.preventDefault();
+        setCpMode("search");
         setCpOpen(true);
+        return;
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // Cmd/Ctrl+N (global) → navigate to ideas & focus capture input.
-  // When we're already on the ideas panel, the panel's own listener
-  // focuses the input directly.
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n" && !e.shiftKey && !e.altKey) {
-        const tag = (e.target && e.target.tagName || "").toLowerCase();
-        if (tag === "input" || tag === "textarea") return;
-        if (activePanel === "ideas") return; // panel listener takes over
-        e.preventDefault();
-        handleNavigate("ideas");
-        setTimeout(() => {
-          try { window.__ideasFocusCapture && window.__ideasFocusCapture(); } catch {}
-        }, 120);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [activePanel]);
-
-  // Ctrl/Cmd+1..8 → jump to the first 8 main panels (matches the
-  // sidebar order of the core sections).
-  const QUICK_PANELS = ["brief", "top", "updates", "signals", "opps", "ideas", "radar", "jarvis"];
-  useEffect(() => {
-    const onKey = (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-      const n = Number(e.key);
-      if (!Number.isInteger(n) || n < 1 || n > QUICK_PANELS.length) return;
-      const tag = (e.target && e.target.tagName || "").toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
-      e.preventDefault();
-      handleNavigate(QUICK_PANELS[n - 1]);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // Ctrl/Cmd+B → toggle sidebar rail (delegates to the sidebar component,
-  // which owns the collapsed state).
-  useEffect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b" && !e.shiftKey && !e.altKey) {
-        const tag = (e.target && e.target.tagName || "").toLowerCase();
-        if (tag === "input" || tag === "textarea") return;
+      // Ctrl/Cmd+B : rail de la sidebar (état tenu par la sidebar).
+      if (mod && !e.altKey && !e.shiftKey && (e.code === "KeyB" || key === "b")) {
+        if (inInput) return;
         e.preventDefault();
         try { window.__cockpitToggleSidebar && window.__cockpitToggleSidebar(); } catch {}
+        return;
+      }
+      // Ctrl/Cmd+1..8 : touche physique, donc AZERTY compris.
+      if (mod && !e.altKey) {
+        const n = window.cockpitNav ? window.cockpitNav.digitFromCode(e.code) : null;
+        if (n && n <= QUICK_PANELS.length) {
+          if (inInput) return;
+          e.preventDefault();
+          handleNavigate(QUICK_PANELS[n - 1], "raccourci");
+          return;
+        }
+      }
+      // Alt+N / Alt+Maj+N (Option+N sur Mac donne une touche morte : e.code).
+      if (e.altKey && !mod && (e.code === "KeyN" || key === "n")) {
+        if (inInput) return;
+        e.preventDefault();
+        openIdeaCapture(e.shiftKey);
+        return;
+      }
+      // ? : aide. Échap : referme l'aide et le tiroir mobile.
+      if (e.key === "?" && !mod && !e.altKey) {
+        if (inInput) return;
+        e.preventDefault();
+        setShortcutsOpen(prev => !prev);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (st.shortcutsOpen) { e.preventDefault(); setShortcutsOpen(false); }
+        if (st.sbMobileOpen) setSbMobileOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -585,26 +717,6 @@ function App() {
       setShowKbdFab(days < 7);
     } catch { setShowKbdFab(true); }
   }, []);
-
-  // "?" → ouvre l'overlay d'aide | Escape → referme tout overlay/modale
-  useEffect(() => {
-    const onKey = (e) => {
-      const tag = (e.target && e.target.tagName || "").toLowerCase();
-      const inInput = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
-      if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (inInput) return;
-        e.preventDefault();
-        setShortcutsOpen(prev => !prev);
-        return;
-      }
-      if (e.key === "Escape") {
-        if (shortcutsOpen) { e.preventDefault(); setShortcutsOpen(false); }
-        if (sbMobileOpen) setSbMobileOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [shortcutsOpen, sbMobileOpen]);
 
   // Global link_clicked telemetry (delegated to capture a[target="_blank"]).
   useEffect(() => {
@@ -632,49 +744,18 @@ function App() {
     content = <PanelLoader key={`loader:${activePanel}:${retryTick}`} id={activePanel} />;
   } else if (isTier2 && status && typeof status === "object" && status.error) {
     content = <PanelError key={`err:${activePanel}:${retryTick}`} id={activePanel} err={status.error} onRetry={retryActivePanel} />;
-  } else if (activePanel === "brief") content = <Home key={panelKey} theme={theme} data={data} onNavigate={handleNavigate} recentOnly={recentOnly} setRecentOnly={setRecentOnly} />;
-  else if (activePanel === "evening") content = <PanelEvening key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "top") content = <PanelTop key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "review") content = <PanelReview key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "signals") content = <PanelSignals key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "atlas") content = <PanelAtlas key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "radar") content = <PanelRadar key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "recos") content = <PanelRecos key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "challenges") content = <PanelChallenges key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "wiki") content = <PanelWiki key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "opps") content = <PanelOpportunities key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "ideas") content = <PanelIdeas key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "veille-outils") content = <PanelVeilleOutils key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "jobs") content = <PanelJobsRadar key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "creator") content = <PanelCreator key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "week") content = <PanelWeek key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "jarvis") content = <PanelJarvis key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "jarvis-lab") content = <PanelJarvisLab key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "profile") content = <PanelProfile key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "perf") content = <PanelForme key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "music") content = <PanelMusique key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "gaming") content = <PanelGaming key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "mediatheque") content = <PanelMediatheque key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "sante") content = <PanelSante key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "stacks") content = <PanelStacks key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "history") content = <PanelHistory key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "search") content = <PanelSearch key={panelKey} data={data} onNavigate={handleNavigate} />;
-  else if (activePanel === "updates")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="VEILLE_DATA" title="Veille IA" actorsLabel="labos + éditeurs" prodSection={null} />;
-  else if (activePanel === "claude")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="CLAUDE_DATA" title="Claude" actorsLabel="canaux Anthropic" categoryLabel="Source" typeLabel="Format" prodSection={null} />;
-  else if (activePanel === "sport")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="SPORT_DATA" title="Sport" showActors={false} categoryLabel="Discipline" typeLabel="Format" prodSection={null} />;
-  else if (activePanel === "gaming_news")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="GAMING_DATA" title="Gaming" showActors={false} categoryLabel="Rubrique" typeLabel="Format" prodSection={null} />;
-  else if (activePanel === "anime")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="ANIME_DATA" title="Anime / Ciné / Séries" showActors={false} categoryLabel="Statut" typeLabel="Format" prodSection={{ kicker: "Prochaines sorties", title: "Animes + films + séries à venir" }} prodTableMode={true} />;
-  else if (activePanel === "news")
-    content = <PanelVeille key={panelKey} data={data} onNavigate={handleNavigate} corpus="NEWS_DATA" title="Actualités" showActors={false} categoryLabel="Zone" typeLabel="Rubrique" prodSection={null} />;
-  else content = <Stub id={activePanel} theme={theme} onBack={() => setActivePanel("brief")} />;
+  } else {
+    // Le composant de l'onglet est résolu par PanelContent, donc à
+    // l'intérieur de <PanelErrorBoundary> (voir sa définition plus haut).
+    content = <PanelContent key={panelKey} id={activePanel} data={data} theme={theme} onNavigate={handleNavigate} recentOnly={recentOnly} setRecentOnly={chooseRecent} />;
+  }
+
+  const showRecentToggle = RECENT_FILTER_PANELS.has(activePanel);
+  const TabBar = window.MobileTabBar || null;
+  const openPalette = (mode) => { setCpMode(mode === "idea" ? "idea" : "search"); setSbMobileOpen(false); setCpOpen(true); };
 
   return (
-    <div className={`app ${sbMobileOpen ? "is-sb-mobile-open" : ""}`}>
+    <div className={`app ${sbMobileOpen ? "is-sb-mobile-open" : ""} ${showRecentToggle ? "has-recent-toggle" : ""}`}>
       <a
         href="#main-content"
         className="skip-link"
@@ -688,13 +769,15 @@ function App() {
         className="sb-mobile-trigger"
         onClick={() => setSbMobileOpen(v => !v)}
         aria-label={sbMobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
+        aria-controls="cockpit-sidebar"
+        aria-expanded={sbMobileOpen}
       >
         <span /><span /><span />
       </button>
       {sbMobileOpen && (
         <div className="sb-mobile-backdrop" onClick={() => setSbMobileOpen(false)} />
       )}
-      <Sidebar theme={theme} activeId={activePanel} onSelect={handleNavigate} data={data} onThemeChange={(id) => { try { localStorage.setItem("cockpit-theme-explicit", "1"); } catch {} setThemeId(id); }} mobileOpen={sbMobileOpen} onMobileClose={() => setSbMobileOpen(false)} />
+      <Sidebar theme={theme} activeId={activePanel} onSelect={handleNavigate} data={data} onThemeChange={(id) => { try { localStorage.setItem("cockpit-theme-explicit", "1"); } catch {} setThemeId(id); }} mobileOpen={sbMobileOpen} onMobileClose={() => setSbMobileOpen(false)} onOpenPalette={() => openPalette("search")} />
       <main className="main" id="main-content" tabIndex="-1">
         <PipelineHealthBanner panelId={activePanel} rows={data && data.pipeline_health} onNavigate={handleNavigate} />
         <PanelErrorBoundary panelId={activePanel}>{content}</PanelErrorBoundary>
@@ -702,22 +785,40 @@ function App() {
       <ShortcutsOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <CommandPalette
         open={cpOpen}
+        mode={cpMode}
         onClose={() => setCpOpen(false)}
         data={data}
-        onNavigate={(id) => { handleNavigate(id); setCpOpen(false); }}
+        activePanel={activePanel}
+        onNavigate={(id, opts) => { handleNavigate(id, "palette", opts); setCpOpen(false); }}
+        onIdeaCreated={refreshIdeas}
       />
-      <button
-        className={`recent-toggle ${recentOnly ? "is-active" : ""}`}
-        onClick={() => {
-          setRecentOnly(v => !v);
-          try { localStorage.setItem("cockpit-recent-explicit", String(Date.now())); } catch {}
-        }}
-        title={recentOnly ? "Voir tout" : "Voir seulement ce qui a changé depuis hier"}
-        aria-pressed={recentOnly}
-      >
-        <Icon name="clock" size={12} stroke={1.75} />
-        {recentOnly ? "Récent · 24h" : "Tout"}
-      </button>
+      {/* Filtre « Récent · 24h » : affiché seulement là où il agit (Brief et
+          flux de veille). Bouton bascule à libellé fixe : aria-pressed dit
+          s'il est actif. En bas à gauche du contenu sur ordinateur, dans la
+          bande du haut sur téléphone : il ne recouvre plus « Tout marqué lu ». */}
+      {showRecentToggle && (
+        <button
+          type="button"
+          className={`recent-toggle ${recentOnly ? "is-active" : ""}`}
+          onClick={() => chooseRecent(v => !v)}
+          title={recentOnly ? "Filtre actif : seuls les éléments de moins de 24 h sont affichés. Cliquer pour tout voir." : "Ne montrer que les éléments de moins de 24 h"}
+          aria-pressed={recentOnly}
+        >
+          <Icon name="clock" size={12} stroke={1.75} />
+          Récent · 24h
+        </button>
+      )}
+      {/* Barre d'onglets mobile (components-mobile.jsx) : lue sur window pour
+          qu'un script manquant retire la barre au lieu de casser la coquille. */}
+      {TabBar && (
+        <TabBar
+          ids={favorites}
+          activeId={activePanel}
+          onSelect={(id) => handleNavigate(id, "barre")}
+          onMore={() => setSbMobileOpen(true)}
+          moreOpen={sbMobileOpen}
+        />
+      )}
       {showKbdFab && (
         <button
           className="kbd-fab"

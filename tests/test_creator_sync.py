@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
 from creator_sync import (assign_episodes, episode_in_assets, episode_rows, missing_rows, post_rows, public_rows,
-                          reading_row, tiktok_counts, tiktok_followers, youtube_counts, youtube_followers)
+                          reading_row, tally_lines, tiktok_counts, tiktok_followers, whole_number, youtube_counts,
+                          youtube_followers)
 
 failures = 0
 
@@ -76,6 +77,15 @@ missing = missing_rows(stored, [youtube], datetime(2026, 9, 9, tzinfo=timezone.u
 check("un post supprime de Buffer passe en missing ; un post hors fenetre gratuite reste tel quel",
       [(m["post_id"], m["status"]) for m in missing], [("gone", "missing")])
 check("meme jeu de cles pour posts et posts disparus", sorted(missing[0]), sorted(posts[0]))
+# Un post publié que Buffer ne liste plus (ménage dans Buffer, vieux posts plus
+# renvoyés) reste publié : « supprimé » masquerait ses vues dans l'onglet.
+published = [{"post_id": "out", "episode": "002-jjk-sukuna", "network": "tiktok", "status": "sent",
+              "due_at": "2026-10-09T16:30:00+00:00", "sent_at": "2026-10-09T16:32:59.658+00:00",
+              "url": "https://tiktok.com/@x/video/3", "error": None},
+             {"post_id": "queued", "episode": "002-jjk-sukuna", "network": "instagram", "status": "scheduled",
+              "due_at": "2026-10-09T22:30:00+00:00", "sent_at": None, "url": None, "error": None}]
+check("un post publie absent de Buffer n'est jamais retrograde en missing ; un post programme oui",
+      [(m["post_id"], m["status"]) for m in missing_rows(published, [], None, NOW)], [("queued", "missing")])
 
 # ── Releves ──────────────────────────────────────────────────────
 SENT = "2026-10-08T16:32:56.860Z"
@@ -121,6 +131,23 @@ check("YouTube : vues et j'aime du lecteur",
       youtube_counts('{"videoDetails":{"viewCount":"32"}} ... "likeCount":"2"'),
       {"views": 32, "likes": 2, "comments": None, "shares": None, "saves": None})
 check("YouTube : page sans compteur", youtube_counts("<html></html>"), None)
+# Le piège du 2026-11-24 : la page servie aux runners n'a ni videoDetails ni
+# microformat, seulement le compteur formaté de la vue liste. « 953 » passait,
+# « 1,022 » non : plus un seul relevé public au-delà de 999 vues.
+RUNNER_PAGE = ('{"listItemViewCountViewModel":{"viewCount":"1,022","type":"LIST_ITEM_VIEW_COUNT_TYPE_TOTAL_VIEWS"}},'
+               '{"listItemLikeCountViewModel":{"valueIfLiked":"49","valueIfDisliked":"48","valueIfIndifferent":"48"}}')
+check("YouTube : compteur formate avec virgule (1,022) et j'aime du bouton",
+      youtube_counts(RUNNER_PAGE), {"views": 1022, "likes": 48, "comments": None, "shares": None, "saves": None})
+check("YouTube : separateur espace, espace insecable ou point (1 022)",
+      [youtube_counts(f'"viewCount":"1{sep}022"')["views"] for sep in (" ", "\u00a0", "\u202f", ".")],
+      [1022, 1022, 1022, 1022])
+check("YouTube : le chiffre brut de videoDetails donne le meme nombre que le formate",
+      youtube_counts('"viewCount":"1022" ... "viewCount":"1,022"')["views"], 1022)
+check("YouTube : un compteur abrege (1.2K) n'est pas un chiffre", youtube_counts('"viewCount":"1.2K"'), None)
+check("YouTube : j'aime du microformat prioritaire sur le bouton",
+      youtube_counts('"viewCount":"12,345" "likeCount":"1,204" "valueIfIndifferent":"1,200"')["likes"], 1204)
+check("chiffres et separateurs", [whole_number("1,022"), whole_number("1 022"), whole_number("12"), whole_number("")],
+      [1022, 1022, 12, None])
 
 asked = []
 
@@ -138,11 +165,21 @@ fresh_tt = node("t1", "tiktok", "2026-10-08T16:30:00.000Z", status="sent", sent=
 fresh_tt["externalLink"] = "https://tiktok.com/@x/video/2"
 ig = node("i1", "instagram", "2026-10-08T22:30:00.000Z", status="sent", sent="2026-10-08T22:31:00.000Z")
 ig["externalLink"] = "https://instagram.com/p/x"
-rows = public_rows([fresh_yt, old_tt, fresh_tt, ig, youtube], NOW, fetch=fake_fetch, pause=0)
+tally = {}
+rows = public_rows([fresh_yt, old_tt, fresh_tt, ig, youtube], NOW, fetch=fake_fetch, pause=0, tally=tally)
 check("compteurs publics : posts publies des 14 derniers jours, TikTok et YouTube seulement",
       asked, ["youtube", "tiktok"])
 check("une page illisible ne donne pas de ligne", [r["post_id"] for r in rows], ["y1"])
 check("releve date de la collecte", rows[0]["read_at"], NOW.isoformat())
+check("pages demandees et illisibles comptees par reseau", tally, {"youtube": [1, 0], "tiktok": [1, 1]})
+check("journal : une ligne par reseau", tally_lines(tally),
+      ["[public] tiktok : 1 page illisible sur 1", "[public] youtube : 0 page illisible sur 1"])
+check("journal : avertissement GitHub quand aucune page d'un reseau n'est lisible",
+      tally_lines({"youtube": [14, 14], "tiktok": [14, 3]}), [
+          "[public] tiktok : 3 pages illisibles sur 14",
+          "[public] youtube : 14 pages illisibles sur 14",
+          "::warning title=Compteurs publics youtube::aucune des 14 pages n'a pu être lue, "
+          "le format de la page a sans doute changé"])
 
 if failures:
     print(f"\n{failures} echec(s)")

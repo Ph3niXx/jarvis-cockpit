@@ -1,18 +1,23 @@
 // ═══════════════════════════════════════════════════════════════
-// PANEL GAMING — cross-platform (Steam + PSN + Xbox + Riot)
+// PANEL GAMING · cross-platform (Steam + PSN + Xbox)
 // ─────────────────────────────────────────────
-// Hero : last session + 4 plateformes
+// Hero : last session + date du relevé Steam + 3 plateformes
+// À venir : sorties des licences suivies (Envie / vu / ne plus suivre)
+// Ma bibliothèque : statuts déclarés, posés en un geste sur la carte,
+//   suggestions de tri « En cours ? », « Presque fini ? », « Lâché ? »
 // §1 En cours — cards avec progression HLTB
-// Ma bibliothèque — statuts déclarés (remplace backlog/abandonnés/top, lot 2)
 // §3 Activité (courbe 90j)
 // §4 Genres
 // §7 Achievements récents
-// §8 2026 milestones
+// §8 Indicateurs de l'année
 // ═══════════════════════════════════════════════════════════════
 
 const { useState: useGmState, useMemo: useGmMemo } = React;
 
 const GM_STATUS_ORDER = ["playing", "wishlist", "finished", "dropped", "unqualified"];
+// Les quatre statuts posables en un geste depuis la carte, dans l'ordre de la
+// fiche. « Non qualifié » n'est pas un statut qu'on pose : c'est l'absence.
+const GM_QUICK_STATUSES = ["wishlist", "playing", "finished", "dropped"];
 // Meme vocabulaire que le selecteur de la fiche jeu (PLATFORMS), sans
 // « Autre » : filtrer sur un fourre-tout n'aide personne a retrouver un jeu.
 const GM_PLATFORM_ORDER = ["PC", "PlayStation", "Xbox", "Switch"];
@@ -24,30 +29,50 @@ const GM_GENRE_PALETTE = ["#3a1e2e", "#2a1e38", "#2a3d2e", "#3a2a1a", "#1a2a3a",
 // La bibliotheque n'affiche JAMAIS de compteur de « jeux a qualifier » :
 // 86 jeux sans statut est un etat normal, pas une dette. Un arriere affiche
 // produit culpabilite puis evitement — c'est ce qui a tue l'outil precedent.
-function GmLibrary({ cards, onOpen }) {
+//
+// Le statut se pose en un geste sur la carte : tant qu'il fallait ouvrir une
+// fiche par jeu, presque aucun statut n'était posé.
+// La fiche reste le lieu de la note, de la plateforme et du suivi de licence.
+// Deux boutons frères, jamais imbriqués : un <button> dans un <button> est du
+// HTML invalide, et le clavier ne saurait pas lequel il active.
+function GmLibrary({ cards, onOpen, onStatus, showProgress, emptyText }) {
   const V = window.gamesView;
   if (!cards.length) {
-    return <div className="gm-empty">Aucun jeu ne correspond à ce filtre.</div>;
+    return <div className="gm-empty">{emptyText || "Aucun jeu ne correspond à ce filtre."}</div>;
   }
   return (
     <div className="gm-lib-grid">
       {cards.map((c) => {
         const st = V.statusOf(c);
         const rating = V.ratingOf(c);
+        const hours = (showProgress && V.ttbProgressLabel(c)) || V.cardHoursLabel(c);
         return (
-          <button className={`gm-lib-card is-${st}`} key={c.t.id} onClick={() => onOpen(c)}>
-            {c.t.cover_url
-              ? <div className="gm-lib-cover" style={{ backgroundImage: `url("${c.t.cover_url}")` }} />
-              : <div className="gm-lib-cover is-empty" />}
-            <div className="gm-lib-body">
-              <div className="gm-lib-name">{c.t.name}</div>
-              <div className="gm-lib-meta">
-                <span className={`gm-lib-chip is-${st}`}>{V.STATUS_LABELS[st]}</span>
-                <span className="gm-lib-hours">{V.hoursLabel(c.minutes)}</span>
-                {rating != null && <span className="gm-lib-rating">{rating}</span>}
+          <article className={`gm-lib-card is-${st}`} key={c.t.id}>
+            <button type="button" className="gm-lib-open" onClick={() => onOpen(c)}
+                    title={`Ouvrir la fiche de ${c.t.name}`}>
+              {c.t.cover_url
+                ? <div className="gm-lib-cover" style={{ backgroundImage: `url("${c.t.cover_url}")` }} />
+                : <div className="gm-lib-cover is-empty" />}
+              <div className="gm-lib-body">
+                <div className="gm-lib-name">{c.t.name}</div>
+                <div className="gm-lib-meta">
+                  <span className={`gm-lib-chip is-${st}`}>{V.STATUS_LABELS[st]}</span>
+                  {hours && <span className="gm-lib-hours">{hours}</span>}
+                  {rating != null && <span className="gm-lib-rating">{rating}/100</span>}
+                </div>
               </div>
+            </button>
+            <div className="gm-lib-quick" role="group" aria-label={`Statut de ${c.t.name}`}>
+              {GM_QUICK_STATUSES.map((s) => (
+                <button type="button" key={s}
+                        className={`gm-lib-qbtn is-${s} ${st === s ? "is-on" : ""}`}
+                        aria-pressed={st === s}
+                        onClick={() => { if (st !== s) onStatus(c, s); }}>
+                  {V.STATUS_LABELS[s]}
+                </button>
+              ))}
             </div>
-          </button>
+          </article>
         );
       })}
     </div>
@@ -118,7 +143,14 @@ function GmActivityChart({ series, range }) {
 // Rail « À venir » — les suites annoncées des licences suivies. C'est la
 // raison d'être du tracker : le reste de l'onglet raconte le passé, cette
 // section est la seule qui parle de ce qui arrive.
-function GmUpcoming({ items, onAck, onUnwatch }) {
+//
+// Depuis le 2026-11-24 : n'y restent que les jeux encore à venir (ou qui sortent
+// aujourd'hui) des licences suivies, chaque jeu une seule fois, daté en
+// français à la précision connue (« 17 sept. 2026 », « mars 2027 », « 2027 »).
+// « Envie » range le jeu dans la bibliothèque sans quitter le rail : il n'y
+// avait jusque-là aucun moyen de mettre en envie la suite d'une série suivie.
+function GmUpcoming({ items, statusByTitle, onAck, onUnwatch, onWish, canWish }) {
+  const V = window.gamesView;
   if (!items.length) {
     return (
       <div className="gm-empty">
@@ -129,27 +161,41 @@ function GmUpcoming({ items, onAck, onUnwatch }) {
   }
   return (
     <div className="gm-up-grid">
-      {items.map((it) => (
-        <article className="gm-up-card" key={it.id}>
-          {it.cover
-            ? <div className="gm-up-cover" style={{ backgroundImage: `url("${it.cover}")` }} />
-            : <div className="gm-up-cover is-empty" />}
-          <div className="gm-up-body">
-            <div className="gm-up-name">{it.name}</div>
-            {it.licence && <div className="gm-up-licence">{it.licence}</div>}
-            <div className="gm-up-when">
-              {it.when || "date inconnue"}
-              {it.precision === "year" || it.precision === "quarter"
-                ? <span className="gm-up-approx"> · approximatif</span> : null}
+      {items.map((it) => {
+        const st = (it.titleId && statusByTitle[it.titleId]) || null;
+        const today = it.countdown === "aujourd'hui";
+        return (
+          <article className={`gm-up-card ${today ? "is-today" : ""}`} key={it.id}>
+            {it.cover
+              ? <div className="gm-up-cover" style={{ backgroundImage: `url("${it.cover}")` }} />
+              : <div className="gm-up-cover is-empty" />}
+            <div className="gm-up-body">
+              <div className="gm-up-name">{it.name}</div>
+              {it.licence && <div className="gm-up-licence">{it.licence}</div>}
+              <div className="gm-up-when">
+                {today ? "Sort aujourd'hui" : (it.when || "date à venir")}
+                {it.countdown && !today ? <span className="gm-up-countdown"> · {it.countdown}</span> : null}
+              </div>
+              <div className="gm-up-actions">
+                {st && st !== "wishlist" ? (
+                  <span className={`gm-lib-chip is-${st}`}>{V.STATUS_LABELS[st]}</span>
+                ) : onWish && canWish(it) ? (
+                  <button type="button" className={`gm-up-btn is-wish ${st === "wishlist" ? "is-on" : ""}`}
+                          aria-pressed={st === "wishlist"}
+                          onClick={() => { if (st !== "wishlist") onWish(it); }}
+                          title={st === "wishlist" ? "Déjà dans tes envies" : `Ajouter ${it.name} à tes envies`}>
+                    {st === "wishlist" ? "✓ Envie" : "+ Envie"}
+                  </button>
+                ) : null}
+                <button type="button" className="gm-up-btn" onClick={() => onAck(it)}
+                        title={`J'ai vu, retirer ${it.name} du rail`}>✓ vu</button>
+                <button type="button" className="gm-up-btn is-dismiss" onClick={() => onUnwatch(it)}
+                        title="Ne plus suivre cette licence">✕ licence</button>
+              </div>
             </div>
-            <div className="gm-up-actions">
-              <button className="gm-up-btn" onClick={() => onAck(it)} title="J'ai vu">✓ vu</button>
-              <button className="gm-up-btn is-dismiss" onClick={() => onUnwatch(it)}
-                      title="Ne plus suivre cette licence">✕ licence</button>
-            </div>
-          </div>
-        </article>
-      ))}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -163,7 +209,12 @@ function GmSheet({ card, franchise, onClose, onStatus, onRating, onPlatform, onW
   if (!card) return null;
   const st = V.statusOf(card);
   const rating = V.ratingOf(card);
-  const ttb = V.ttbLabel(card.t.time_to_beat_minutes);
+  // ttbOf écarte les durées IGDB aberrantes (« 1 507 h pour finir »).
+  const ttb = V.ttbLabel(V.ttbOf(card));
+  const hours = V.cardHoursLabel(card);
+  const release = V.formatRelease(card.t.first_release_date, card.t.release_precision)
+    || card.t.release_human;
+  const facts = [hours, ttb, release].filter(Boolean);
   return (
     <div className="gm-sheet-backdrop" onClick={onClose}>
       <div className="gm-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={card.t.name}>
@@ -173,11 +224,7 @@ function GmSheet({ card, franchise, onClose, onStatus, onRating, onPlatform, onW
           <div>
             <h3 className="gm-sheet-title">{card.t.name}</h3>
             {franchise && <div className="gm-sheet-licence">{franchise.name}</div>}
-            <div className="gm-sheet-facts">
-              <span>{V.hoursLabel(card.minutes)}</span>
-              {ttb && <span> · {ttb}</span>}
-              {card.t.release_human && <span> · {card.t.release_human}</span>}
-            </div>
+            {facts.length > 0 && <div className="gm-sheet-facts">{facts.join(" · ")}</div>}
             {(card.t.genres || []).length > 0 &&
               <div className="gm-sheet-genres">{card.t.genres.join(" · ")}</div>}
           </div>
@@ -187,7 +234,8 @@ function GmSheet({ card, franchise, onClose, onStatus, onRating, onPlatform, onW
           <div className="gm-sheet-label">Où j'en suis</div>
           <div className="gm-sheet-row">
             {["wishlist", "playing", "finished", "dropped"].map((s) => (
-              <button key={s} className={`gm-sheet-btn ${st === s ? "is-on" : ""}`}
+              <button key={s} type="button" className={`gm-sheet-btn ${st === s ? "is-on" : ""}`}
+                      aria-pressed={st === s}
                       onClick={() => onStatus(card, s)}>
                 {V.STATUS_LABELS[s]}
               </button>
@@ -236,13 +284,28 @@ function GmSheet({ card, franchise, onClose, onStatus, onRating, onPlatform, onW
   );
 }
 
+// En-tetes de session renouveles avant chaque appel. Le jeton (1 h) est
+// renouvele par un minuteur de supabase-js qui dort quand l'onglet est en
+// arriere-plan ou le PC en veille : au retour, window.sb.headers porte un
+// jeton expire, la passerelle de l'Edge Function repond 401 et « Reessaie »
+// ne change rien. freshHeaders() rafraichit la session ET les en-tetes
+// partages, donc aussi ceux de postJSON / patchJSON / query. Meme correctif
+// que Creator le 2026-10-18. Repli sur les en-tetes courants si la session
+// est illisible (mode demo file://, supabase-js absent).
+async function gmFreshHeaders() {
+  try {
+    if (window.sb && typeof window.sb.freshHeaders === "function") return await window.sb.freshHeaders();
+  } catch (_) { /* on retombe sur les en-tetes courants */ }
+  return (window.sb && window.sb.headers) || {};
+}
+
 // Recherche IGDB via l'Edge Function : le navigateur ne peut pas appeler
 // IGDB directement (CORS + client secret). Le JWT de la session part dans
 // l'en-tete, la fonction est deployee en verify_jwt.
 async function gmSearchIgdb(q) {
   const r = await fetch(
     window.SUPABASE_URL + "/functions/v1/igdb-proxy?q=" + encodeURIComponent(q),
-    { headers: window.sb.headers });
+    { headers: await gmFreshHeaders() });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
@@ -252,19 +315,25 @@ async function gmSearchIgdb(q) {
 async function gmFetchCollection(collectionId) {
   const r = await fetch(
     window.SUPABASE_URL + "/functions/v1/igdb-proxy?collection=" + encodeURIComponent(collectionId),
-    { headers: window.sb.headers });
+    { headers: await gmFreshHeaders() });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
 
-// Ouvre la bibliothèque aux jeux console (PlayStation/Xbox/Switch) : seul
+// Ouvre la bibliothèque aux jeux que Steam ne voit pas : jeux console
+// (PlayStation/Xbox/Switch) et jeux pas encore sortis, ajoutés en Envie. Seul
 // Steam alimente le tracker automatiquement, ce composant couvre le reste.
-function GmAddGame({ onAdded }) {
+// `libraryStatus(igdbId)` dit si un résultat est déjà dans la bibliothèque.
+function GmAddGame({ onAdded, libraryStatus }) {
+  const V = window.gamesView;
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState("");
   const [rows, setRows] = React.useState([]);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState(null);
+  // Retour d'un ajout réussi (« ajouté à tes envies », « déjà dans ta
+  // bibliothèque ») : la carte apparaît en bas de la grille, hors de la vue.
+  const [note, setNote] = React.useState(null);
   // ID du jeu en cours d'ajout — desactive son bouton pendant l'appel pour
   // qu'un double-clic ne lance pas deux sequences d'ecriture concurrentes
   // (deux franchises/titres crees pour le meme jeu).
@@ -273,7 +342,7 @@ function GmAddGame({ onAdded }) {
   async function run(e) {
     e.preventDefault();
     if (q.trim().length < 2) return;
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setNote(null);
     try {
       setRows(await gmSearchIgdb(q.trim()));
       window.track && window.track("games_search", {});
@@ -288,43 +357,55 @@ function GmAddGame({ onAdded }) {
   // ou une ecriture partielle doivent rester visibles, pas silencieux.
   async function add(g) {
     if (addingId) return;
-    setAddingId(g.id); setErr(null);
+    setAddingId(g.id); setErr(null); setNote(null);
     try {
       const res = await onAdded(g);
       if (res && res.ok === false) setErr(res.message || "Ajout impossible.");
+      else if (res && res.message) setNote(res.message);
     } finally {
       setAddingId(null);
     }
   }
 
   if (!open) {
-    return <button className="gm-add-open" onClick={() => setOpen(true)}>+ Ajouter un jeu console</button>;
+    return <button type="button" className="gm-add-open" onClick={() => setOpen(true)}>+ Ajouter un jeu</button>;
   }
   return (
     <div className="gm-add">
       <form className="gm-add-form" onSubmit={run}>
-        <input className="gm-lib-search" type="search" autoFocus placeholder="Titre du jeu…"
+        <input className="gm-lib-search" type="search" autoFocus placeholder="Titre du jeu (console ou à venir)…"
+               aria-label="Titre du jeu à ajouter"
                value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="gm-sheet-btn" type="submit" disabled={busy}>{busy ? "…" : "Chercher"}</button>
-        <button className="gm-sheet-btn" type="button" onClick={() => { setOpen(false); setRows([]); }}>Fermer</button>
+        <button className="gm-sheet-btn" type="button"
+                onClick={() => { setOpen(false); setRows([]); setErr(null); setNote(null); }}>Fermer</button>
       </form>
-      {err && <div className="gm-empty">{err}</div>}
+      {err && <div className="gm-empty" role="alert">{err}</div>}
+      {note && <div className="gm-add-note" role="status">{note}</div>}
       <div className="gm-add-rows">
-        {rows.map((g) => (
-          <div className="gm-add-row" key={g.id}>
-            {g.cover_url && <div className="gm-lib-cover" style={{ backgroundImage: `url("${g.cover_url}")` }} />}
-            <div className="gm-add-body">
-              <div className="gm-lib-name">{g.name}</div>
-              <div className="gm-lib-hours">
-                {g.release_human || "date inconnue"}
-                {g.collection_name ? ` · ${g.collection_name}` : ""}
+        {rows.map((g) => {
+          const owned = libraryStatus ? libraryStatus(g.id) : null;
+          const when = V.formatRelease(g.first_release_date, g.release_precision) || g.release_human;
+          return (
+            <div className="gm-add-row" key={g.id}>
+              {g.cover_url && <div className="gm-lib-cover" style={{ backgroundImage: `url("${g.cover_url}")` }} />}
+              <div className="gm-add-body">
+                <div className="gm-lib-name">{g.name}</div>
+                <div className="gm-lib-hours">
+                  {when || "date inconnue"}
+                  {g.collection_name ? ` · ${g.collection_name}` : ""}
+                </div>
               </div>
+              {owned ? (
+                <span className={`gm-lib-chip is-${owned}`}>Dans ta bibliothèque · {V.STATUS_LABELS[owned]}</span>
+              ) : (
+                <button className="gm-sheet-btn" type="button" disabled={addingId === g.id} onClick={() => add(g)}>
+                  {addingId === g.id ? "…" : "Ajouter en Envie"}
+                </button>
+              )}
             </div>
-            <button className="gm-sheet-btn" disabled={addingId === g.id} onClick={() => add(g)}>
-              {addingId === g.id ? "…" : "Ajouter"}
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -350,20 +431,42 @@ function PanelGaming({ onNavigate }) {
     () => Object.fromEntries((titles || []).map((t) => [t.id, t])), [titles]);
   const franchisesById = React.useMemo(
     () => Object.fromEntries((franchises || []).map((f) => [f.id, f])), [franchises]);
+  // Jour UTC, comme les dates du pipeline et d'IGDB : le rail en sort les jeux
+  // dont la période annoncée est passée.
+  const todayIso = new Date().toISOString().slice(0, 10);
   const upcoming = React.useMemo(
-    () => window.gamesView.buildUpcoming(releases, titlesById, franchisesById),
-    [releases, titlesById, franchisesById]);
+    () => window.gamesView.buildUpcoming(releases, titlesById, franchisesById, todayIso),
+    [releases, titlesById, franchisesById, todayIso]);
 
   const [libQuery, setLibQuery] = React.useState("");
   const [libStatuses, setLibStatuses] = React.useState([]);
   const [libPlatforms, setLibPlatforms] = React.useState([]);
   const [libSort, setLibSort] = React.useState("hours");
+  // Suggestion de tri active (« playing », « almost », « dropped ») ou null.
+  // Exclusive des filtres de statut : une suggestion EST un filtre de statut.
+  const [libSuggest, setLibSuggest] = React.useState(null);
   const [progLocal, setProgLocal] = React.useState(null);
-  const progressRows = progLocal || G.progress;
+  const progressRows = progLocal || G.progress || [];
+  const statusByTitle = React.useMemo(
+    () => Object.fromEntries((progressRows || []).map((p) => [p.title_id, p.status])), [progressRows]);
 
   const library = React.useMemo(
     () => window.gamesView.buildLibrary(titles, progressRows, (D && D._raw && D._raw.snapshot) || []),
     [titles, progressRows, D]);
+  // Statut de bibliothèque par id IGDB : marque les résultats de recherche
+  // déjà présents au lieu de proposer un second ajout.
+  const libraryByIgdb = React.useMemo(() => {
+    const V = window.gamesView;
+    return new Map(library.map((c) => [c.t.igdb_id, V.statusOf(c)]));
+  }, [library]);
+  // Suggestions qui ont au moins un jeu, plus celle qui est active même vidée
+  // (sinon sa puce disparaîtrait sans pouvoir être désactivée). Pas de
+  // compteur (voir GmLibrary) : une question, pas un arriéré.
+  const suggestionsShown = React.useMemo(() => {
+    const V = window.gamesView;
+    return V.SUGGESTIONS.filter((s) =>
+      s.key === libSuggest || V.suggestionCards(library, s.key).length > 0);
+  }, [library, libSuggest]);
 
   // Mesure d'exposition, emise une fois par montage du panel. C'est le
   // denominateur de games_status_set, sonde de survie du lot : sans lui,
@@ -403,50 +506,71 @@ function PanelGaming({ onNavigate }) {
     [sheetTitleId, library]);
   const libraryView = React.useMemo(() => {
     const V = window.gamesView;
+    const base = libSuggest ? V.suggestionCards(library, libSuggest) : V.filterByStatus(library, libStatuses);
     return V.sortLibrary(
-      V.filterByPlatform(V.filterByStatus(library, libStatuses), libPlatforms)
-       .filter((c) => V.matchesQuery(c, libQuery)),
+      V.filterByPlatform(base, libPlatforms).filter((c) => V.matchesQuery(c, libQuery)),
       libSort);
-  }, [library, libStatuses, libPlatforms, libQuery, libSort]);
+  }, [library, libSuggest, libStatuses, libPlatforms, libQuery, libSort]);
 
   function togglePlatform(p) {
     setLibPlatforms((cur) => cur.includes(p) ? cur.filter((x) => x !== p) : cur.concat([p]));
   }
 
   function toggleStatus(s) {
+    setLibSuggest(null);
     setLibStatuses((cur) => cur.includes(s) ? cur.filter((x) => x !== s) : cur.concat([s]));
   }
+
+  function toggleSuggest(key) {
+    setLibStatuses([]);
+    setLibSuggest((cur) => (cur === key ? null : key));
+  }
+  const activeSuggestion = libSuggest
+    ? window.gamesView.SUGGESTIONS.find((s) => s.key === libSuggest) || null
+    : null;
 
   const PLATFORMS = ["PC", "PlayStation", "Xbox", "Switch", "Autre"];
 
   // game_progress appartient a l'utilisateur : le front est le seul a y
-  // ecrire. Upsert manuel — une ligne peut ne pas exister encore (86 jeux
-  // seedes par le pipeline n'en ont aucune).
-  async function writeProgress(card, patch) {
+  // ecrire. Une ligne peut ne pas exister encore (86 jeux seedes par le
+  // pipeline n'en ont aucune) : sans ligne locale, upsert sur title_id
+  // (UNIQUE) plutot qu'un POST, qui tombait en 409 si la ligne existait cote
+  // serveur sans etre connue de l'onglet (posee depuis un autre appareil).
+  //
+  // `meta.surface` dit d'ou vient le geste : « sheet » (fiche), « card »
+  // (boutons de la carte), « upcoming » (Envie du rail). `meta.suggestion`
+  // nomme la suggestion de tri active. Les deux alimentent games_status_set.
+  async function writeProgress(card, patch, meta) {
     const before = progressRows;
     const existing = before.find((p) => p.title_id === card.t.id);
     const next = existing
       ? before.map((p) => (p.title_id === card.t.id ? { ...p, ...patch } : p))
       : before.concat([{ title_id: card.t.id, status: "unqualified", ...patch }]);
     setProgLocal(next);
+    const now = new Date().toISOString();
     try {
       if (existing) {
         await gmPatch("/rest/v1/game_progress?title_id=eq." + card.t.id,
-                      { ...patch, updated_at: new Date().toISOString() });
+                      { ...patch, updated_at: now });
       } else {
-        await window.sb.postJSON(window.SUPABASE_URL + "/rest/v1/game_progress",
-                                 { title_id: card.t.id, ...patch });
+        await gmUpsert("game_progress", [{ title_id: card.t.id, ...patch, updated_at: now }], "title_id");
       }
       // Les track() partent APRES l'ecriture reussie, jamais avant (meme
       // convention que ackRelease/unwatchFranchise ci-dessus) : games_status_set
       // est la sonde de survie du lot 2, un compteur qui monte sur une
       // ecriture refusee fausserait la mesure.
-      if ("status" in patch) window.track && window.track("games_status_set", { status: patch.status });
+      if ("status" in patch) {
+        window.track && window.track("games_status_set", {
+          status: patch.status,
+          surface: (meta && meta.surface) || "sheet",
+          suggestion: (meta && meta.suggestion) || null,
+        });
+      }
       if ("rating" in patch) window.track && window.track("games_rate", {});
       gmInvalidateTracker();
     } catch (e) {
       setProgLocal(before);
-      window.cockpitToast && window.cockpitToast("Impossible d'enregistrer — réessaie.", { kind: "error" });
+      window.cockpitToast && window.cockpitToast("Impossible d'enregistrer, réessaie.", { kind: "error" });
       window.track && window.track("error_shown", { context: "games_progress", message: e.message });
     }
   }
@@ -473,7 +597,7 @@ function PanelGaming({ onNavigate }) {
         }
       }
     } catch (e) {
-      window.cockpitToast && window.cockpitToast("Suivi de licence non enregistré — réessaie.", { kind: "error" });
+      window.cockpitToast && window.cockpitToast("Suivi de licence non enregistré, réessaie.", { kind: "error" });
       window.track && window.track("error_shown", { context: "games_watch", message: e.message });
     }
   }
@@ -482,7 +606,11 @@ function PanelGaming({ onNavigate }) {
   // (cockpit/lib/supabase.js), contrairement a postJSON. Sans ce controle, un
   // refus RLS passerait pour un succes et la carte disparaitrait sans que
   // rien ne soit ecrit.
+  // gmFreshHeaders() d'abord : patchJSON lit les en-tetes partages, qu'il
+  // renouvelle. Sans lui, la premiere ecriture apres une heure d'onglet en
+  // arriere-plan partait avec un jeton expire.
   async function gmPatch(path, body) {
+    await gmFreshHeaders();
     const r = await window.sb.patchJSON(window.SUPABASE_URL + path, body);
     if (!r.ok) throw new Error(String(r.status));
     return r;
@@ -517,9 +645,10 @@ function PanelGaming({ onNavigate }) {
   }
 
   // Upsert PostgREST. window.sb.postJSON ne sait pas poser on_conflict, et les
-  // deux tables ecrites ici ont une contrainte d'unicite qu'un POST simple
+  // trois tables ecrites ici ont une contrainte d'unicite qu'un POST simple
   // ferait echouer en 409 : game_titles.igdb_id (le titre peut deja avoir ete
-  // seede par le pipeline) et game_releases(title_id, event_type).
+  // seede par le pipeline), game_releases(title_id, event_type) et
+  // game_progress.title_id.
   //
   // « ignore-duplicates » sur game_releases, jamais merge : une ligne existante
   // peut porter acknowledged=true, et l'ecraser ferait ressusciter dans le rail
@@ -527,10 +656,11 @@ function PanelGaming({ onNavigate }) {
   // seules les lignes REELLEMENT inserees reviennent — exactement ce qu'il faut
   // pousser dans l'etat local.
   async function gmUpsert(table, rows, onConflict, resolution) {
+    const headers = await gmFreshHeaders();
     const r = await fetch(
       window.SUPABASE_URL + "/rest/v1/" + table + "?on_conflict=" + onConflict,
       { method: "POST",
-        headers: { ...window.sb.headers, "Content-Type": "application/json",
+        headers: { ...headers, "Content-Type": "application/json",
                    Prefer: "resolution=" + (resolution || "merge-duplicates") +
                            ",return=representation" },
         body: JSON.stringify(rows) });
@@ -583,48 +713,85 @@ function PanelGaming({ onNavigate }) {
     if (n) window.track && window.track("games_upcoming_synced", { found: n });
   }
 
-  // Un jeu console ajoute a la main : on cree sa franchise si sa collection
-  // IGDB est inconnue, puis son titre, puis son statut. bootstrapped_at
-  // reste NULL — seule la phase B du pipeline, qui parcourt reellement la
-  // collection, a le droit de le poser.
+  // Lit un titre par son id IGDB. Le pipeline a pu le seeder depuis
+  // l'ouverture de l'onglet : l'etat local ne suffit pas a trancher.
+  async function gmTitleByIgdb(igdbId) {
+    const rows = await window.sb.query("game_titles",
+      "igdb_id=eq." + encodeURIComponent(igdbId) + "&select=*&limit=1");
+    return (rows && rows[0]) || null;
+  }
+
+  // Ajoute un jeu trouve par la recherche, en Envie : jeu console, ou suite
+  // annoncee d'une licence suivie.
   //
-  // Ne doit plus jamais avaler un echec en silence : un conflit sur
-  // game_titles.igdb_id (UNIQUE — jeu deja seede par le pipeline) ou sur
-  // game_franchises.igdb_collection_id (UNIQUE) doit remonter a l'utilisateur,
-  // pas seulement a la telemetrie. Renvoie { ok, message } — GmAddGame
-  // affiche message dans son etat err existant.
+  // Le titre peut deja exister : seede par le pipeline, ou frere de collection
+  // d'une licence suivie (403 des 492 titres au 2026-11-21, sans statut donc
+  // hors bibliotheque). Avant le 2026-11-24, un POST simple tombait alors en
+  // 409 sur l'unicite de igdb_id, avec un « peut-etre deja dans ta
+  // bibliotheque » faux. Desormais :
+  //  - titre connu : reutilise tel quel, sans reecrire sa franchise ;
+  //  - titre inconnu : franchise creee si sa collection IGDB l'est aussi, puis
+  //    titre insere par upsert sur igdb_id (ignore-duplicates : seules les
+  //    lignes reellement creees reviennent, ce qui dit si on l'a cree) ;
+  //  - statut « Envie » par upsert ignore-duplicates sur title_id : un statut
+  //    deja pose n'est jamais ecrase.
+  // bootstrapped_at reste NULL : seule la phase B du pipeline, qui parcourt
+  // reellement la collection, a le droit de le poser.
+  //
+  // Ne doit jamais avaler un echec en silence. Renvoie { ok, message } :
+  // GmAddGame affiche le message, en erreur si ok vaut false.
   async function addConsoleGame(g) {
+    const V = window.gamesView;
     let createdTitleId = null;
     try {
-      let fr = (franchises || []).find(
-        (f) => g.collection_id != null && f.igdb_collection_id === g.collection_id);
-      if (!fr) {
-        const created = await window.sb.postJSON(
-          window.SUPABASE_URL + "/rest/v1/game_franchises",
-          { igdb_collection_id: g.collection_id, name: g.collection_name || g.name, watched: true });
-        fr = created[0];
-        // Pousse des sa creation, pas a la fin : si la suite echoue, une
-        // nouvelle tentative doit retrouver cette franchise plutot que d'en
-        // recreer une et heurter le UNIQUE sur igdb_collection_id.
-        setFranchisesLocal((cur) => window.gamesView.mergeById(cur || G.franchises, [fr]));
+      await gmFreshHeaders();
+      let title = (titles || []).find((t) => t.igdb_id === g.id) || await gmTitleByIgdb(g.id);
+      let fr = title ? (franchisesById[title.franchise_id] || null) : null;
+      if (!title) {
+        fr = (franchises || []).find(
+          (f) => g.collection_id != null && f.igdb_collection_id === g.collection_id) || null;
+        if (!fr) {
+          const created = await window.sb.postJSON(
+            window.SUPABASE_URL + "/rest/v1/game_franchises",
+            { igdb_collection_id: g.collection_id, name: g.collection_name || g.name, watched: true });
+          fr = created[0];
+          // Pousse des sa creation, pas a la fin : si la suite echoue, une
+          // nouvelle tentative doit retrouver cette franchise plutot que d'en
+          // recreer une et heurter le UNIQUE sur igdb_collection_id.
+          setFranchisesLocal((cur) => V.mergeById(cur || G.franchises, [fr]));
+        }
+        // Meme fabrique de ligne que le rattrapage de collection ci-dessous et
+        // que to_title_row() cote pipeline : statut, precision de date et hypes
+        // compris, sans quoi isUpcoming() ne saurait pas trancher sur ce titre.
+        const inserted = await gmUpsert("game_titles", [V.titleRow(g, fr.id)], "igdb_id", "ignore-duplicates");
+        if (inserted.length) {
+          title = inserted[0];
+          createdTitleId = title.id;
+        } else {
+          // Course perdue contre le pipeline entre la lecture et l'ecriture.
+          title = await gmTitleByIgdb(g.id);
+          if (!title) throw new Error("titre introuvable apres upsert");
+        }
       }
-      // Meme fabrique de ligne que le rattrapage de collection ci-dessous et
-      // que to_title_row() cote pipeline : statut, precision de date et hypes
-      // compris, sans quoi isUpcoming() ne saurait pas trancher sur ce titre.
-      const t = await window.sb.postJSON(
-        window.SUPABASE_URL + "/rest/v1/game_titles",
-        window.gamesView.titleRow(g, fr.id));
-      createdTitleId = t[0].id;
-      await window.sb.postJSON(window.SUPABASE_URL + "/rest/v1/game_progress",
-                               { title_id: t[0].id, status: "wishlist" });
-      window.track && window.track("games_add", { igdb_id: g.id });
-      // Insertion en place plutot qu'un rechargement de page : la base vient de
-      // rendre les lignes creees (Prefer: return=representation), on les pousse
-      // dans l'etat local et la carte apparait dans l'instant. gmInvalidateTracker
-      // garantit qu'au prochain retour sur l'onglet la verite reviendra du serveur.
-      setTitlesLocal((cur) => window.gamesView.mergeById(cur || G.titles, [t[0]]));
-      setProgLocal((cur) => (cur || G.progress || []).concat([{ title_id: t[0].id, status: "wishlist" }]));
+      // Insertion en place plutot qu'un rechargement de page : la carte
+      // apparait dans l'instant. gmInvalidateTracker garantit qu'au prochain
+      // retour sur l'onglet la verite reviendra du serveur.
+      setTitlesLocal((cur) => V.mergeById(cur || G.titles, [title]));
+
+      const known = (progressRows || []).find((p) => p.title_id === title.id);
+      if (known) {
+        return { ok: true, message: `« ${title.name} » est déjà dans ta bibliothèque (${V.STATUS_LABELS[known.status] || known.status}).` };
+      }
+      const prog = await gmUpsert("game_progress", [{ title_id: title.id, status: "wishlist" }],
+                                  "title_id", "ignore-duplicates");
       gmInvalidateTracker();
+      if (!prog.length) {
+        // Statut deja pose ailleurs (autre appareil) : rien d'ecrit, et la
+        // verite reviendra du serveur au prochain chargement.
+        return { ok: true, message: `« ${title.name} » est déjà dans ta bibliothèque.` };
+      }
+      window.track && window.track("games_add", { igdb_id: g.id });
+      setProgLocal((cur) => (cur || G.progress || []).concat([prog[0]]));
       // Le rail « A venir » doit dire la verite tout de suite, pas demain : le
       // jeu ajoute s'il n'est pas encore sorti, puis ses freres de collection.
       //
@@ -635,19 +802,19 @@ function PanelGaming({ onNavigate }) {
       // et le sync de la nuit rattrapera.
       try {
         const today = new Date().toISOString().slice(0, 10);
-        await pushUpcoming([t[0]], today);
+        await pushUpcoming([title], today);
         await syncFranchiseUpcoming(fr);
       } catch (e) {
         window.track && window.track("error_shown",
           { context: "games_upcoming_sync", message: e.message });
       }
-      return { ok: true };
+      return { ok: true, message: `« ${title.name} » ajouté à tes envies.` };
     } catch (e) {
-      // Le titre existe mais son statut n'a pas pu etre ecrit : sans ligne de
-      // progression et sans steam_appid, buildLibrary l'exclut — il serait
-      // invisible pour toujours tout en occupant son igdb_id, qui est UNIQUE.
-      // On defait donc ce qu'on vient de creer plutot que de laisser une
-      // impasse.
+      // Un titre cree PAR CE GESTE dont le statut n'a pas pu etre ecrit : sans
+      // ligne de progression et sans steam_appid, buildLibrary l'exclut, il
+      // serait invisible pour toujours tout en occupant son igdb_id (UNIQUE).
+      // On defait donc ce qu'on vient de creer. Jamais un titre preexistant :
+      // il appartient au pipeline (il peut porter un steam_appid).
       if (createdTitleId) {
         try {
           await window.sb.deleteRequest(
@@ -655,32 +822,45 @@ function PanelGaming({ onNavigate }) {
         } catch (_) { /* best effort */ }
       }
       // Invalide le cache AVANT de renvoyer l'echec : une franchise a pu etre
-      // creee avant l'echec : elle a ete poussee dans franchisesLocal des sa
+      // creee avant l'echec ; elle a ete poussee dans franchisesLocal des sa
       // creation, donc une nouvelle tentative dans cette session la retrouve.
       // L'invalidation couvre le cas ou l'utilisateur quitte l'onglet entre
       // les deux : la verite revient alors du serveur.
       gmInvalidateTracker();
       window.track && window.track("error_shown", { context: "games_add", message: e.message });
-      return { ok: false, message: "Ajout impossible — ce jeu est peut-être déjà dans ta bibliothèque." };
+      return { ok: false, message: "Ajout impossible pour l'instant. Réessaie dans un moment." };
     }
+  }
+
+  // « Envie » depuis le rail : le titre existe deja en base (l'evenement le
+  // reference), il suffit de lui poser le statut pour qu'il entre en
+  // bibliotheque. Le jeu reste dans le rail : il n'est pas sorti.
+  function wishFromRail(it) {
+    const t = titlesById[it.titleId];
+    if (!t) return;
+    const prog = (progressRows || []).find((p) => p.title_id === t.id) || null;
+    writeProgress({ t, prog }, { status: "wishlist" }, { surface: "upcoming" });
   }
 
   // Les track() partent APRES le PATCH reussi, jamais avant (meme convention
   // que cockpit/home.jsx::GamesBriefCard) : ces compteurs sont la sonde de
   // survie du lot (docs/telemetry.md), un compteur qui monte sur une
   // ecriture refusee fausse la decision.
+  //
+  // Un jeu du rail peut porter plusieurs evenements non acquittes (« annonce »
+  // puis « date ») : « vu » les acquitte tous, sinon le second ressortirait.
   async function ackRelease(it) {
+    const ids = (it.eventIds && it.eventIds.length) ? it.eventIds : [it.id];
     const before = releases;
-    setRelLocal(before.map((r) => (r.id === it.id ? { ...r, acknowledged: true } : r)));
+    setRelLocal(before.map((r) => (ids.includes(r.id) ? { ...r, acknowledged: true } : r)));
     try {
-      await gmPatch("/rest/v1/game_releases?id=eq." + it.id, { acknowledged: true });
-      const src = releases.find((r) => r.id === it.id);
+      await gmPatch("/rest/v1/game_releases?id=in.(" + ids.join(",") + ")", { acknowledged: true });
       window.track && window.track("games_release_ack",
-        { event_type: (src && src.event_type) || null, surface: "gaming" });
+        { event_type: it.eventType || null, surface: "gaming" });
       gmInvalidateTracker();
     } catch (e) {
       setRelLocal(before);
-      window.cockpitToast && window.cockpitToast("Impossible d'acquitter — réessaie.", { kind: "error" });
+      window.cockpitToast && window.cockpitToast("Impossible d'acquitter, réessaie.", { kind: "error" });
       window.track && window.track("error_shown", { context: "games_ack", message: e.message });
     }
   }
@@ -705,14 +885,12 @@ function PanelGaming({ onNavigate }) {
       gmInvalidateTracker();
     } catch (e) {
       setRelLocal(before);
-      window.cockpitToast && window.cockpitToast("Impossible de retirer la licence — réessaie.", { kind: "error" });
+      window.cockpitToast && window.cockpitToast("Impossible de retirer la licence, réessaie.", { kind: "error" });
       window.track && window.track("error_shown", { context: "games_unwatch", message: e.message });
     }
   }
 
   const lastGame = (D.in_progress && D.in_progress[0]) || null;
-  const plat = (id) => (D.profiles || []).find((p) => p.id === id);
-  const riot = plat("riot");
   // Le hero lit genres14j — la meme source que la §4 Genres (bibliotheque x
   // genres IGDB de game_titles) — et non D.genres_30d, calcule depuis
   // steam_game_details, enrichie a 5 lignes sur 102. Avec cette derniere, la
@@ -725,29 +903,30 @@ function PanelGaming({ onNavigate }) {
   const livePlatforms = (D.profiles || []).filter(p => !p._placeholder).map(p => p.platform.toLowerCase());
   if (livePlatforms.length) heroEyebrowParts.push(livePlatforms.join(" + "));
   if (D.totals && D.totals.hours_total) heroEyebrowParts.push(`${Math.round(D.totals.hours_total).toLocaleString("fr-FR")}h cumulées Steam`);
+  // L'âge des chiffres Steam : le relevé du jour n'arrive qu'en début
+  // d'après-midi, le matin l'onglet montre celui de la veille et le dit.
+  const snapshotLabel = window.gamesView.snapshotLabel(D.snapshot_date, todayIso);
+  const snapshotAge = window.gamesView.daysBetween(D.snapshot_date, todayIso);
+  if (snapshotLabel) heroEyebrowParts.push(snapshotLabel);
 
   return (
     <div className="gm-wrap" data-screen-label="Gaming">
       {/* ══ HERO ══ */}
       <header className="gm-hero">
         <div>
-          <div className="gm-hero-eyebrow">
-            {heroEyebrowParts.length ? heroEyebrowParts.join(" · ") : "gaming · en attente du prochain sync"}
+          <div className={`gm-hero-eyebrow ${snapshotAge != null && snapshotAge >= 2 ? "is-stale" : ""}`}>
+            {heroEyebrowParts.length ? heroEyebrowParts.join(" · ") : "gaming · en attente du premier relevé Steam"}
           </div>
           <h1 className="gm-hero-title">
             <em>{(D.totals?.last30 || 0).toFixed(1)}h</em> sur 30 jours<br />
-            — {D.totals?.games_played || 0} jeux lancés sur <em>{D.totals?.games_owned || 0}</em>, {D.totals?.backlog_count || 0} jamais ouverts.
+            {D.totals?.games_played || 0} jeu{(D.totals?.games_played || 0) > 1 ? "x" : ""} lancé{(D.totals?.games_played || 0) > 1 ? "s" : ""} sur <em>{D.totals?.games_owned || 0}</em>, {D.totals?.backlog_count || 0} jamais ouvert{(D.totals?.backlog_count || 0) > 1 ? "s" : ""}.
           </h1>
           <p className="gm-hero-sub">
             {topGenre
               ? <>Genre dominant 14j : <strong>{topGenre.name}</strong> ({topGenre.pct}%). </>
               : <>Pas d'activité Steam mesurable sur les 14 derniers jours. </>
             }
-            {riot && riot.rank && riot.rank !== "—"
-              ? <>TFT : <strong>{riot.rank}</strong> · {riot.lp} LP · {riot.games_season} matchs trackés. </>
-              : null
-            }
-            Taux de complétion bibliothèque : {D.totals?.completion_rate || 0}%.
+            Part de la bibliothèque déjà lancée : {D.totals?.launched_pct || 0} %.
           </p>
         </div>
 
@@ -765,7 +944,6 @@ function PanelGaming({ onNavigate }) {
                   {lastGame.played_h !== null && lastGame.played_h !== undefined ? <><strong>{lastGame.played_h}h</strong> all-time</> : null}
                   {lastGame.hltb_main ? <> · {lastGame.hltb_main}h HLTB</> : null}
                   {lastGame.progress_pct !== null && lastGame.progress_pct !== undefined ? <> · <strong>{(lastGame.progress_pct * 100).toFixed(0)}%</strong></> : null}
-                  {lastGame.rank ? <> · <strong>{lastGame.rank}</strong></> : null}
                 </div>
                 <div className="gm-last-stats">
                   <span><strong>{lastGame.genre}</strong></span>
@@ -805,11 +983,6 @@ function PanelGaming({ onNavigate }) {
             <div className="gm-profile-sub">
               {p._placeholder ? (
                 <em>pipeline non branché</em>
-              ) : p.id === "riot" ? (
-                <>
-                  <strong>{p.rank || "—"}</strong>{p.lp ? <> · {p.lp} LP</> : null}<br />
-                  {p.games_season || 0} matchs · W/L <strong>{(p.top4_rate * 100).toFixed(0)}%</strong>
-                </>
               ) : (
                 <>
                   <strong>{p.games_played || 0}</strong>/{p.games_owned || 0} jeux lancés<br />
@@ -827,9 +1000,11 @@ function PanelGaming({ onNavigate }) {
       <section className="gm-section">
         <div className="gm-section-head">
           <h2 className="gm-section-title">À venir · <em>dans tes licences suivies</em></h2>
-          <span className="gm-section-meta">{upcoming.length} annonce{upcoming.length > 1 ? "s" : ""}</span>
+          <span className="gm-section-meta">{upcoming.length} jeu{upcoming.length > 1 ? "x" : ""} à venir</span>
         </div>
-        <GmUpcoming items={upcoming} onAck={ackRelease} onUnwatch={unwatchFranchise} />
+        <GmUpcoming items={upcoming} statusByTitle={statusByTitle}
+                    onAck={ackRelease} onUnwatch={unwatchFranchise}
+                    onWish={wishFromRail} canWish={(it) => !!(it.titleId && titlesById[it.titleId])} />
       </section>
 
       {/* ══ MA BIBLIOTHÈQUE ══ */}
@@ -840,11 +1015,13 @@ function PanelGaming({ onNavigate }) {
         </div>
         <div className="gm-lib-toolbar">
           <input className="gm-lib-search" type="search" placeholder="Chercher un jeu…"
+                 aria-label="Chercher un jeu dans ma bibliothèque"
                  value={libQuery} onChange={(e) => setLibQuery(e.target.value)} />
-          <div className="gm-lib-chips">
+          <div className="gm-lib-chips" role="group" aria-label="Filtrer par statut">
             {GM_STATUS_ORDER.map((s) => (
-              <button key={s}
+              <button key={s} type="button"
                       className={`gm-lib-filter ${libStatuses.includes(s) ? "is-on" : ""}`}
+                      aria-pressed={libStatuses.includes(s)}
                       onClick={() => toggleStatus(s)}>
                 {window.gamesView.STATUS_LABELS[s]}
               </button>
@@ -852,31 +1029,56 @@ function PanelGaming({ onNavigate }) {
           </div>
           {/* Plateforme = ou le jeu est POSSEDE (declaration en fiche, ou
               appartenance Steam a defaut), jamais ou il sort. */}
-          <div className="gm-lib-chips">
+          <div className="gm-lib-chips" role="group" aria-label="Filtrer par plateforme">
             {GM_PLATFORM_ORDER.map((p) => (
-              <button key={p}
+              <button key={p} type="button"
                       className={`gm-lib-filter ${libPlatforms.includes(p) ? "is-on" : ""}`}
+                      aria-pressed={libPlatforms.includes(p)}
                       onClick={() => togglePlatform(p)}>
                 {p}
               </button>
             ))}
           </div>
-          <select className="gm-lib-sort" value={libSort} onChange={(e) => setLibSort(e.target.value)}>
+          <select className="gm-lib-sort" value={libSort} aria-label="Trier la bibliothèque"
+                  onChange={(e) => setLibSort(e.target.value)}>
             <option value="hours">Heures jouées</option>
             <option value="recent">Joué récemment</option>
             <option value="name">Nom</option>
             <option value="rating">Ma note</option>
           </select>
-          <GmAddGame onAdded={addConsoleGame} />
+          <GmAddGame onAdded={addConsoleGame} libraryStatus={(igdbId) => libraryByIgdb.get(igdbId) || null} />
         </div>
-        <GmLibrary cards={libraryView} onOpen={(c) => setSheetTitleId(c.t.id)} />
+        {/* Suggestions de tri : des questions calculées depuis ce que la base
+            sait déjà, sans compteur. Chaque carte se qualifie en un geste et
+            sort de la liste dès que son statut est posé. */}
+        {suggestionsShown.length > 0 && (
+          <div className="gm-lib-suggest">
+            <span className="gm-lib-suggest-label" id="gm-suggest-label">À trier :</span>
+            <div className="gm-lib-chips" role="group" aria-labelledby="gm-suggest-label">
+              {suggestionsShown.map((s) => (
+                <button key={s.key} type="button"
+                        className={`gm-lib-filter is-suggest ${libSuggest === s.key ? "is-on" : ""}`}
+                        aria-pressed={libSuggest === s.key}
+                        onClick={() => toggleSuggest(s.key)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {activeSuggestion && <p className="gm-lib-hint">{activeSuggestion.hint}</p>}
+        <GmLibrary cards={libraryView}
+                   onOpen={(c) => setSheetTitleId(c.t.id)}
+                   onStatus={(c, s) => writeProgress(c, { status: s }, { surface: "card", suggestion: libSuggest })}
+                   showProgress={libSuggest === "almost"}
+                   emptyText={activeSuggestion ? "Plus rien à trier ici. Bien joué." : null} />
       </section>
 
       {/* ══ §1 EN COURS ══ */}
       <section className="gm-section">
         <div className="gm-section-head">
           <span className="gm-section-num">01</span>
-          <h2 className="gm-section-title">En cours · <em>{(D.in_progress || []).length} jeux actifs</em></h2>
+          <h2 className="gm-section-title">En cours · <em>{(D.in_progress || []).length} jeu{(D.in_progress || []).length > 1 ? "x" : ""} actif{(D.in_progress || []).length > 1 ? "s" : ""}</em></h2>
           <span className="gm-section-meta">heures jouées · dernière activité</span>
         </div>
         {(D.in_progress || []).length === 0 ? (
@@ -896,15 +1098,7 @@ function PanelGaming({ onNavigate }) {
                   <div className="gm-ip-title">{g.title}</div>
                   <div className="gm-ip-genre">{g.genre}</div>
                 </div>
-                {g.ongoing ? (
-                  <>
-                    <div className="gm-ip-rank">
-                      {g.rank}
-                      {g.delta_lp_week ? <span className="gm-ip-rank-lp">+{g.delta_lp_week} LP · 7j</span> : null}
-                    </div>
-                    <div className="gm-ip-last">{g.last_session}</div>
-                  </>
-                ) : g.hltb_main && g.progress_pct !== null ? (
+                {g.hltb_main && g.progress_pct !== null ? (
                   <>
                     <div className="gm-ip-progress">
                       <div className="gm-ip-progress-head">
@@ -948,11 +1142,11 @@ function PanelGaming({ onNavigate }) {
               <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: "var(--accent)", opacity: 0.3, margin: "0 6px 0 18px" }}></span>
               moyenne mobile 7j
             </div>
-            <div className="mz-range">
+            <div className="gm-range">
               {["30j", "90j"].map((r) => (
                 <button
                   key={r}
-                  className={`mz-range-btn ${chartRange === r ? "is-active" : ""}`}
+                  className={`gm-range-btn ${chartRange === r ? "is-active" : ""}`}
                   onClick={() => setChartRange(r)}
                 >{r}</button>
               ))}
@@ -1061,7 +1255,7 @@ function PanelGaming({ onNavigate }) {
         <div className="gm-section-head">
           <span className="gm-section-num">08</span>
           <h2 className="gm-section-title">Indicateurs · <em>tableau de bord</em></h2>
-          <span className="gm-section-meta">depuis Steam + TFT</span>
+          <span className="gm-section-meta">depuis Steam</span>
         </div>
         <div className="gm-milestones">
           {(D.milestones || []).map((m) => (

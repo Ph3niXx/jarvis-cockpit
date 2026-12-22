@@ -37,7 +37,7 @@ Réutilise les classes de l'écran vide de la Revue (`.review-empty`, `-eyebrow`
 ## Back — sources de données
 | Table | Clé | Rôle |
 |-------|-----|------|
-| `user_profile` | `atlas_url` | Adresse d'Atlas (origine https). Chargée en Tier 1 avec le reste du profil, RLS `authenticated` : invisible sans connexion. Masquée de l'onglet Profil et de son export Claude via `PROFILE_HIDDEN_KEYS` (comme `jarvis_tunnel_url`). |
+| `user_profile` | `atlas_url` | Adresse d'Atlas (origine https). Chargée en Tier 1 avec le reste du profil, RLS `authenticated` : invisible sans connexion. Masquée de l'onglet Profil et de son payload Claude via `PROFILE_HIDDEN_KEYS`. |
 
 Pas de Tier 2 : `loadPanel("atlas")` retourne `null`.
 
@@ -45,8 +45,6 @@ Pas de Tier 2 : `loadPanel("atlas")` retourne `null`.
 
 ## Back — pipelines qui alimentent
 - Daily pipeline → aucun
-- Weekly pipeline → aucun
-- Jarvis (local) → aucun
 
 ## Appels externes
 Aucun appel : un nouvel onglet vers l'adresse lue dans `user_profile.atlas_url` (Atlas est une app séparée, Vercel + Supabase, dépôt privé). Pas d'iframe : la CSP du cockpit interdit `frame-src`, et Atlas refuse d'être encadré (`X-Frame-Options: DENY`).
@@ -63,4 +61,6 @@ Pas d'état de chargement : le profil est déjà chargé au boot. Clé `atlas_ur
 - [ ] Afficher la série et l'objectif du jour d'Atlas dans la carte demanderait une API Atlas ouverte au cockpit (CORS + jeton) : pas fait, volontairement.
 
 ## Dernière MAJ
+2026-11-24 : retrait des renvois à l'assistant local et à l'analyse hebdo, supprimés (ADR-57, ADR-58) : la comparaison avec `jarvis_tunnel_url` et les lignes « Weekly pipeline » / « Jarvis (local) ». L'onglet ne change pas.
+
 2026-10-05 — adresse d'Atlas déplacée du code vers `user_profile.atlas_url`

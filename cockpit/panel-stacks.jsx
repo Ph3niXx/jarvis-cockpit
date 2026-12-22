@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // PANEL STACKS — Stacks & Limits
-// Vue synthétique : coûts + quotas + usage des 4 services
+// Vue synthétique : quotas + usage des 3 services (Gemini, Supabase, GitHub)
 // ═══════════════════════════════════════════════════════════════
 
 const { useState: useStState, useMemo: useStMemo } = React;
@@ -151,6 +151,8 @@ function StModal({ title, subtitle, fields, onCancel, onSubmit, submitLabel = "E
 
 // ── Spark chart ─────────────────────────────────────
 function StChart({ series, unit, color }) {
+  // Pas de série (mesure indisponible) : pas de graphique plutôt qu'un plat à zéro.
+  if (!Array.isArray(series) || series.length === 0) return null;
   const w = 900, h = 90;
   const padL = 34, padR = 8, padT = 8, padB = 20;
   const plotW = w - padL - padR, plotH = h - padT - padB;
@@ -224,21 +226,16 @@ function StQuota({ q }) {
             style={{ width: Math.min(100, pct) + "%" }} />
         </div>
       )}
-      {(q.reset || q.projected != null) && (
+      {q.reset && (
         <div className="st-quota-foot">
-          <span>{q.reset && `reset · ${q.reset}`}</span>
-          {q.projected != null && (
-            <span className={`st-projected ${q.projected > q.limit ? "is-over" : (q.projected > q.limit * 0.9 ? "is-near" : "")}`}>
-              projeté fin de mois · {stFmtNum(q.projected)} {q.unit}
-            </span>
-          )}
+          <span>reset · {q.reset}</span>
         </div>
       )}
     </div>
   );
 }
 
-// Upsert a user_profile key (used to anchor manual balances).
+// Upsert d'une clé user_profile (relevé manuel du rate limit Gemini).
 async function stUpsertProfile(key, value) {
   const url = window.SUPABASE_URL + "/rest/v1/user_profile?on_conflict=key";
   const body = [{ key, value, updated_at: new Date().toISOString() }];
@@ -263,7 +260,10 @@ async function stReloadAfterEdit() {
 
 // ── Service block ───────────────────────────────────
 function StServiceBlock({ s, onEdit }) {
-  const statusLabel = { safe: "tout va bien", warn: "attention", critical: "critique" }[s.status];
+  // « unknown » : la mesure a échoué. Dire « tout va bien » sur une mesure
+  // absente était le défaut corrigé le 2026-11-24.
+  const statusLabel = { safe: "tout va bien", warn: "attention", critical: "critique",
+                        unknown: "mesure indisponible" }[s.status];
 
   return (
     <div className="st-service">
@@ -279,9 +279,6 @@ function StServiceBlock({ s, onEdit }) {
           {statusLabel}
         </div>
         <div className="st-service-last">Dernière utilisation · {s.last_used}</div>
-        {s.manual_balance?.updated_at && (
-          <div className="st-service-last">Solde relevé · {s.manual_balance.updated_at}</div>
-        )}
         {s.manual_rate_limit?.observed_at && (
           <div className="st-service-last">Relevé rate limit · {s.manual_rate_limit.observed_at}</div>
         )}
@@ -290,9 +287,9 @@ function StServiceBlock({ s, onEdit }) {
             Ouvrir console ↗
           </a>
         )}
-        {(s.id === "claude" || s.id === "gemini") && (
+        {s.id === "gemini" && (
           <button className="st-service-edit" onClick={() => onEdit && onEdit(s.id)}>
-            {s.id === "claude" ? "Mettre à jour le solde" : "Mettre à jour le rate limit"}
+            Mettre à jour le rate limit
           </button>
         )}
       </div>
@@ -331,9 +328,6 @@ function StServiceBlock({ s, onEdit }) {
                       {row.note && <div className={`st-bd-note ${row.note.includes("over") || row.note.includes("fallback") ? "is-warn" : ""}`}>{row.note}</div>}
                     </td>
                     {row.calls != null && <td className="is-num">{stFmtNum(row.calls)} calls</td>}
-                    {row.tokens_in_M != null && <td className="is-num">{row.tokens_in_M}M in</td>}
-                    {row.tokens_out_M != null && <td className="is-num">{row.tokens_out_M}M out</td>}
-                    {row.cost != null && <td className="is-num">{row.cost.toFixed(2)} €</td>}
                     {row.minutes != null && <td className="is-num">{stFmtNum(row.minutes)} min</td>}
                     {row.copilot_suggestions != null && <td className="is-num">{stFmtNum(row.copilot_suggestions)} suggestions</td>}
                     {row.size_mb != null && <td className="is-num">{row.size_mb} MB</td>}
@@ -365,11 +359,13 @@ function StServiceBlock({ s, onEdit }) {
           </div>
         )}
 
-        {/* Série 30j */}
-        <div className="st-section">
-          <div className="st-section-label">Tendance</div>
-          <StChart series={s.series_30d} unit={" " + s.series_unit} color={s.color} />
-        </div>
+        {/* Série 30j, seulement si elle existe */}
+        {Array.isArray(s.series_30d) && s.series_30d.length > 0 && (
+          <div className="st-section">
+            <div className="st-section-label">Tendance</div>
+            <StChart series={s.series_30d} unit={" " + s.series_unit} color={s.color} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -382,14 +378,25 @@ function StServiceBlock({ s, onEdit }) {
 function StHealthLink({ onNavigate }) {
   const rows = (window.COCKPIT_DATA && window.COCKPIT_DATA.pipeline_health) || [];
   if (!rows.length) return null;
-  const degraded = rows.filter(r => r.status === "failing" || r.status === "stale").length;
+  // Mêmes comptes que l'onglet Santé (sante-view.js) : une brique en pause ou
+  // un run rouge à données fraîches n'est ni « au vert » ni « dégradé ».
+  const sv = window.santeView;
+  const v = sv ? sv.globalVerdict(rows, Date.now())
+               : { degraded: rows.filter(r => r.status === "failing" || r.status === "stale").length,
+                   redRuns: 0, paused: 0, watched: rows.length };
+  const extras = [];
+  if (v.redRuns) extras.push(`${v.redRuns} run${v.redRuns > 1 ? "s" : ""} en échec, données à jour`);
+  if (v.paused) extras.push(`${v.paused} en pause`);
+  const tail = extras.length ? ` · ${extras.join(" · ")}` : "";
   return (
     <button className="st-health-link" onClick={() => onNavigate && onNavigate("sante")}>
       <Icon name="plug" size={14} stroke={1.75} />
       <span>
-        {degraded === 0
-          ? `Les ${rows.length} sources du cockpit sont au vert`
-          : `${degraded} source${degraded > 1 ? "s" : ""} dégradée${degraded > 1 ? "s" : ""} sur ${rows.length}`}
+        {v.degraded === 0
+          ? (extras.length
+              ? `Aucune source figée sur ${v.watched}${tail}`
+              : `Les ${v.watched} sources du cockpit sont au vert`)
+          : `${v.degraded} source${v.degraded > 1 ? "s" : ""} dégradée${v.degraded > 1 ? "s" : ""} sur ${v.watched}${tail}`}
       </span>
       <span className="st-health-link-cta">voir Santé</span>
       <Icon name="arrow_right" size={13} stroke={2} />
@@ -405,7 +412,7 @@ function PanelStacks({ data, onNavigate }) {
   const [refreshing, setRefreshing] = useStState(false);
   const [refreshedAt, setRefreshedAt] = useStState(null);
   // Modal piloté par PanelStacks (cf. StModal défini en haut du fichier).
-  // shape: null | { kind: "claude-balance"|"gemini-rate-limit", initial: {...} }
+  // shape: null | { kind: "gemini-rate-limit", initial: {...} }
   const [modalState, setModalState] = useStState(null);
   // Toast inline (remplace window.alert sur erreur).
   const [toast, setToast] = useStState(null);
@@ -424,25 +431,12 @@ function PanelStacks({ data, onNavigate }) {
     setRefreshing(true);
     try {
       loader.invalidateCache("stacks_");
-      loader.invalidateCache("weekly_analysis");
       loader.invalidateCache("articles_today");
       await loader.loadPanel("stacks");
       setRefreshedAt(new Date());
     } finally {
       setRefreshing(false);
     }
-  }
-
-  function openClaudeBalanceModal() {
-    const cur = (window.STACKS_DATA?.services?.find(x => x.id === "claude")?.manual_balance) || {};
-    setModalState({
-      kind: "claude-balance",
-      initial: {
-        balance: cur.usd != null ? String(cur.usd) : "",
-        credit: cur.credit_usd != null ? String(cur.credit_usd) : "",
-        expires: cur.credit_expires || "",
-      },
-    });
   }
 
   function openGeminiRateLimitModal() {
@@ -456,24 +450,6 @@ function PanelStacks({ data, onNavigate }) {
         limit: cur.peak_rpm_limit != null ? String(cur.peak_rpm_limit) : "10",
       },
     });
-  }
-
-  async function handleSubmitClaudeBalance(values) {
-    const today = new Date().toISOString().slice(0, 10);
-    const updates = [
-      stUpsertProfile("stacks.anthropic_balance_usd", String(Number(values.balance))),
-      stUpsertProfile("stacks.anthropic_balance_updated_at", today),
-    ];
-    if (values.credit && String(values.credit).trim() !== "") {
-      updates.push(stUpsertProfile("stacks.anthropic_credit_usd", String(Number(values.credit))));
-    }
-    if (values.expires && String(values.expires).trim() !== "") {
-      updates.push(stUpsertProfile("stacks.anthropic_credit_expires", String(values.expires).trim()));
-    }
-    await Promise.all(updates);
-    setModalState(null);
-    await stReloadAfterEdit();
-    setRefreshedAt(new Date());
   }
 
   async function handleSubmitGeminiRateLimit(values) {
@@ -492,8 +468,7 @@ function PanelStacks({ data, onNavigate }) {
 
   function handleEdit(serviceId) {
     try {
-      if (serviceId === "claude") openClaudeBalanceModal();
-      else if (serviceId === "gemini") openGeminiRateLimitModal();
+      if (serviceId === "gemini") openGeminiRateLimitModal();
     } catch (e) {
       console.error("[stacks] open modal failed:", e);
       showError("Impossible d'ouvrir l'éditeur · " + (e.message || "inconnu"));
@@ -542,43 +517,17 @@ function PanelStacks({ data, onNavigate }) {
               <><em>{t.critical_count} service{t.critical_count > 1 ? "s" : ""}</em> en zone rouge,<br />{t.warn_count} à surveiller.</>
             ) : t.warn_count > 0 ? (
               <><em>{t.warn_count} service{t.warn_count > 1 ? "s" : ""}</em> proche{t.warn_count > 1 ? "s" : ""} du plafond.</>
+            ) : t.unknown_count > 0 ? (
+              // Une mesure absente n'est pas un vert : on ne dit pas « tout va bien ».
+              <>Mesure incomplète : <em>{t.unknown_count} service{t.unknown_count > 1 ? "s" : ""}</em> sans relevé.</>
             ) : (
               <>Toutes les stacks dans le vert.</>
             )}
           </h1>
-          <p className="st-hero-sub">
-            {stacks.hero_sub || (
-              <>Budget Claude à {((t.cost_mtd / t.cost_budget) * 100).toFixed(0)}% du plafond mensuel.</>
-            )}
-          </p>
+          {stacks.hero_sub && <p className="st-hero-sub">{stacks.hero_sub}</p>}
         </div>
 
         <div className="st-hero-kpis">
-          <div className="st-kpi">
-            <div className="st-kpi-label">Coût mois en cours</div>
-            <div className="st-kpi-val">{t.cost_mtd.toFixed(0)} €</div>
-            <div className="st-kpi-sub">/ {t.cost_budget} € budget · j{stacks.day_of_month}/{stacks.days_in_month}</div>
-          </div>
-          <div className="st-kpi">
-            <div className="st-kpi-label">Projeté fin de mois</div>
-            <div className={`st-kpi-val ${t.cost_projected > t.cost_budget ? "is-critical" : (t.cost_projected > t.cost_budget * 0.9 ? "is-warn" : "")}`}>
-              {t.cost_projected.toFixed(2)} €
-            </div>
-            <div className="st-kpi-sub">
-              {t.cost_delta_pct != null ? (
-                <>
-                  <span className={t.cost_delta_pct > 0 ? "st-delta-up" : "st-delta-down"}>
-                    {t.cost_delta_pct > 0 ? "▲" : "▼"} {Math.abs(t.cost_delta_pct)}%
-                  </span>
-                  {" vs "}{t.cost_prev_month.toFixed(2)}€ le mois dernier
-                </>
-              ) : (
-                t.cost_projected > t.cost_budget
-                  ? `+${(t.cost_projected - t.cost_budget).toFixed(2)} € au-dessus`
-                  : `${(t.cost_budget - t.cost_projected).toFixed(2)} € sous budget`
-              )}
-            </div>
-          </div>
           <div className="st-kpi">
             <div className="st-kpi-label">Alertes actives</div>
             <div className={`st-kpi-val ${t.critical_alerts > 0 ? "is-critical" : (t.total_alerts > 0 ? "is-warn" : "")}`}>{t.total_alerts}</div>
@@ -589,7 +538,10 @@ function PanelStacks({ data, onNavigate }) {
             <div className="st-kpi-val" style={{ fontSize: 20 }}>
               {t.paid_count} payant · {t.free_count} gratuit
             </div>
-            <div className="st-kpi-sub">{t.safe_count} safe · {t.warn_count} warn · {t.critical_count} crit.</div>
+            <div className="st-kpi-sub">
+              {t.safe_count} safe · {t.warn_count} warn · {t.critical_count} crit.
+              {t.unknown_count > 0 ? ` · ${t.unknown_count} sans mesure` : ""}
+            </div>
           </div>
         </div>
       </section>
@@ -608,7 +560,7 @@ function PanelStacks({ data, onNavigate }) {
       )}
 
       <div className="st-intro">
-        Suivi des stacks tech avec quotas free-tier, consommations projetées et rate limits instantanés.
+        Suivi des stacks tech avec quotas free-tier et rate limits instantanés.
         Objectif : ne jamais tomber en panne silencieuse parce qu'un quota a claqué la nuit.
       </div>
 
@@ -623,7 +575,12 @@ function PanelStacks({ data, onNavigate }) {
             { k: "all", label: "Tous" },
             { k: "paid", label: "Payants" },
             { k: "free", label: "Free tier" },
-          ].map((f) => (
+          ]
+            // Un type sans aucun service donnerait une liste toujours vide (plus
+            // de service payant depuis le retrait de Claude, ADR-58) : sa puce est
+            // masquée, sauf si c'est le filtre actif.
+            .filter((f) => f.k === "all" || f.k === typeFilter || stacks.services.some((s) => s.type === f.k))
+            .map((f) => (
             <button key={f.k}
               className={`st-chip ${typeFilter === f.k ? "is-active" : ""}`}
               onClick={() => setTypeFilter(f.k)}>{f.label}</button>
@@ -636,7 +593,12 @@ function PanelStacks({ data, onNavigate }) {
             { k: "critical", label: "Critique" },
             { k: "warn", label: "Warn" },
             { k: "safe", label: "Safe" },
-          ].map((f) => (
+            { k: "unknown", label: "Sans mesure" },
+          ]
+            // « Sans mesure » n'apparaît que s'il désigne au moins un service
+            // (ou s'il est actif), sur le modèle du filtre Type.
+            .filter((f) => f.k !== "unknown" || f.k === statusFilter || stacks.services.some((s) => s.status === "unknown"))
+            .map((f) => (
             <button key={f.k}
               className={`st-chip ${statusFilter === f.k ? "is-active" : ""}`}
               onClick={() => setStatusFilter(f.k)}>{f.label}</button>
@@ -650,46 +612,7 @@ function PanelStacks({ data, onNavigate }) {
         {filtered.map((s) => <StServiceBlock key={s.id} s={s} onEdit={handleEdit} />)}
       </div>
 
-      {/* Modale d'édition (Claude balance / Gemini rate limit) */}
-      {modalState?.kind === "claude-balance" && (
-        <StModal
-          title="Mettre à jour le solde Anthropic"
-          subtitle="Vu sur console.anthropic.com — copie tes valeurs ici."
-          submitLabel="Enregistrer le solde"
-          fields={[
-            {
-              key: "balance", label: "Solde restant (USD)",
-              required: true, initial: modalState.initial.balance,
-              inputMode: "decimal", placeholder: "4.41",
-              hint: "Format : nombre, ex 4.41",
-              validate: (v) => isNaN(Number(v)) ? "Nombre invalide" : null,
-            },
-            {
-              key: "credit", label: "Crédit initial (USD)",
-              initial: modalState.initial.credit,
-              inputMode: "decimal", placeholder: "10.00",
-              hint: "Optionnel — laisse vide si pas applicable",
-              validate: (v) => v && isNaN(Number(v)) ? "Nombre invalide" : null,
-            },
-            {
-              key: "expires", label: "Expiration du crédit",
-              initial: modalState.initial.expires,
-              placeholder: "2026-12-31",
-              hint: "Format YYYY-MM-DD, optionnel",
-              validate: (v) => {
-                if (!v) return null;
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "Format YYYY-MM-DD";
-                const dt = new Date(v + "T00:00:00Z");
-                if (isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== v) return "Format YYYY-MM-DD";
-                return null;
-              },
-            },
-          ]}
-          onCancel={() => setModalState(null)}
-          onSubmit={handleSubmitClaudeBalance}
-        />
-      )}
-
+      {/* Modale d'édition (rate limit Gemini) */}
       {modalState?.kind === "gemini-rate-limit" && (
         <StModal
           title="Mettre à jour le rate limit Gemini"

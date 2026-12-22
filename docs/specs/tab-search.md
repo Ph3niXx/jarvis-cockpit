@@ -1,140 +1,140 @@
 # Recherche
 
-> Command-K unifié : recherche live Supabase sur les articles + historique local + basculable en "Mode IA" (placeholder vers Jarvis).
+> Recherche complète : articles, fiches wiki et idées du Carnet en une seule saisie, avec l'historique local des recherches.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Point d'entrée rapide "retrouve-moi ça" accessible partout avec `Cmd/Ctrl+K`. Le modal fait une recherche **ilike** en parallèle sur 4 tables (`articles`, `wiki_concepts`, `business_ideas`, `jarvis_conversations`), affiche les résultats unifiés en liste navigable au clavier, et expose un bouton "Demander à Jarvis" qui bascule vers le panel `jarvis` avec la requête pré-remplie. Le panel stocke l'historique des recherches (récentes auto, sauvegardées manuellement) en localStorage.
+Point d'entrée "retrouve-moi ça" le plus complet du cockpit, ouvert depuis l'onglet Recherche (bouton) ou depuis un signal faible. Le modal fait une recherche **ilike** en parallèle sur 3 tables (`articles`, `wiki_concepts`, `business_ideas`) et affiche les résultats unifiés en liste navigable au clavier. Le panel stocke l'historique des recherches (récentes auto, sauvegardées manuellement) en localStorage. `Cmd/Ctrl+K` ouvre, sur **tous** les onglets y compris celui-ci, la palette de commandes d'`app.jsx` (onglets, articles, fiches wiki, création d'idée) : depuis le 2026-11-24, une seule modale répond à ce raccourci. Jusqu'au 2026-11-24, la recherche cherchait aussi dans `jarvis_conversations` et proposait « Demander à Jarvis » (et, avant cela, un « mode IA ») ; les deux sont retirés avec l'assistant local (ADR-57).
 
 ## Parcours utilisateur
-1. **Entrée 1** — clic sidebar "Recherche" : vue pleine page avec hero, bouton d'ouverture du modal et trois aperçus des états possibles.
-2. **Entrée 2** — Cmd/Ctrl+K depuis n'importe quel panel du cockpit : le modal s'ouvre instantanément (une seule frappe suffit).
-3. **Entrée 3** — clic sur un signal faible depuis le panel Signaux : la recherche s'ouvre déjà pré-remplie avec le terme du signal.
+1. **Entrée 1** (clic sidebar "Recherche") : vue pleine page avec un en-tête qui explique ce que couvre la recherche et un grand bouton « Chercher dans tout ton cockpit… ».
+2. **Entrée 2** : clic sur un signal faible depuis le panel Signaux, la recherche s'ouvre déjà pré-remplie avec le terme du signal.
+3. **Raccourci Cmd/Ctrl+K**, d'ici comme de n'importe quel onglet : la palette de commandes s'ouvre (une seule fenêtre), qui cherche déjà dans les onglets, les articles et le wiki ; la recherche complète, avec les idées et l'historique, reste celle du bouton.
 4. Dans le modal, le champ de saisie est focalisé automatiquement, l'utilisateur tape sa requête.
 5. En dessous de deux caractères, le modal affiche les cinq dernières recherches récentes + cinq recherches sauvegardées + quelques raccourcis clavier (desktop uniquement).
-6. Dès deux caractères, les résultats remontent en parallèle depuis articles, fiches wiki, idées business et messages Jarvis, avec un léger délai pour éviter les requêtes à chaque frappe. Chaque résultat est tagué par type (section article / WIKI / IDÉE / USER / ASSISTANT) avec un extrait court.
-7. Navigation au clavier (↑ / ↓ pour parcourir, Entrée pour ouvrir) — un article ouvre en onglet externe, un résultat wiki/idée/Jarvis bascule sur le panel correspondant.
-8. Clic sur "Demander à Jarvis" dès qu'un terme est saisi : le modal se ferme et Jarvis s'ouvre avec la question déjà pré-remplie.
-9. Clic sur "⭐ Sauvegarder" dans le header des résultats pour donner un nom à la requête en cours et la garder sous la main.
-10. Échap ou clic sur l'arrière-plan ferme le modal et remet la recherche à zéro.
+6. Dès deux caractères, la mention « Recherche… » s'affiche le temps de la réponse, puis les résultats remontent en parallèle depuis articles, fiches wiki et idées du Carnet. Chaque résultat est tagué par type (section article / WIKI / IDÉE) avec un extrait court. Une virgule, une parenthèse ou des guillemets dans la saisie ne cassent plus la recherche.
+7. Navigation au clavier (↑ / ↓ pour parcourir, Entrée pour ouvrir) : un article s'ouvre dans un nouvel onglet, un résultat wiki ouvre directement la fiche du concept, une idée bascule sur le Carnet.
+8. Clic sur "⭐ Sauvegarder" dans le header des résultats pour donner un nom à la requête en cours et la garder sous la main.
+9. Échap ou clic sur l'arrière-plan ferme le modal et remet la recherche à zéro.
 
 ## Fonctionnalités
-- **Raccourci universel Cmd/Ctrl+K** : ouverture du modal de recherche depuis n'importe où dans le cockpit, le raccourci affiché s'adapte à l'OS (⌘ sur Mac, Ctrl ailleurs).
-- **Recherche live multi-sources** : dès deux caractères, la recherche croise en parallèle articles, fiches wiki, idées business et messages Jarvis, avec un léger délai pour éviter les requêtes à chaque frappe.
+- **Recherche live multi-sources** : dès deux caractères, la recherche croise en parallèle articles, fiches wiki et idées du Carnet (titre, description et notes), avec un léger délai pour éviter les requêtes à chaque frappe.
+- **Recherche en cours affichée** : pendant l'attente, le modal dit « Recherche… » au lieu d'annoncer zéro résultat.
+- **Saisie sans piège** : virgules, parenthèses, guillemets ou signes pour cent dans la requête sont cherchés tels quels, sans faire échouer la recherche.
 - **Navigation clavier** : flèches ↑ ↓ pour parcourir les résultats, Entrée pour ouvrir, Échap pour fermer.
-- **Ouverture contextuelle** : un article s'ouvre dans un nouvel onglet, un résultat wiki/idée/Jarvis bascule sur le panel correspondant en un clic.
+- **Ouverture contextuelle** : un article s'ouvre dans un nouvel onglet (seulement s'il s'agit d'une vraie adresse web), un résultat wiki ouvre directement sa fiche, une idée bascule sur le Carnet.
 - **Recherches récentes** : les cinq dernières requêtes abouties sont rappelées en tête quand la barre est vide, pour rejouer une recherche en un clic.
 - **Recherches sauvegardées** : un bouton « ⭐ Sauvegarder » qui donne un nom à la requête en cours et la garde sous la main pour plus tard.
-- **Demander à Jarvis** : bouton qui envoie la requête en cours vers l'assistant Jarvis pour obtenir une réponse en langage naturel quand le corpus ne remonte rien.
 - **Pré-remplissage depuis Signaux** : un clic sur un signal faible ouvre la recherche déjà pré-remplie avec le terme.
+- **Une seule fenêtre pour Cmd/Ctrl+K** : le raccourci ouvre la palette de commandes partout ; sur cet onglet, il n'ouvre plus deux fenêtres l'une sur l'autre.
 - **Astuces clavier** : en bas du modal, rappel des raccourcis disponibles (↵ ouvrir, ↑↓ naviguer, Esc fermer) sur desktop.
-- **Message vide** : quand aucun résultat ne sort, un texte explicite invite à basculer sur Jarvis.
+- **Message vide** : quand aucun résultat ne sort, un texte explicite le dit (« Aucun résultat dans ton corpus. »).
 
 ## Front — structure UI
-Fichier : [cockpit/panel-search.jsx](cockpit/panel-search.jsx) — 406 lignes, monté par [app.jsx:383](cockpit/app.jsx:383).
+Fichier : [cockpit/panel-search.jsx](cockpit/panel-search.jsx), monté par `PanelContent` dans [app.jsx](cockpit/app.jsx).
 
 Structure DOM :
 - `.panel-page > .panel-hero` (eyebrow + h1 + sub + `.cmdk-trigger`)
-- `.cmdk-demos` — 4 pills de démo (ouvrir modal / query "agents" / question IA / 0 résultat)
-- `.cmdk-previews` — 3 cartes d'aperçu des états
 - **Modal** (rendu conditionnel via `open`) :
   - `.cmdk-overlay` (overlay cliquable, ferme au clic)
   - `.cmdk-modal`
-    - `.cmdk-input-row` — icon + input + `.cmdk-ai-toggle` + `.cmdk-esc` (ou `.cmdk-close-touch` sur mobile)
+    - `.cmdk-input-row` : icon + input + `.cmdk-esc` (ou `.cmdk-close-touch` sur mobile)
     - `.cmdk-body`
-      - `.cmdk-ai-response` (si `aiMode && query`)
-      - `.cmdk-group` × N ("Recherches récentes", "Raccourcis", résultats live)
-    - `.cmdk-footer` (desktop only, 4 items de hints)
+      - `.cmdk-group` × N ("Recherches récentes", "Raccourcis", résultats live ; libellé du compteur en `role="status"`)
+    - `.cmdk-footer` (desktop only, 3 items de hints)
+
+Retirés le 2026-11-24 : la vitrine de démonstration visible en production (`.cmdk-demos` : « Ouvrir le Command-K », « Démo : rechercher "agents" », « Démo : 0 résultat », OS détecté ; `.cmdk-previews` : deux cartes « Aperçus des états ») et leurs styles ; le rappel `Ctrl K` du bouton d'ouverture. Retirés le 2026-11-24 (ADR-57) : le bouton `.cmdk-ai-toggle` « Demander à Jarvis », la démo et l'aperçu associés, les styles du mode IA (`.cmdk-ai-*`).
 
 Pas d'id HTML stable. Route id = `"search"`. Panel Tier 1 (non listé dans `TIER2_PANELS`) mais ne fait pas de fetch au boot — il fetch **à la frappe**.
 
 ## Front — fonctions JS
 | Fonction | Rôle | Fichier/ligne |
 |----------|------|---------------|
-| `PanelSearch({ data, onNavigate })` | Composant racine — state `open / query / selectedIdx / liveResults` | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `OS_INFO` (IIFE) | Détecte os / modKey / modSymbol / isTouch au chargement | [panel-search.jsx:5](cockpit/panel-search.jsx:5) |
-| `CmdKModal({ query, setQuery, filtered, onAskJarvis, onSaveSearch, ... })` | Modal avec input focusé, navigation clavier, rendu résultats unifiés | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `openResult(r, onClose, onAskJarvis)` | Dispatch ouverture résultat : `window.open(r.url)` ou `onNavigate(r.navTo)` | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `Kbd({ children })` | Helper d'affichage d'une touche clavier | [panel-search.jsx:63](cockpit/panel-search.jsx:63) |
-| `readRecentQueries()` | Lit `localStorage.search.recent` avec validation + limit 5 | [panel-search.jsx:28](cockpit/panel-search.jsx:28) |
-| `pushRecentQuery(q, resultsCount)` | Dédupe + prepend + `slice(0, 10)` → localStorage | [panel-search.jsx:36](cockpit/panel-search.jsx:36) |
-| `readSavedSearches()` | Lit `localStorage.search.saved` | [panel-search.jsx:53](cockpit/panel-search.jsx:53) |
-| `saveCurrentSearch(q)` | `prompt()` → dédup par nom + prepend + limit 20 → localStorage | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `stripSnippet(html)` | Helper `<div>.textContent` pour nettoyer le HTML RSS | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `relTimeSearch(iso)` | Formate une date ISO en "il y a Xh / hier / il y a N jours" | [panel-search.jsx:43](cockpit/panel-search.jsx:43) |
-| Effet "live search 4-tables" (anonyme) | Debounce 220 ms + 4× `window.sb.fetchJSON().catch(()=>[])` en parallèle + mapping unifié | [panel-search.jsx](cockpit/panel-search.jsx) |
-| Effet "Cmd+K local" (anonyme) | Ouvre le modal quand l'utilisateur est déjà sur le panel | [panel-search.jsx](cockpit/panel-search.jsx) |
-| Effet "flag open-on-mount" (anonyme) | Consomme `window.__openSearchOnMount` posé par app.jsx (fix "deux frappes") | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `PanelSearch({ data, onNavigate })` | Composant racine, state `open / query / selectedIdx / liveResults / searching` | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `OS_INFO` (IIFE) | Détecte os / modKey / modSymbol / isTouch au chargement | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `CmdKModal({ query, setQuery, filtered, searching, onSaveSearch, ... })` | Modal avec input focusé, navigation clavier, rendu résultats unifiés | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `openResult(r, onClose)` | Dispatch ouverture résultat : `window.open(url, "_blank", "noopener,noreferrer")` après `cockpitNav.safeExternalUrl` (http/https seulement), ou `window.__cockpitNavigate(r.navTo)` ; pour un concept wiki, pose `wiki-open-entry` (slug) avant de naviguer | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `Kbd({ children })` | Helper d'affichage d'une touche clavier | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `readRecentQueries()` | Lit `localStorage.search.recent` avec validation + limit 5 | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `pushRecentQuery(q, resultsCount)` | Dédupe + prepend + `slice(0, 10)` → localStorage | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `readSavedSearches()` | Lit `localStorage.search.saved` | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `saveCurrentSearch(q)` | `cockpitPrompt()` → dédup par nom + prepend + limit 20 → localStorage | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `stripSnippet(html)` | Texte d'un extrait HTML via `DOMParser` (document inerte) | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `relTimeSearch(iso)` | Formate une date ISO en "il y a Xh / hier / il y a N jours" | [panel-search.jsx](cockpit/panel-search.jsx) |
+| Effet "live search 3-tables" (anonyme) | Filtres `or=(...)` construits par `window.sb.ilikeOr(colonnes, texte, 2)` (valeurs entre guillemets, `\` et `"` échappés, jokers `%` `_` neutralisés, `*` retiré), `select=` explicite, debounce 220 ms, 3× `window.sb.fetchJSON().catch(()=>[])` en parallèle + mapping unifié ; `searching` vrai de la frappe à la réponse | [panel-search.jsx](cockpit/panel-search.jsx) |
 | Effet "expose navigator" (anonyme) | `window.__cockpitNavigate = onNavigate` pour `openResult` | [panel-search.jsx](cockpit/panel-search.jsx) |
 | Effet "prefill signals" (anonyme) | Consomme `localStorage.veille-prefill-query` au mount | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `askJarvis(q)` | Stashe `localStorage.jarvis-prefill-input` + `onNavigate("jarvis")` | [panel-search.jsx](cockpit/panel-search.jsx) |
 | `handleSaveSearch(q)` | Wrapper qui appelle `saveCurrentSearch` + émet une télémétrie | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `close()` (inline) | Ferme + reset state (query, selectedIdx, liveResults) | [panel-search.jsx](cockpit/panel-search.jsx) |
+| `close()` (inline) | Ferme + reset state (query, selectedIdx, liveResults, searching) | [panel-search.jsx](cockpit/panel-search.jsx) |
 
-Event listeners globaux : `keydown` Cmd+K (app-level et panel-level), `keydown` navigation ↑↓↵ (depuis `CmdKModal`).
+Retirés le 2026-11-24 : l'effet « Cmd+K local » (il ouvrait ce modal en même temps que la palette d'`app.jsx`), l'effet « flag open-on-mount » (`window.__openSearchOnMount`, qu'aucun fichier ne posait), la constante vide `CORPUS`.
+
+Event listeners globaux : `keydown` navigation ↑↓↵ et Échap (depuis `CmdKModal`, seulement tant que le modal est ouvert). Aucun raccourci d'ouverture : `Cmd/Ctrl+K` appartient à la palette d'`app.jsx`.
 
 ## Back — sources de données
 
-| Table | Colonnes lues (filtres ilike sur) | Limit |
-|-------|-----------------------------------|-------|
-| `articles` | `title, summary, source` | 10 |
-| `wiki_concepts` | `name, slug, summary_beginner, summary_intermediate` | 5 |
-| `business_ideas` | `title, description, teaser` | 5 |
-| `jarvis_conversations` | `content` (sélectionne aussi `session_id, role, created_at`) | 5 |
+| Table | Colonnes lues (`select`) | Filtre ilike sur | Limit |
+|-------|--------------------------|------------------|-------|
+| `articles` | `id, title, url, summary, source, section` | `title, summary, source` | 10 |
+| `wiki_concepts` | `id, slug, name, category, summary_beginner, summary_intermediate` | `name, slug, summary_beginner, summary_intermediate` | 5 |
+| `business_ideas` | `id, title, description, notes` | `title, description, notes` | 5 |
 
-Les 4 requêtes partent en parallèle via `Promise.all`, chacune protégée par `.catch(() => [])` — une table inaccessible (RLS 401, etc.) n'empêche pas les autres de remonter.
+Les 3 requêtes partent en parallèle via `Promise.all`, chacune protégée par `.catch(() => [])` : une table inaccessible (RLS 401, etc.) n'empêche pas les autres de remonter. Jusqu'au 2026-11-24, le filtre des idées portait sur une colonne `teaser` qui n'existe pas dans `business_ideas` : PostgREST rejetait la requête, si bien qu'**aucune idée ne remontait jamais** ; il porte désormais sur `notes`. `jarvis_conversations` n'est plus interrogée depuis le 2026-11-24 (ADR-57) : la table reste en base, orpheline.
 
 ## Back — pipelines qui alimentent
 - **Daily pipeline** ([main.py](main.py)) : nourrit `articles` via RSS → Gemini + `wiki_concepts` via détection de termes IA.
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) : enrichit les descriptions `wiki_concepts` (summary_beginner/intermediate/expert) via Claude Haiku.
-- **Jarvis (local)** : écrit `jarvis_conversations` à chaque message utilisateur/assistant via le serveur FastAPI ; écrit `business_ideas` seulement via édition manuelle front.
+- **Front** : `business_ideas` est écrite depuis le Carnet d'idées et, depuis le 2026-11-24, par « Créer une idée » de la palette Ctrl+K.
+- **Retirés le 2026-11-24** : l'analyse hebdo, qui enrichissait les descriptions `wiki_concepts` via Claude Haiku (ADR-58), et le serveur de l'assistant local, qui écrivait `jarvis_conversations` (ADR-57). Les fiches wiki déjà enrichies restent cherchables.
 
 ## Appels externes
-- **Supabase REST** : 4× `GET /rest/v1/<table>?or=(...)` via `window.sb.fetchJSON(url)`, en parallèle.
-- **localStorage** : 4 clés utilisées — `search.recent` (auto), `search.saved` (manuel), `veille-prefill-query` (consommée), `jarvis-prefill-input` (posée au clic "Demander à Jarvis").
-- **`window.open(url, "_blank")`** : ouverture article externe pour les résultats `article` uniquement.
+- **Supabase REST** : 3× `GET /rest/v1/<table>?select=...&or=(...)` via `window.sb.fetchJSON(url)`, en parallèle. Le jeton est vérifié avant chaque appel et un refus 401 est rejoué une fois après renouvellement (`cockpit/lib/supabase.js`).
+- **localStorage** : 4 clés utilisées : `search.recent` (auto), `search.saved` (manuel), `veille-prefill-query` (consommée), `wiki-open-entry` (posée à l'ouverture d'un concept, consommée par le Wiki). `jarvis-prefill-input` n'est plus écrite.
+- **`window.open(url, "_blank", "noopener,noreferrer")`** : ouverture article externe pour les résultats `article` uniquement, adresse http ou https seulement.
 - **`window.track(...)`** : télémétrie `usage_events` via le wrapper telemetry (events `search_performed` et `search_saved`).
-- **`window.__cockpitNavigate(panelId)`** : router exposé par le panel pour navigation interne des résultats wiki/ideas/jarvis.
+- **`window.__cockpitNavigate(panelId)`** : router exposé par le panel pour navigation interne des résultats wiki/ideas.
 
 ## Dépendances
-- **Onglets in** : `signals` (via `veille-prefill-query`), `app.jsx` global shortcut (Cmd+K + flag).
-- **Onglets out** : `wiki`, `ideas`, `jarvis` via `onNavigate` selon le type de résultat cliqué. `jarvis` aussi ciblé par le bouton "Demander à Jarvis".
-- **Pipelines** : `daily_digest.yml` (articles + wiki) obligatoire. `weekly_analysis.yml` pour l'enrichissement wiki. Serveur Jarvis local pour peupler `jarvis_conversations`.
+- **Onglets in** : `signals` (via `veille-prefill-query`), sidebar et palette de commandes (entrée de navigation). Le raccourci global Cmd+K d'`app.jsx` ouvre la palette, pas ce modal, sur tous les onglets.
+- **Onglets out** : `wiki` (fiche ouverte directement), `ideas` selon le type de résultat cliqué.
+- **Pipelines** : `daily_digest.yml` (articles + wiki) obligatoire.
 - **Variables d'env / secrets** : aucune côté front (utilise `window.SUPABASE_URL` global défini dans `cockpit/lib/supabase.js`).
 
 ## États & edge cases
-- **Loading** : pas de skeleton. L'input est focusé dès ouverture du modal, le body reste vide tant que `query.length < 2`.
+- **Loading** : pas de skeleton. L'input est focusé dès ouverture du modal ; dès deux caractères, le compteur affiche « Recherche… » jusqu'à la réponse.
 - **Query < 2 caractères** : `liveResults = []`, pas de requête réseau, bloc "Recherches récentes / sauvegardées / raccourcis" ou astuce selon l'historique.
-- **Zéro résultat global** : message `"Aucun résultat dans ton corpus. Clic sur « Demander à Jarvis » pour une réponse en langage naturel."`
-- **Une table 401/500 et pas les autres** : grâce au `.catch(() => [])` par fetch, les résultats des tables accessibles s'affichent quand même. Un warning `console.error` est loggé.
-- **Erreur globale (ex : Supabase down)** : `catch` wrap autour du `Promise.all` → `setLiveResults([])` + `console.error`. Pas de feedback UI.
+- **Zéro résultat global** : message `"Aucun résultat dans ton corpus."`, seulement une fois la réponse arrivée.
+- **Caractères réservés dans la saisie** (`,` `(` `)` `"` `\` `%` `_` `*`) : échappés par `sb.ilikeOr`. Vérifié contre le PostgREST du projet le 2026-11-24 : 200 pour chaque valeur échappée, 400 `PGRST100` pour la même requête non échappée.
+- **Une table 401/500 et pas les autres** : grâce au `.catch(() => [])` par fetch, les résultats des tables accessibles s'affichent quand même.
+- **Erreur globale (ex : Supabase down)** : `catch` wrap autour du `Promise.all` → `setLiveResults([])` + `console.error`. Pas de feedback UI au-delà du message vide.
+- **Sans client Supabase** (mode démo `file://`) : pas de requête, `searching` reste faux.
 - **Race condition** : chaque ensemble de fetches a un `token = Math.random()` ; une réponse stale est ignorée.
-- **Mobile / touch** : pas de footer, bouton `×` dans l'input row à la place de `esc`. Bouton "Demander à Jarvis" visible aussi.
-- **Save sans nom** : si l'utilisateur annule le `prompt()` ou entre un nom vide, `saveCurrentSearch` retourne `false`, rien n'est écrit.
+- **Mobile / touch** : pas de footer, bouton `×` dans l'input row à la place de `esc`.
+- **Save sans nom** : si l'utilisateur annule la saisie du nom ou entre un nom vide, `saveCurrentSearch` retourne `false`, rien n'est écrit.
 - **Save dédup** : deux saves avec le même nom écrasent l'ancienne entrée (tri par prepend + filter).
 - **`veille-prefill-query` consommé** : le `localStorage.removeItem` est fait avant le `setQuery` — OK en cas de re-mount.
-- **`__openSearchOnMount` consommé** : `delete` (via `= false`) puis `setOpen(true)` — flag à usage unique, pas de boucle.
-- **Cross-panel navigation** : clic sur un résultat wiki/idea/jarvis ferme le modal puis appelle `window.__cockpitNavigate(panelId)`. Si l'ID panel n'est pas reconnu par le router, le comportement de fallback est `<Stub>`.
+- **Cmd/Ctrl+K sur l'onglet Recherche** : seule la palette de commandes s'ouvre (z-index 300) ; si le modal de recherche est déjà ouvert, la palette passe par-dessus.
+- **Cross-panel navigation** : clic sur un résultat wiki/idea ferme le modal puis appelle `window.__cockpitNavigate(panelId)`. Si l'ID panel n'est pas déclaré dans la sidebar, le routeur ramène au Brief (le composant `Stub` « Ce panel reste à designer » est supprimé depuis le 2026-11-24).
 
 ## Limitations connues / TODO
-- [x] ~~Cmd+K global ne déclenche PAS l'ouverture du modal~~ → **fixé** via flag `window.__openSearchOnMount` posé par app.jsx et consommé au mount.
-- [x] ~~Mode IA non fonctionnel~~ → **remplacé** par bouton "Demander à Jarvis" qui stashe la query dans `localStorage.jarvis-prefill-input` et navigue vers le panel `jarvis` (qui consomme déjà cette clé à [panel-jarvis.jsx:331-333](cockpit/panel-jarvis.jsx:331)).
-- [x] ~~Recherches sauvegardées read-only~~ → **fixé** : bouton ⭐ Sauvegarder dans le header des résultats, `prompt()` pour nommer, persisté dans `localStorage.search.saved` (dédup par nom, limit 20).
-- [x] ~~Corpus ilike limité à articles~~ → **étendu** aux 4 tables (articles, wiki_concepts, business_ideas, jarvis_conversations) en `Promise.all`.
-- [ ] **URL construite en string-concat** avec `encodeURIComponent(q)` — marche mais peu robuste ; préférable d'utiliser `new URL(...).searchParams`.
-- [ ] **Pas de pagination** sur aucune des 4 tables. Fixé à 10 articles + 5/5/5 pour le reste. Un match massif sur wiki/ideas passe sous le seuil.
-- [ ] **Snippet stripping via DOM** : `stripSnippet` crée un `<div>` temporaire à chaque résultat — OK en volume mais attention XSS : `<div>.innerHTML = userContent` est dangereux si on affichait le HTML. Ici on ne lit que `textContent`, safe.
-- [ ] **Pas de feedback "recherche en cours"** pendant les 220 ms de debounce + latence réseau. L'UI montre "0 résultats" de façon trompeuse pendant la période d'attente.
-- [ ] **Démos hardcodées dans le hero** : "agents", prompts Jarvis — hardcodés dans `.cmdk-demos-row` et `.cmdk-preview-grid`. OK pour une vitrine.
-- [ ] **`prompt()` natif pour le nom de save** est moche. Upgrade : modal inline dédiée avec validation + édition de la query.
+- [x] ~~Cmd+K global n'ouvre pas ce modal~~ → **tranché le 2026-11-24** : Cmd/Ctrl+K ouvre la palette de commandes partout (onglets, articles, fiches wiki, création d'idée), y compris ici ; le modal complet s'ouvre par son bouton. Le hero ne promet plus « la recherche s'ouvre partout avec Ctrl+K ».
+- [x] ~~Mode IA non fonctionnel~~ → **remplacé** par un bouton "Demander à Jarvis", lui-même **retiré le 2026-11-24** avec l'assistant local (ADR-57) : plus aucune réponse en langage naturel depuis la recherche.
+- [x] ~~Recherches sauvegardées read-only~~ → **fixé** : bouton ⭐ Sauvegarder dans le header des résultats, saisie du nom, persisté dans `localStorage.search.saved` (dédup par nom, limit 20).
+- [x] ~~Corpus ilike limité à articles~~ → **étendu** aux tables articles, wiki_concepts et business_ideas en `Promise.all` (jarvis_conversations, quatrième table jusqu'au 2026-11-24, retirée avec l'assistant).
+- [x] ~~URL construite en string-concat avec `encodeURIComponent(q)`~~ → **fixé le 2026-11-24** : `sb.ilikeOr` met chaque valeur entre guillemets et l'échappe ; une virgule ou une parenthèse saisie faisait échouer la requête.
+- [x] ~~Colonne `teaser` inexistante~~ → **fixé le 2026-11-24** : les idées sont cherchées dans `notes` ; elles ne remontaient jamais.
+- [x] ~~Pas de feedback "recherche en cours"~~ → **fixé le 2026-11-24** : « Recherche… » à la place de « 0 résultat » pendant l'attente.
+- [x] ~~Démos hardcodées dans le hero~~ → **retirées le 2026-11-24** (vitrine visible en production).
+- [ ] **Pas de pagination** sur aucune des 3 tables. Fixé à 10 articles + 5/5 pour le reste. Un match massif sur wiki/ideas passe sous le seuil.
+- [ ] **Recherche sensible aux accents** : `ilike` ignore la casse mais pas les accents (« medecine » ne trouve pas « médecine »). La palette, elle, cherche les onglets sans accents.
 - [ ] **`window.__cockpitNavigate` fuit dans `window`** : exposé pour que `openResult` puisse naviguer sans prop-drilling, mais sale en soi. À nettoyer quand on aura un contexte React.
-- [ ] **Pas d'icônes par type distinctes dans les résultats** : les 4 types utilisent `sparkles / book / lightbulb / assistant`, ce qui est OK. Les "scopes" affichent le type (WIKI / IDÉE / USER / ASSISTANT / SECTION ARTICLE).
-- [ ] **Résultats jarvis sans contexte de conversation** : on ne montre que le message isolé, pas le thread. Un clic navigue vers `jarvis` mais n'ouvre pas la bonne session (`session_id` perdu).
-- [ ] **CSS `.cmdk-ai-toggle`** réutilisé pour le bouton "Demander à Jarvis" — nom de classe périmé. À renommer `.cmdk-jarvis-action` si on remanie le CSS.
+- [ ] **Pas d'icônes par type distinctes dans les résultats** : les 3 types utilisent `sparkles / book / lightbulb`, ce qui est OK. Les "scopes" affichent le type (WIKI / IDÉE / SECTION ARTICLE).
 
 ## Dernière MAJ
+2026-11-24 : une seule modale pour Cmd/Ctrl+K (le raccourci local de l'onglet, qui ouvrait ce modal sous la palette, est retiré) ; vitrine de démonstration retirée (pastilles « Démo », aperçus des états) ; idées cherchées dans `notes` au lieu de la colonne inexistante `teaser` (aucune idée ne remontait) ; filtres échappés par `sb.ilikeOr` et colonnes `select` explicites ; « Recherche… » pendant l'attente ; un concept wiki s'ouvre directement sur sa fiche ; lien d'article limité à http/https, ouvert sans accès à l'onglet d'origine ; effet `__openSearchOnMount` inerte et constante `CORPUS` retirés.
+2026-11-24 : la grille des aperçus passe à 2 colonnes pour ses 2 cartes. Correction de la spec : Cmd/Ctrl+K ouvre la palette de commandes depuis les autres onglets (le drapeau `__openSearchOnMount`, donné pour posé par app.jsx, ne l'est par aucun fichier), la puce `.cmdk-footer` retrouve sa place dans la structure du modal, références de ligne recalées.
+2026-11-24 : retrait de l'assistant local (ADR-57). La recherche n'interroge plus `jarvis_conversations` (3 tables au lieu de 4, plus de résultats USER / ASSISTANT) ; le bouton « Demander à Jarvis » du modal, la démo et l'aperçu associés et la mention du « mode IA » dans le hero sont retirés ; l'état « zéro résultat » ne renvoie plus vers Jarvis. Un identifiant d'onglet inconnu ramène désormais au Brief au lieu de l'écran `Stub`, supprimé.
 2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
 2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
 2026-04-23 — refonte 4-tables + Demander à Jarvis + save + fix Cmd+K (local, non pushé)

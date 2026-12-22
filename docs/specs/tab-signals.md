@@ -1,99 +1,99 @@
 # Signaux faibles
 
-> Détecteur éditorial d'n-grams IA en mouvement dans la veille RSS — 3 vues (éditoriale, hype cycle, co-occurrences), watchlist persistante et cross-nav Veille/Jarvis/Opportunités.
+> Détecteur éditorial des termes IA en mouvement dans la veille RSS (dictionnaire fixe, comptage quotidien) : semaine de référence calculée, termes absents distingués, 3 vues (éditoriale, hype cycle, co-occurrences), watchlist persistante et renvoi vers la Recherche.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Tracker les termes IA qui **montent ou disparaissent** dans les sources de veille avant que le mainstream ne les reprenne. `main.py` extrait chaque matin les mentions de ~120 concepts (CONCEPT_KEYWORDS) dans les titres + summaries d'articles RSS, upsert dans `signal_tracking` agrégé à la semaine ISO, puis recalcule la tendance (`new` / `rising` / `declining` / `stable`) en comparant au lundi précédent. Le panel transforme ce compteur brut en grille éditoriale priorisée + vue Gartner-ish (maturité × momentum) + graphe de co-occurrences. Objectif : capter les termes entre *émergence* et *pic de hype* pour arbitrer mission RTE, idées business et veille personnelle.
+Tracker les termes IA qui **montent ou disparaissent** dans les sources de veille avant que le mainstream ne les reprenne. `main.py` recalcule à chaque run, depuis la table `articles`, le nombre d'articles de la semaine ISO en cours qui citent chacun des ~60 concepts de `CONCEPT_KEYWORDS` en mot entier (titre + résumé), réécrit la semaine dans `signal_tracking`, et pose la tendance (`new` / `rising` / `declining` / `stable`) en comparant aux mêmes jours de la semaine précédente. Le panel transforme ce compteur brut en grille éditoriale priorisée + vue Gartner-ish (maturité × momentum) + graphe de co-occurrences. Objectif : capter les termes entre *émergence* et *pic de hype* pour arbitrer mission RTE, idées business et veille personnelle.
 
 ## Parcours utilisateur
-1. Clic sidebar "Signaux faibles" (ou raccourci Ctrl/Cmd+4).
-2. Arrivée possible depuis le panel Opportunités en cliquant sur un signal lié — le panel s'ouvre automatiquement sur ce signal, row déjà déplié et scrollé au centre.
-3. Lecture du hero : quatre stats synthétiques (En hausse / Nouveaux / En baisse / Watchlist).
-4. Si la watchlist personnelle est non vide, elle apparaît en deux colonnes en tête de page — cartes des signaux suivis avec mini-courbe + liste des six dernières alertes triées par semaine décroissante.
-5. Grille de priorité : quatre cartes mises en avant (nouveaux en premier, puis plus fortes hausses). Clic sur une carte pour basculer en vue éditoriale et ouvrir le détail du signal.
-6. Choix de la vue via les trois boutons en haut (préférence mémorisée) :
-   - **Éditorial** : toolbar (tendance / fenêtre d'analyse / export CSV), signaux groupés par catégorie, row cliquable qui déroule le détail — grand graphique 12 semaines, analyse courte, liste de sources, raccourcis "Voir la veille filtrée" et "Demander à Jarvis".
-   - **Cycle de hype** : chaque signal placé sur une courbe Gartner selon sa maturité, avec taille modulée par le momentum, halo autour des signaux suivis, légende par tendance.
-   - **Co-occurrences** : graphe radial où l'angle traduit la catégorie et la distance au centre le volume, avec liens entre signaux qui apparaissent ensemble. Hover isole un cluster.
-7. Clic sur l'icône bookmark d'un signal pour l'ajouter ou le retirer de la watchlist (persistée entre sessions).
-8. Clic sur "Export CSV" en toolbar éditoriale pour télécharger la liste filtrée, encodée pour Excel français.
-9. Depuis le détail d'un signal, deux raccourcis sortants :
-   - "Voir la veille filtrée" ouvre la Recherche pré-remplie avec le nom du signal.
-   - "Demander à Jarvis" ouvre l'assistant avec un prompt déjà pré-rempli (catégorie, tendance, top sources).
+1. Clic sidebar "Signaux faibles" (ou raccourci Ctrl/Cmd+6).
+2. Lecture du hero : la semaine de référence (« S48, semaine du 23 novembre (en cours) »), le nombre de termes relevés cette semaine et de ceux vus ces 12 dernières semaines mais pas cette semaine, puis quatre stats (En hausse / Nouveaux / En baisse / Watchlist) qui ne comptent que les termes de la semaine. Si les données ont plus d'une semaine de retard, un encadré le dit.
+3. Si la watchlist personnelle est non vide, elle apparaît en tête de page : une carte par signal suivi, avec sa tendance, ses mentions de la semaine (ou sa dernière semaine d'apparition s'il est absent) et sa mini-courbe.
+4. Grille « À surveiller cette semaine » : jusqu'à quatre termes nouveaux ou en hausse cette semaine (nouveaux en premier, puis plus fortes hausses). Si aucun ne bouge, une phrase le dit. Clic sur une carte pour basculer en vue éditoriale et ouvrir le détail du signal.
+5. Choix de la vue via les trois boutons (préférence mémorisée) :
+   - **Éditorial** : barre d'outils (tendance, fenêtre d'analyse, export CSV), signaux groupés par catégorie, ligne cliquable (souris ou clavier) qui déroule le détail : grand graphique avec les semaines en abscisse, date de première apparition, liste des articles sources (domaine et titre, lien vers l'article), raccourci "Voir la veille filtrée". Les termes absents de la semaine apparaissent en fin de groupe, atténués, avec leur dernière semaine.
+   - **Cycle de hype** : chaque terme de la semaine placé sur une courbe Gartner selon son âge et sa pente, taille modulée par ses mentions, halo autour des signaux suivis.
+   - **Co-occurrences** : graphe radial des termes de la semaine, l'angle traduit la catégorie et la distance au centre le volume ; un lien relie deux termes cités par les mêmes articles. Le survol isole un groupe.
+6. Clic sur l'icône marque-page d'un signal pour l'ajouter ou le retirer de la watchlist (persistée entre sessions).
+7. Clic sur "Exporter CSV" pour télécharger la liste filtrée, encodée pour Excel français.
+8. Depuis le détail d'un signal, "Voir la veille filtrée" ouvre la Recherche pré-remplie avec le nom du signal.
+9. Depuis une idée du Carnet, un clic sur une pastille de signal ouvre l'onglet directement sur ce signal, détail déplié.
 
 ## Fonctionnalités
-- **Trois vues switchables** : Éditorial (liste groupée par catégorie), Cycle de hype (positionnement sur courbe Gartner) et Co-occurrences (graphe radial de termes qui apparaissent ensemble). La préférence de vue est mémorisée.
-- **Hero 4 stats** : nombre de signaux en hausse, nouveaux, en baisse, et taille de la watchlist personnelle, pour situer l'actualité des signaux en un coup d'œil.
-- **Priority picks** : quatre cartes mises en avant, priorisant les nouveaux puis les plus fortes hausses, pour savoir quoi regarder en premier.
-- **Détail par signal** : clic sur un signal révèle un grand graphique 12 semaines, une courte analyse Jarvis, la liste des sources citées et deux raccourcis — « Voir la veille filtrée » (ouvre la Recherche pré-remplie sur le terme) et « Demander à Jarvis » (ouvre l'assistant avec un prompt contextualisé).
-- **Watchlist persistante** : bouton bookmark sur chaque signal, les signaux suivis apparaissent dans un bloc dédié en tête de page avec leurs alertes récentes.
-- **Fenêtre d'analyse 4 / 8 / 12 semaines** : toggle pour changer l'horizon des courbes et des sparklines. La préférence est mémorisée.
-- **Filtres tendance** : quatre pills (Tous / En hausse / Nouveaux / En baisse) avec compteurs live.
-- **Cycle de hype** : chaque signal est placé sur une courbe Gartner (innovation → pic → trough → recovery) selon sa maturité, avec la taille du point modulée par son momentum.
-- **Graphe de co-occurrences** : les signaux qui apparaissent ensemble dans plusieurs articles sont reliés, hover isole le cluster.
-- **Synthèse hebdo** : un pavé collapsible en haut du panel résume en prose ce qu'il faut retenir des signaux de la semaine, généré automatiquement chaque dimanche.
-- **Export CSV** : bouton en toolbar éditoriale qui télécharge la liste filtrée au format CSV (encodée pour Excel français), pour partager une sélection avec une autre équipe.
-- **Navigation entrante depuis Opportunités** : arriver via une opportunité filtre automatiquement sur le signal lié et ouvre son détail.
+- **Trois vues switchables** : Éditorial (liste groupée par catégorie), Cycle de hype (positionnement sur courbe Gartner) et Co-occurrences (graphe radial des termes cités par les mêmes articles). La préférence de vue est mémorisée.
+- **Semaine de référence datée** : l'en-tête nomme la semaine affichée, précise si elle est en cours et prévient quand les données ont plus d'une semaine de retard, pour ne jamais lire un ancien relevé comme l'actualité.
+- **Hero 4 stats** : nombre de termes en hausse, nouveaux, en baisse cette semaine, et taille de la watchlist ; les termes absents de la semaine n'entrent dans aucun compteur.
+- **Termes absents distingués** : un terme vu ces 12 dernières semaines mais pas cette semaine n'est plus présenté comme nouveau ou en hausse ; il reste listé, atténué, avec sa dernière semaine d'apparition, et un filtre dédié le retrouve.
+- **À surveiller cette semaine** : jusqu'à quatre termes nouveaux ou en hausse cette semaine, les nouveaux d'abord, pour savoir quoi regarder en premier.
+- **Détail par signal** : un grand graphique des mentions par semaine (semaines vides comprises), la date de première apparition, les articles sources avec leur domaine et leur titre (lien vers l'article), et un raccourci « Voir la veille filtrée » qui ouvre la Recherche sur le terme.
+- **Watchlist persistante** : bouton marque-page sur chaque signal ; les signaux suivis restent en tête de page avec leur courbe et leur état de la semaine.
+- **Fenêtre d'analyse 4 / 8 / 12 semaines** : change l'horizon des courbes ; les semaines de l'axe sont tirées des dates réelles. La préférence est mémorisée.
+- **Filtres tendance** : cinq pastilles (Tout / En hausse / Nouveaux / En baisse / Absents, « Pas encore vus » quand la semaine est en cours) avec compteurs.
+- **Cycle de hype** : chaque terme de la semaine est placé sur une courbe Gartner selon son âge et sa pente sur huit semaines, la taille du point suivant ses mentions.
+- **Graphe de co-occurrences** : deux termes de la semaine cités par au moins deux mêmes articles sont reliés ; le survol isole le groupe.
+- **Arrivée ciblée** : depuis une idée du Carnet, une pastille de signal ouvre directement ce signal.
+- **Export CSV** : télécharge la liste filtrée (encodée pour Excel français), avec les dates de première et de dernière apparition.
+- **Un article compte une fois** : le chiffre d'un terme est le nombre d'articles de la semaine qui le citent en mot entier, quelle que soit la casse ou l'accentuation ; un mot qui le contient seulement (« storage » pour RAG) ne compte plus. Ce comptage vaut depuis la semaine du 23 novembre 2026 ; les semaines d'avant gardent leurs anciens chiffres, plus généreux.
 
 ## Front — structure UI
-Fichier : [cockpit/panel-signals.jsx](cockpit/panel-signals.jsx) — 1045 lignes, monté à [app.jsx:397](cockpit/app.jsx:397). Données de référence (fake) : [cockpit/data-signals.js](cockpit/data-signals.js) — 369 lignes, shape canonique + `maturity_positions` (overridé à l'hydratation par `buildSignalsFromDB`).
+Fichier : [cockpit/panel-signals.jsx](cockpit/panel-signals.jsx), monté par [app.jsx](cockpit/app.jsx). Données de démonstration (mode file:// seulement) : [cockpit/data-signals.js](cockpit/data-signals.js), 16 signaux dont l'axe `weeks`, la semaine `week` et les libellés `when` / `first_seen` sont calculés depuis la date du jour (plus de « S17 » écrit en dur, plus d'`alerts`), `maturity_positions` aligné sur le loader. En production, une table vide donne un état vide (« Aucun terme relevé pour l'instant »), plus la démonstration.
 
 Structure DOM principale :
-- `.panel-page[data-screen-label="Signaux faibles"]` (classe conditionnelle `sig-dense` si density=dense)
-  - `.panel-hero` — eyebrow `S{N} · mis à jour {ts}`, titre "Détecteur d'*opportunités*", sub dynamique, `.sig-herometa` 4 stats
-  - `<WatchlistPanel>` ([:212](cockpit/panel-signals.jsx:212)) — `.sig-watch-empty` si aucun signal suivi, sinon `.sig-watch` 2 colonnes + bouton "Vider"
-  - `.sig-priority` — 4 `<PriorityCell>` dans `.sig-priority-grid`
-  - `.sig-viewswitch` — 3 boutons (Éditorial / Cycle de hype / Co-occurrences)
+- `.panel-page[data-screen-label="Signaux faibles"]`
+  - `.panel-hero` : eyebrow `Signaux faibles · S{N}, semaine du {date} (en cours)` tiré de `week` / `week_start` / `week_in_progress`, titre, sous-titre (termes relevés cette semaine, absents, dictionnaire fixe), `.sig-stale` si `weeks_behind ≥ 2`, `.sig-herometa` 4 stats (termes présents seulement ; watchlist = signaux suivis encore présents dans les données)
+  - `<WatchlistPanel>` : `.sig-watch-empty` si aucun signal suivi, sinon `.sig-watch` (en-tête + bouton "Vider" + `.sig-watch-items`). La colonne « Alertes récentes » est retirée (2026-11-24) : `alerts` n'a jamais été alimenté
+  - `.sig-priority` : « À surveiller cette semaine », sous-titre « Nouveaux et en hausse · N signaux », `<PriorityCell>` dans `.sig-priority-grid`, ou `.sig-priority-empty`
+  - `.sig-viewswitch` : 3 boutons `aria-pressed` (Éditorial / Cycle de hype / Co-occurrences)
   - Branche selon `view` :
-    - `editorial` → `.panel-toolbar` (filtres + Fenêtre + Export CSV) + `.sig-groups > .sig-group > .sig-list > .sig-row[data-sig-id]` (expand via `SignalDetail`)
-    - `hype` → `<HypeCycleView>` ([:327](cockpit/panel-signals.jsx:327)) — SVG 1000×540
-    - `graph` → `<CoOccurGraph>` ([:500](cockpit/panel-signals.jsx:500)) — SVG 1000×620 radial
-  - `<TweaksPanelSig>` floating si `editMode` (activé par postMessage `__activate_edit_mode`)
+    - `editorial` → `.panel-toolbar.sig-toolbar` (5 filtres + Fenêtre + Export CSV) + `.sig-groups > .sig-group > .sig-list > [data-sig-id] > .sig-row` (`.is-absent` pour un terme absent, focus clavier, Entrée / Espace déplient `SignalDetail`)
+    - `hype` → `<HypeCycleView>` (termes présents seulement), SVG 1000×540, ou `.sig-view-empty`
+    - `graph` → `<CoOccurGraph>` (termes présents seulement), SVG 1000×620, ou `.sig-view-empty` sous deux termes
+  - Retirés le 2026-11-24 : `<TweaksPanelSig>`, l'écoute postMessage `__activate_edit_mode` et l'état `density` (`.sig-dense`), inatteignables en production ; les classes mortes `.sig-watchlist-chip`, `.sig-tl-*`, `.sig-watch-alert*`, `.sig-watch-body`.
 
-DOM id `#signals` (via `dom_id` sidebar) — **Panel Tier 2** ([data-loader.js:4468](cockpit/lib/data-loader.js:4468)) ET **Panel Quick** (Ctrl+4, [app.jsx:319](cockpit/app.jsx:319)).
+DOM id `#signals` (via `dom_id` sidebar) : **Panel Tier 2** ET **Panel Quick** (Ctrl+6 depuis le 2026-11-24, 6e entrée de `QUICK_PANELS` dans [app.jsx](cockpit/app.jsx) ; c'était Ctrl+4 avant le retrait des onglets Opportunités et Jarvis).
 
 ## Front — fonctions JS
 | Fonction | Rôle | Fichier/ligne |
 |----------|------|---------------|
-| `PanelSignals({ data, onNavigate })` | Composant racine — lit `window.SIGNALS_DATA`, branche éditorial/hype/graph | [panel-signals.jsx:674](cockpit/panel-signals.jsx:674) |
-| `SignalGraph({ history, trend, ... })` | SVG 520×140 en aire + ligne + points + labels X/Y (gridlines 25/50/75/100%, semaines padStart) | [panel-signals.jsx:13](cockpit/panel-signals.jsx:13) |
-| `MiniSpark({ history, trend })` | Sparkline inline 100×28, couleur dynamique par trend | [panel-signals.jsx:55](cockpit/panel-signals.jsx:55) |
-| `DeltaChip({ signal })` | Chip `nouveau` / `↑ +N / 8 sem` / `↓ N / 8 sem` / `stable` | [panel-signals.jsx:75](cockpit/panel-signals.jsx:75) |
-| `SignalDetail({ signal, windowWeeks, onNavigate })` | Bloc expand — big graph + jarvis_take + liste sources + 2 CTAs | [panel-signals.jsx:86](cockpit/panel-signals.jsx:86) |
-| `handleSeeVeille()` (inline) | `localStorage.setItem("veille-prefill-query", signal.name)` + nav `search` | [panel-signals.jsx:87-91](cockpit/panel-signals.jsx:87) |
-| `handleAskJarvis()` (inline) | Construit un prompt multi-ligne contextualisé, stash `jarvis-prefill-input`, nav `jarvis` | [panel-signals.jsx:92-97](cockpit/panel-signals.jsx:92) |
-| `SignalRow({ signal, rank, open, onToggle, watched, onWatch, ... })` | Row cliquable 6 cols + bouton bookmark (stopPropagation) | [panel-signals.jsx:146](cockpit/panel-signals.jsx:146) |
-| `PriorityCell({ signal, rank, onOpen, watched, onWatch })` | Cell grande pour grille priority | [panel-signals.jsx:184](cockpit/panel-signals.jsx:184) |
-| `WatchlistPanel({ signals, watched, onToggle, onOpen, onClear })` | 2 cols : cards signaux suivis + liste alertes récentes (max 6, sorted desc) | [panel-signals.jsx:212](cockpit/panel-signals.jsx:212) |
-| `hypeCurveY(x)` | Courbe Gartner lissée par cosinus (3 segments : rise → peak → trough → recovery) | [panel-signals.jsx:309](cockpit/panel-signals.jsx:309) |
-| `HypeCycleView({ signals, onOpen, watched, onWatch })` | SVG cycle de hype + placement collision-aware par bucket `maturity` | [panel-signals.jsx:327](cockpit/panel-signals.jsx:327) |
-| `CoOccurGraph({ signals, onOpen, watched })` | Layout radial par catégorie, edges depuis `related[]`, hover-highlight cluster | [panel-signals.jsx:500](cockpit/panel-signals.jsx:500) |
-| `exportSignalsCSV(signals)` | Génère CSV 8 colonnes avec BOM UTF-8, `download="signals-{iso}.csv"` | [panel-signals.jsx:655](cockpit/panel-signals.jsx:655) |
-| Focus cross-panel (`useEffect`) | Consomme `localStorage.signals-focus-name` (stashé par Opportunités), match case-insensitive, ouvre le row + scroll | [panel-signals.jsx:750-764](cockpit/panel-signals.jsx:750) |
-| Edit mode listener (`useEffect`) | `window.addEventListener("message")` pour `__activate_edit_mode` / `__deactivate_edit_mode` | [panel-signals.jsx:768-776](cockpit/panel-signals.jsx:768) |
-| `toggleWatch(id)` (inline) | Toggle array dans `watched` + persist `sig.watch` | [panel-signals.jsx:692-698](cockpit/panel-signals.jsx:692) |
-| `openSignal(id)` (inline) | Set view=editorial + openId + scroll avec 80ms timeout | [panel-signals.jsx:791-797](cockpit/panel-signals.jsx:791) |
-| `clearWatch()` (inline) | Vide la watchlist | [panel-signals.jsx:798](cockpit/panel-signals.jsx:798) |
-| `TweaksPanelSig({ density, setDensity, windowWeeks, setWindowWeeks, view, setView })` | Panel floating fixed bottom-right en iframe edit mode | [panel-signals.jsx:979](cockpit/panel-signals.jsx:979) |
-| `loadSignals()` (Tier 1) | `GET signal_tracking?order=mention_count.desc&limit=60` | [data-loader.js:82-84](cockpit/lib/data-loader.js:82) |
-| `buildSignals(rows)` (Tier 1 lite) | Dedupe par term (latest week_start wins), max 20 → shape simple pour stats hero | [data-loader.js:185-204](cockpit/lib/data-loader.js:185) |
-| `buildSignalsFromDB(rows, wikiConcepts)` | Reconstruction complète : group by term, history padding, delta_4w, maturity heuristique, co-occurrences sources ≥ 2 | [data-loader.js:506-625](cockpit/lib/data-loader.js:506) |
-| `signalCategoryLabel(cat)` | Mapping `wiki_concepts.category` → label FR panel | [data-loader.js:477-481](cockpit/lib/data-loader.js:477) |
-| `slugifySignal(s)` | Normalise le term pour matcher `wiki_concepts.slug` | [data-loader.js:499-504](cockpit/lib/data-loader.js:499) |
-| `weekLabel(iso)` | `S{NN}` ISO week depuis une date | [data-loader.js:494-497](cockpit/lib/data-loader.js:494) |
-| `loadPanel("signals")` case | Fetch `signal_tracking` 500 rows + `wiki_concepts`, rebuild via `buildSignalsFromDB` | [data-loader.js:4233-4246](cockpit/lib/data-loader.js:4233) |
-| `hydrateGlobalsFromTier1()` (signals branch) | Partial hydratation au boot depuis `raw.signals` (60 rows Tier 1) — remplacée au visit Tier 2 | [data-loader.js:4495-4504](cockpit/lib/data-loader.js:4495) |
+| `PanelSignals({ data, onNavigate })` | Composant racine : lit `window.SIGNALS_DATA`, sépare les termes présents (`trend !== "absent"`) pour compteurs, sélection et graphes, branche éditorial/hype/graph ; état vide honnête sans signal | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `sigAxisLabels(SIG, n)` | Libellés d'axe pris dans `SIG.weeks` (calculés par le loader), complétés à gauche par des vides : plus de `startWeek = 17 - windowWeeks + 1` | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `SignalGraph({ history, trend, labels })` | SVG 520×140 (aire + ligne + points), libellés S{NN} réels en abscisse, `role="img"` avec un résumé lisible | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `MiniSpark({ history, trend })` | Sparkline 100×28, couleur par tendance (`absent` en `--tx3`) | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `DeltaChip({ signal })` | `nouveau` / `↑ +N sur 4 sem.` / `↓ N sur 4 sem.` / `stable` / `vu en S{NN}` pour un absent ; infobulle « 4 dernières semaines comparées aux 4 précédentes » | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `SignalSource({ source, meta })` | Une source : domaine en gras + titre de l'article (`meta.title`, à défaut l'intitulé tiré de l'URL), lien `target="_blank"` `rel="noopener noreferrer"` seulement si http(s) | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `SignalDetail({ signal, labels, windowWeeks, inProgress, onNavigate })` | Détail : graphe, première apparition (`first_seen_full`), état de la semaine, articles sources (titres chargés à l'ouverture via `signalSourceTitles`), « Voir la veille filtrée » | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `SignalRow(...)` | Ligne 5 colonnes, focus clavier (Entrée / Espace), `aria-expanded`, `.is-absent` ; bouton marque-page `aria-pressed` | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `PriorityCell({ signal, rank, onOpen, inProgress })` | Carte de la grille « À surveiller » (bouton natif) | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `WatchlistPanel({ signals, watched, onToggle, onOpen, onClear, inProgress })` | Cartes des signaux suivis, sans colonne d'alertes | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `hypeCurveY(x)` / `HypeCycleView({ signals, positions, onOpen, watched })` | Courbe Gartner lissée ; placement par `maturity` (positions du loader, défaut local) ; vide → message | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `CoOccurGraph({ signals, onOpen, watched })` | Layout radial par catégorie, liens depuis `related[]` ; moins de deux termes → message | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `exportSignalsCSV(signals)` | CSV avec BOM UTF-8 : `id, name, category, trend, mention_count, delta_4w, first_seen_iso, last_seen_iso` | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `openSignal(id)` / effet d'arrivée | Bascule en éditorial, filtre « Tout », déplie et fait défiler ; à l'arrivée, lit `signals-focus-name` (posée par le Carnet) et la garde 5 s au niveau du module (`sigPendingFocus`) pour survivre au second montage du panel | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `sigStoreGet` / `sigStoreSet` | Accès `localStorage` protégés (navigation privée) | [panel-signals.jsx](cockpit/panel-signals.jsx) |
+| `loadSignals()` (Tier 1) | `GET signal_tracking?order=mention_count.desc&limit=60` (échantillon du Brief, hors de ce panel) | [data-loader.js](cockpit/lib/data-loader.js) |
+| `buildSignalsFromDB(rows, wikiConcepts, now)` | Semaine de référence = `week_start` le plus récent ; fenêtre de 12 semaines calendaires (`signalWeekAxis`) ; historique par semaine avec zéros ; `delta_4w` sur 4 semaines consécutives ; un terme absent de la semaine de référence prend `trend: "absent"`, `present: false`, `count: 0` et garde `last_seen` / `last_count` ; terme non vu depuis 12 semaines écarté ; fiche wiki trouvée par nom exact puis par slug (plus de rapprochement « commence par ») ; `first_seen` (mois), `first_seen_full`, `first_seen_iso` tirés de `wiki_concepts.first_seen` ; `maturity` par `signalMaturity` (âge + pente) ; co-occurrences entre termes présents ; rend `week`, `week_start`, `week_in_progress`, `weeks_behind`, `weeks`, `present_count`, `absent_count`. Plus de champ `alerts` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `signalWeekAxis(refMonday, n)` | n lundis consécutifs finissant à `refMonday`, libellé S{NN} calculé (année à 53 semaines comprise) | [data-loader.js](cockpit/lib/data-loader.js) |
+| `signalSourceView(url)` | URL → `{ href, domain, hint }` ; `href` null hors http(s) ; `hint` = intitulé tiré du dernier segment lisible de l'URL | [data-loader.js](cockpit/lib/data-loader.js) |
+| `signalSourceTitles(urls)` | Titres des articles cités : `GET articles?select=url,title,source,date_published&url=in.("…")` (valeurs entre guillemets), mémoïsé par URL pour la session | [data-loader.js](cockpit/lib/data-loader.js) |
+| `signalMaturity(history, ageWeeks)` | `seed` sous 4 semaines d'âge, `emerging` / `hype` si les 4 dernières semaines dépassent de 30 % les 4 précédentes (`hype` à 40 mentions et plus), `declining` sous 70 %, sinon `plateau` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `signalCategoryLabel(cat)` / `asciiSlug(s)` / `slugifySignal(s)` | Libellé FR de catégorie (dont `training`, `deployment`, `energy`) ; slug de `main.py` ; slug historique (identifiants de watchlist inchangés) | [data-loader.js](cockpit/lib/data-loader.js) |
+| `loadSignalsHistory(now)` | `qAll` sur `signal_tracking` filtré `week_start ≥ lundi courant − 12 semaines` ; si rien (collecte arrêtée plus longtemps), les 400 dernières lignes ; mémoïsé `signals_full` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `hydrateSignalsData(sigRows, wikiRows)` / `emptySignalsShape()` | Remplace `SIGNALS_DATA` par la forme calculée, ou par un état vide quand la table l'est ; marque `_source: "history"` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `loadPanel("signals")` case | `loadSignalsHistory()` + `T2.wiki()` → `hydrateSignalsData`. Le second `case "signals"` (inatteignable) est supprimé. Le cas `ideas` charge aussi l'historique si `SIGNALS_DATA` ne vient encore que de l'échantillon du démarrage | [data-loader.js](cockpit/lib/data-loader.js) |
+| `hydrateGlobalsFromTier1()` (branche signaux) | Hydratation partielle au démarrage depuis l'échantillon Tier 1, remplacée à la visite | [data-loader.js](cockpit/lib/data-loader.js) |
 
 ## Back — sources de données
 
 | Table | Colonnes lues / écrites | Volumétrie observée (2026-04-24) |
 |-------|--------------------------|----------------------------------|
-| `signal_tracking` | **Read (front)** : `id, term, week_start, mention_count, sources, trend, created_at`. **Write (pipeline daily)** : insert (`term, week_start, mention_count, sources, trend="new"`) + patch (`mention_count, sources`). **Write (pipeline daily final step)** : patch `trend`. | 86 lignes, 39 termes uniques, **4 semaines seulement** (2026-03-30 → 2026-04-20). Le schéma n'a **pas** de colonnes `history`, `delta`, `category`, `context`, `jarvis_take`, `alerts`, `first_seen`, `last_seen` — tout ça est calculé côté front. |
-| `wiki_concepts` | **Read (front T2 signals case)** : `slug, category` pour résoudre la catégorie via slug-matching. | lecture seule côté signaux — la table vit surtout pour le wiki |
-| `weekly_analysis` | `signals_summary` écrit par `weekly_analysis.py::analyze_signals` mais **non consommé par le panel** (voir Limitations). | une ligne/semaine |
+| `signal_tracking` | **Read (front)** : `term, week_start, mention_count, trend, sources, created_at` sur la fenêtre (13 semaines). **Write (pipeline daily, étape 5/10)** : upsert `(term, week_start)` en merge-duplicates de `term, week_start, mention_count, sources, trend` pour toute la semaine en cours, recomptée depuis `articles` ; suppression des termes de la semaine qui ne correspondent plus à aucun article. `jarvis_take` et `alerts` ne sont jamais écrits. | Relevé du 2026-11-24 : 915 lignes, 57 termes, 35 semaines (2026-03-30 → 2026-11-23), 25 à 35 termes par semaine. Pas de colonnes `history`, `delta`, `category`, `first_seen`, `last_seen` : tout est calculé côté front. Les colonnes `jarvis_take` et `alerts` existent en base (sans migration dans `sql/`) mais aucune ligne ne les renseigne ; le front ne les lit plus. |
+| `wiki_concepts` | **Read (front, cas signals)** : `slug, name, category, first_seen` pour la catégorie et la date de première apparition. | Même vocabulaire que `signal_tracking` : `name` = `term` pour les 57 termes (vérifié le 2026-11-24). |
+| `articles` | **Read (front, à l'ouverture d'un détail)** : `url, title, source, date_published` des articles cités par le signal. | Les 751 URL sources des 12 dernières semaines correspondent toutes à une ligne d'`articles` (vérifié le 2026-11-24). |
+
+`weekly_analysis` (dont `signals_summary`, écrit par l'analyse hebdo et jamais affiché) n'est plus alimentée depuis le 2026-11-24 (ADR-58) ; le panel ne la lisait pas.
 
 Schéma réel `signal_tracking` (Postgres) :
 ```
@@ -107,71 +107,73 @@ created_at timestamptz NULL
 ```
 
 ## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) — `.github/workflows/daily_digest.yml` cron `0 6 * * 1-5` (+ ping samedi 10h UTC).
-  - [`extract_concepts(articles)`](main.py:584) : scan title+summary des articles du jour contre `CONCEPT_KEYWORDS` (dict ~120 entrées IA/régulation/RTE/code — [main.py:~500-582](main.py:500)). Produit `{slug: {name, count, sources[urls]}}`.
-  - [`track_signals(concept_mentions)`](main.py:680) : calcule `week_start = monday(today)`, upsert par `(term, week_start)` — si existant : `mention_count += count` + merge `sources[]` dédupliqué top 10 ; sinon insert avec `trend="new"`.
-  - [`update_signal_trends()`](main.py:732) : après tous les inserts, compare chaque terme de la semaine courante à la semaine précédente. Seuils : `prev==0 → new`, `curr > 1.5*prev → rising`, `curr < 0.5*prev → declining`, sinon `stable`.
-  - Appelé dans `main()` à [main.py:964-965](main.py:964).
-- **Weekly pipeline** ([weekly_analysis.py](weekly_analysis.py)) — `.github/workflows/weekly_analysis.yml` cron `0 22 * * 0` :
-  - [`analyze_signals()`](weekly_analysis.py:280) : lit top 20 `signal_tracking` de la semaine courante, formatte en bullet list, envoie à Claude Haiku 4.5 avec le profil utilisateur. Retourne une analyse en 4-5 phrases.
-  - Écrit dans `weekly_analysis.signals_summary` à [weekly_analysis.py:690](weekly_analysis.py:690). **Ce summary n'est lu par aucun composant cockpit** — gap d'intégration.
-  - N'écrit rien dans `signal_tracking`.
-- **Jarvis (local)** : aucune interaction avec `signal_tracking`. Le panel envoie des prompts vers Jarvis via `jarvis-prefill-input`, mais Jarvis ne relit pas ni n'écrit la table.
+- **Daily pipeline** ([main.py](main.py)), `.github/workflows/daily_digest.yml` cron `23 3 * * *` (tous les jours, 03:23 UTC depuis le 2026-11-24), étape 5/10, après la sauvegarde des articles.
+  - `keyword_pattern(keyword)` / `concepts_in_text(text)` : chaque mot-clé de `CONCEPT_KEYWORDS` (~75 clés pour ~60 concepts) devient une expression en **mot entier** sur un texte normalisé (minuscules, accents retirés), tirets et espaces interchangeables (« fine-tuning » = « fine tuning » = « finetuning »), pluriel en -s toléré. Avant : sous-chaîne, « rag » trouvé dans leverage, storage, average (semaine du 2026-11-16 : 23 mentions de RAG pour 2 articles ; « eval » 18 pour 1).
+  - `extract_concepts(articles)` : `{slug: {name, count, sources[urls]}}` où `count` = nombre d'**articles** distincts (par URL) qui citent le concept, même s'ils en citent plusieurs mots-clés.
+  - `refresh_week_signals()` : lit `articles` de la semaine ISO en cours (`fetch_date` du lundi à aujourd'hui) et de la semaine précédente, compte, puis upsert `(term, week_start)` en `merge-duplicates` : la semaine est **réécrite** (plus de `mention_count += count` à chaque run, qui doublait tout sur un run relancé et recomptait les articles repris par la fenêtre de 36 h). Les lignes de la semaine qui ne correspondent plus à aucun article sont supprimées.
+  - `signal_trend(curr, prev_same, prev_full)` : `new` si absent de toute la semaine précédente ; sinon comparaison aux **mêmes jours** de la semaine précédente (un mardi : lundi-mardi contre lundi-mardi), recomptés en mémoire avec la même méthode. Seuils inchangés : `> 1.5×` → `rising`, `< 0.5×` → `declining`, sinon `stable`.
+  - Les semaines passées gardent leurs comptes d'origine (sous-chaînes, cumul quotidien) : la série a une rupture à la semaine du 2026-11-23, la première comptée en mot entier.
+- **Retirée le 2026-11-24** : l'analyse hebdo (`weekly_analysis.py`, ADR-58), qui résumait les signaux de la semaine dans `weekly_analysis.signals_summary` sans que le cockpit l'affiche. Elle n'écrivait rien dans `signal_tracking` : le comptage quotidien de `main.py` reste la seule source du panel.
 
 ## Appels externes
 - **Supabase REST (lecture Tier 1)** : `GET /rest/v1/signal_tracking?order=mention_count.desc&limit=60` au boot.
-- **Supabase REST (lecture Tier 2)** : `GET /rest/v1/signal_tracking?order=week_start.desc,mention_count.desc&limit=500` + `T2.wiki()` à la première visite — memoized via `once("signals_full", ...)`.
-- **localStorage** : `sig.density`, `sig.window`, `sig.view`, `sig.watch` (lecture + écriture), `signals-focus-name` (lecture), `veille-prefill-query` et `jarvis-prefill-input` (écriture).
-- **Navigation interne** : `onNavigate("search")`, `onNavigate("jarvis")`.
+- **Supabase REST (lecture Tier 2)** : `GET /rest/v1/signal_tracking?select=term,week_start,mention_count,trend,sources,created_at&week_start=gte.{lundi − 12 sem.}&order=week_start.desc,mention_count.desc,term.asc` paginé par 1000 (`qAll`), repli sur les 400 dernières lignes si la fenêtre est vide, + `T2.wiki()` ; mémoïsé `signals_full`.
+- **Supabase REST (à l'ouverture d'un détail)** : `GET /rest/v1/articles?select=url,title,source,date_published&url=in.(…)` pour les titres des sources, une fois par URL et par session.
+- **localStorage** : `sig.window`, `sig.view`, `sig.watch` (lecture + écriture), `veille-prefill-query` (écriture), `signals-focus-name` (lecture puis effacement ; posée par le Carnet d'idées). `sig.density` n'est plus lue (2026-11-24) ; `jarvis-prefill-input` n'est plus écrite.
+- **Navigation interne** : `onNavigate("search")`.
 - **Téléchargement local** : `Blob + URL.createObjectURL` pour export CSV.
-- **postMessage** : écoute `__activate_edit_mode` / `__deactivate_edit_mode` (iframe dev tools), envoie `__edit_mode_available` au parent au mount.
-- Pas d'appel API externe depuis le panel — le pipeline `main.py` consomme les flux RSS côté backend.
+- **Liens externes** : articles sources, `target="_blank"` `rel="noopener noreferrer"`, http(s) seulement (comptés par `link_clicked`, délégation globale de `app.jsx`).
+- Plus d'échange postMessage (panneau de maquette retiré le 2026-11-24). Pas d'appel API externe depuis le panel : le pipeline `main.py` consomme les flux RSS côté backend.
 
 ## Dépendances
 - **Onglets in** :
-  - Opportunités (`panel-opportunities.jsx:588`) — stash `signals-focus-name` avant `onNavigate("signals")`.
   - Sidebar principale (groupe "Apprentissage").
-  - Raccourci clavier **Ctrl/Cmd+4** (`QUICK_PANELS` à [app.jsx:319](cockpit/app.jsx:319)).
+  - Raccourci clavier **Ctrl/Cmd+6** (`QUICK_PANELS` dans [app.jsx](cockpit/app.jsx)).
+  - Carte signal de la Morning Card du Brief et pastilles de signal du Carnet d'idées (ces dernières ouvrent le signal ciblé, détail déplié).
 - **Onglets out** :
   - Search (via `veille-prefill-query`) pour filtrer la veille sur le nom du signal.
-  - Jarvis (via `jarvis-prefill-input`) pour demander un take contextualisé.
-- **Pipelines** : `main.py` (obligatoire — sans lui, `signal_tracking` vide → panel `signals: []`). `weekly_analysis.py` optionnel (génère un summary non affiché).
-- **Variables d'env / secrets** : `GEMINI_API_KEY` (pipeline daily, techniquement utilisée par `main.py` pour le brief mais pas par `track_signals`), `SUPABASE_URL` + `SUPABASE_KEY` + `SUPABASE_SERVICE_KEY` (pipelines), `ANTHROPIC_API_KEY` (weekly pour le summary non affiché).
-- **Table `wiki_concepts`** : obligatoire pour résoudre la catégorie. Si le concept n'y est pas, fallback `"Autres"`.
+- **Pipelines** : `main.py` (obligatoire : sans lui, `signal_tracking` vide → panel `signals: []`).
+- **Variables d'env / secrets** : `GEMINI_API_KEY` (pipeline daily, utilisée par `main.py` pour la recherche web, le brief et les fiches du wiki, mais pas par le comptage des signaux, sans modèle), `SUPABASE_URL` + `SUPABASE_KEY` + `SUPABASE_SERVICE_KEY` (pipelines).
+- **Table `wiki_concepts`** : résout la catégorie et la date de première apparition (par nom exact, puis par slug). Si le concept n'y est pas : catégorie `"Autres"`, première apparition = plus ancienne semaine chargée.
+- **Table `articles`** : titres des sources dans le détail ; sans elle (erreur ou URL inconnue), le détail affiche le domaine et l'intitulé tiré de l'URL.
 
 ## États & edge cases
-- **Loading** : `PanelLoader` générique pendant `loadPanel("signals")` (Tier 2 gating à [app.jsx:391](cockpit/app.jsx:391)).
+- **Loading** : `PanelLoader` générique pendant `loadPanel("signals")` (Tier 2 gating à [app.jsx:675-679](cockpit/app.jsx:675)).
 - **Erreur réseau Tier 2** : `PanelError` avec bouton Réessayer (géré globalement par `app.jsx`).
-- **Empty `signal_tracking`** : `buildSignalsFromDB` retourne `null` → `SIGNALS_DATA` reste sur la fake data de `data-signals.js` (16 signaux mockés en `S17`). ⚠️ **Pas de message explicite** "pipeline non exécuté".
-- **Empty après boot (hydratation `raw.signals = []`)** : `buildSignalsFromDB` retourne `null`, la fake data reste affichée. Mêmes conséquences que ci-dessus.
-- **Filtre sans résultat** (ex. `declining` alors que tout est stable) : les groupes affichent 0 rows, `.sig-priority-grid` peut être partiellement vide. Pas de `empty state` pour les pills.
-- **Fenêtre 8 ou 12 sem avec seulement 4 semaines en DB** : `buildSignalsFromDB` pad `history` avec des zéros jusqu'à 12. `MiniSpark` affiche donc une ligne plate 0 puis un pic brutal à la dernière semaine ⇒ lecture visuelle faussée.
-- **`delta_4w` avec < 8 semaines** : `prev4Sum = 0` → `delta = last4Sum = count` → toujours positif, chip "↑" injustifié.
-- **Sources dans la DB = URLs** : `main.py:723` stocke `article["link"]`. `buildSignalsFromDB:558-562` tente de parser `"Anthropic — blog"` sur une URL → regex matche mais `who` = URL entière, `what` = "". Affichage dans `SignalDetail` : liste de URLs nues sans source propre.
-- **`jarvis_take` vide** : `buildSignalsFromDB:585` laisse `""`. Dans `SignalDetail` et `SignalRow.sig-row-take` → chaîne vide visible. Dans la fake data, c'est rempli.
-- **`alerts[]` toujours vide** : `buildSignalsFromDB:589` laisse `[]`. La section "Alertes récentes" de la watchlist affiche systématiquement "Pas d'alerte sur tes signaux cette semaine." en prod.
-- **`related[]` vide le plus souvent** : le critère "2 sources strictement identiques entre 2 termes" matche rarement puisque chaque mention empile l'URL de l'article — deux termes co-détectés dans le même article partagent l'URL, mais il faut 2 articles communs pour créer un edge.
-- **`signals-focus-name` avec un nom inexistant** : `find` retourne undefined, le useEffect sort silencieusement. Pas de toast / feedback.
-- **Watchlist persistante mais sans ID check** : si un signal suivi disparaît côté DB (term supprimé, renommé), `watched.includes(id)` reste true mais aucun `watchedSignals` ne ressort — la watchlist affiche 0 items tout en ayant des IDs fantômes dans localStorage.
+- **`signal_tracking` vide** : `buildSignalsFromDB` rend `null`, le cas `signals` pose un état vide (`emptySignalsShape`) : l'écran dit « Aucun terme relevé pour l'instant », plus jamais les 16 signaux de démonstration (2026-11-24). La démonstration ne sert qu'en mode file://.
+- **Données anciennes** (collecte arrêtée) : la semaine de référence reste la dernière en base, datée dans l'en-tête ; à partir de deux semaines de retard (`weeks_behind ≥ 2`), un encadré le dit.
+- **Semaine en cours** : les termes pas encore vus depuis lundi sont « pas encore vus » (et non « absents ») ; la tendance des termes présents vient du pipeline, qui compare la semaine partielle aux mêmes jours de la semaine précédente.
+- **Filtre sans résultat** : message « Aucun terme dans ce filtre ». Grille « À surveiller » vide : une phrase le dit. Cycle de hype sans terme, ou co-occurrences sous deux termes : message à la place du graphe.
+- **Historique** : semaines calendaires avec zéros ; un terme vu en S45 puis S47 a bien un creux en S46, et l'écart sur 4 semaines compare 4 semaines consécutives (plus des apparitions mises bout à bout).
+- **Sources = URL** : `main.py` stocke l'URL de l'article. Le détail affiche le domaine et le titre lu dans `articles` (à défaut l'intitulé tiré de l'URL) ; une valeur qui n'est pas une URL http(s) s'affiche en texte, sans lien.
+- **`jarvis_take` et `alerts`** : plus lus ni produits (2026-11-24). La colonne « Alertes récentes » de la watchlist, qui affichait toujours « Pas d'alerte », est retirée.
+- **`related[]` souvent vide** : il faut deux articles communs entre deux termes présents pour créer un lien.
+- **Watchlist et termes disparus** : un signal suivi qui sort de la fenêtre n'est plus affiché ; le compteur « dans ta watchlist » ne compte que les signaux encore présents dans les données (l'identifiant reste en mémoire locale et réapparaît si le terme revient).
 - **Export CSV sur 0 ligne** : bouton `disabled` (`!filtered.length`), no-op.
 - **`window.SIGNALS_DATA` non monté au premier render** : le panel est Tier 2, donc App attend `panelStatus[signals] === "done"` avant de mount `PanelSignals` — pas de NPE à redouter.
 
 ## Limitations connues / TODO
-- [x] ~~**`signals_summary` Claude ignoré par le front**~~ → **fixé (2026-04-24)** : `buildSignalsFromDB` lit désormais le latest `weekly_analysis.signals_summary` et l'expose sur `SIGNALS_DATA.signals_summary` + `signals_summary_week`. Le panel a un nouveau bloc `.sig-summary` entre hero et watchlist (markdown rendu via `marked.parse` + `DOMPurify`, collapsible persisté `localStorage.sig.summary-open`).
-- [x] ~~**`jarvis_take` et `alerts[]` jamais remplis**~~ → **fixé (2026-04-24)** : migration `sql/011_signal_tracking_enrichment.sql` ajoute `jarvis_take text` + `alerts jsonb`. Nouvelle step 2b `weekly_analysis.py::enrich_top_signals()` — 1 appel Claude Haiku batch pour les top 15 signaux de la semaine → PATCH `jarvis_take` (10-18 mots) + append weekly alert dans `alerts` (dédoublonné par `week`). Front lit `latest.jarvis_take` et agrège `alerts` de toutes les semaines du terme dans `buildSignalsFromDB`.
-- [x] ~~**Sources = URLs brutes**~~ → **fixé (2026-04-24)** : `main.py::extract_concepts` stocke maintenant `{url, title}` dicts. `track_signals` sérialise au format `"{domain} — {title[:100]}"` via `_source_entry_for_signal()`. `save_concepts_to_wiki` mappe vers URLs (rétrocompat `wiki_concepts.sources`). Front : nouveau regex `/^(.+?)\s+—\s+(.+)$/` parse strictement l'em-dash ; les rows antérieures (URLs) tombent en `who` sans erreur.
-- [ ] **Historique tronqué à 4 semaines** : `signal_tracking` n'a que 4 semaines en DB (depuis 2026-03-30). Les vues 8 et 12 sem + `delta_4w` sont donc encore faiblement significatives ; padding zéros côté front crée l'illusion d'une ligne "nouvelle" sur tous les signaux. *Posture : attendre l'accumulation naturelle — pas de backfill forcé depuis `articles`.*
-- [ ] **`delta_4w` biaisé avec < 8 semaines** : `prev4Sum` est 0 tant qu'on n'a pas 8 semaines d'historique, ce qui inflate la flèche montante de tout le monde. Se corrige avec l'accumulation (cf. point précédent).
-- [ ] **Co-occurrences sur sources (URLs) → graphe quasi-vide** : le seuil "overlap ≥ 2 sources strictement identiques" matche rarement. La vue "graphe" est donc très dispersée tant que la normalisation des sources n'est pas retravaillée. *Posture : accepté comme limitation (note user 2026-04-24).*
-- [ ] **Pas d'empty state "pipeline non exécuté"** : si `signal_tracking` est vide, la fake data de `data-signals.js` reste affichée silencieusement. Risque de confusion avec de la vraie data.
+- [x] ~~**`signals_summary` Claude ignoré par le front**~~ → **sans objet (2026-11-24)** : l'analyse hebdo qui l'écrivait est retirée (ADR-58). Le bloc `.sig-summary` annoncé le 2026-04-24 n'existait plus dans le panel à cette date.
+- [x] ~~**`jarvis_take` et `alerts[]` jamais remplis**~~ → **sans objet (2026-11-24)** : le pas `enrich_top_signals()` de l'analyse hebdo, censé remplir les deux, part avec elle (ADR-58), et le bloc « Lecture Jarvis » du détail avec l'assistant (ADR-57). `alerts` reste toujours vide en production (cf. États & edge cases).
+- [x] ~~**Sources = URLs brutes**~~ → **affichage corrigé (2026-11-24)** : le détail montre le domaine et le titre de l'article (lu dans `articles`), avec un lien. `main.py` stocke toujours l'URL seule : le correctif « domaine, titre » annoncé le 2026-04-24 n'y a jamais été écrit, et n'est plus nécessaire côté front.
+- [x] ~~**Historique tronqué à 4 semaines**~~ → **sans objet** : 35 semaines en base au 2026-11-24.
+- [x] ~~**`delta_4w` biaisé**~~ → **corrigé (2026-11-24)** : historique par semaine calendaire, l'écart compare 4 semaines consécutives aux 4 précédentes.
+- [ ] **Co-occurrences sur sources (URLs) → graphe quasi-vide** : il faut deux articles communs entre deux termes présents. *Posture : accepté comme limitation (note user 2026-04-24).*
+- [x] ~~**Pas d'empty state "pipeline non exécuté"**~~ → **corrigé (2026-11-24)** : table vide = état vide, données anciennes = encadré daté.
 - [ ] **`CONCEPT_KEYWORDS` figé côté code** : ajouter un nouveau concept demande un deploy de `main.py`. Pas de table `tracked_terms` éditable depuis le cockpit.
-- [ ] **Dégradation visuelle MiniSpark avec 0 dominant** : history `[0,0,0,0,0,0,0,0,0,0,0,N]` produit une ligne plate puis pic vertical au dernier point ⇒ peu lisible.
-- [ ] **Focus cross-panel via `signals-focus-name` sans retour visuel en cas d'échec** : si le nom ne matche aucun signal, l'utilisateur arrive sur la page sans voir pourquoi son clic n'a rien ouvert.
-- [ ] **Tweaks panel accessible uniquement en iframe** : impossible d'accéder aux paramètres densité/vue depuis l'UI normale (sauf via le view-switcher principal). La densité "dense" est donc une fonctionnalité cachée.
-- [ ] **Catégorie via slug fuzzy** : `slug.startsWith(w.slug) || w.slug.startsWith(slug)` peut produire des faux positifs (ex. "agent" slug matche "agent-memory" concept). Catégorie possiblement erronée sur les termes composés.
-- [ ] **`SIGNALS_DATA.maturity_positions` écrasé** à l'hydratation avec une valeur différente de la fake (`declining: 0.78` vs `0.92`, `plateau: 0.92` vs `0.80`). Cohérence à vérifier.
+- [x] ~~**Tendance de la semaine en cours calculée par le pipeline sur une semaine partielle**~~ → **corrigé (2026-11-24)** : `main.py` compare désormais aux mêmes jours de la semaine précédente, plus personne ne passe « en baisse » un lundi faute de jours. Reste vrai : « nouveau » veut dire « absent de toute la semaine précédente » (un terme ancien qui a sauté une semaine est « nouveau »).
+- [x] ~~**Comptage par sous-chaîne**~~ → **corrigé (2026-11-24)** : mot entier et un article compte une fois. Les semaines antérieures au 2026-11-23 ne sont pas recalculées : leurs chiffres restent plus élevés, d'où une baisse apparente à la jonction sur les courbes longues.
+- [ ] **Mots-clés ambigus même en mot entier** : « transformer » (verbe français, et transformateur électrique dans les flux énergie), « flexibility », « serving », « orchestration » ou « grounding » comptent aussi des articles hors IA. Nettoyage du dictionnaire non fait.
+- [x] ~~**Tweaks panel accessible uniquement en iframe**~~ → **retiré (2026-11-24)** avec la densité « dense ».
+- [x] ~~**Catégorie via slug fuzzy**~~ → **corrigé (2026-11-24)** : rapprochement par nom exact puis par slug ; les termes accentués trouvent enfin leur fiche.
+- [x] ~~**`SIGNALS_DATA.maturity_positions` écrasé**~~ → **aligné (2026-11-24)** : la démonstration reprend les positions du loader (creux à 0,78, plateau à 0,92).
+- [x] ~~**Axe des semaines écrit en dur (S06 à S17)**~~ → **calculé (2026-11-24)** depuis les dates de la fenêtre.
 
 ## Dernière MAJ
+2026-11-24 : comptage honnête côté pipeline. Un terme vaut le nombre d'articles de la semaine qui le citent en mot entier (casse et accents ignorés, termes à plusieurs mots et tirets reconnus) : RAG passe de 23 à 2 sur la semaine du 16 novembre. La semaine en cours est recalculée depuis la base à chaque run (un run relancé ne double plus rien) ; les semaines passées gardent l'ancien comptage. Tendance comparée aux mêmes jours de la semaine précédente.
+2026-11-24 : fenêtre honnête. Semaine de référence calculée et datée (plus d'axe S06 à S17 écrit en dur, plus de « mis à jour » égal à l'heure de chargement) ; un terme absent de la semaine n'est plus « nouveau » ni « en hausse » et sort des compteurs, de la sélection et des graphes ; historique par semaine calendaire ; sources affichées par domaine et titre d'article, avec lien ; fiche wiki trouvée par nom exact ; alertes de watchlist (jamais alimentées), panneau de maquette et densité retirés ; table vide = état vide au lieu de la démonstration ; arrivée ciblée depuis une pastille du Carnet ; trait du grand graphe sans remplissage parasite. Lecture paginée par date.
+2026-11-24 : fin du retrait de la « Lecture Jarvis » (ADR-57). Les lignes et les cartes « À surveiller » ne lisent plus `jarvis_take`, la fake data et ses 16 textes de lecture le perdent aussi, et les grilles `.sig-row` / `.sig-dense` passent de 6 à 5 colonnes. Spec corrigée : le digest tourne tous les jours, le correctif « sources = domaine, titre » du 2026-04-24 n'a jamais été dans `main.py` (item rouvert), références de ligne recalées.
+2026-11-24 : retrait de l'assistant local (ADR-57), de l'analyse hebdo et de l'onglet Opportunités (ADR-58). Le détail d'un signal perd le bouton « Demander à Jarvis » et le bloc « Lecture Jarvis » ; le panel ne lit plus `signals-focus-name` (navigation entrante depuis Opportunités) ; le sous-titre du hero et l'astuce du panneau Tweaks ne présentent plus Jarvis comme celui qui extrait ou analyse, et la sélection prioritaire s'intitule « Sélection · 4 signaux ». La fonctionnalité « Synthèse hebdo », qui dépendait de l'analyse hebdo, est retirée de la spec. Raccourci clavier : Ctrl/Cmd+6 au lieu de Ctrl/Cmd+4.
 2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
 2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
 2026-04-24 — retrodoc initial basé sur HEAD `c456ac9`. Correctifs appliqués le même jour :

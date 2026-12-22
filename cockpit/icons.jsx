@@ -13,16 +13,13 @@ const ICON_PATHS = {
   paper: <><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></>,
   target: <><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></>,
   bookmark: <path d="M6 3h12v18l-6-4-6 4z"/>,
-  trophy: <path d="M7 4h10v3a5 5 0 0 1-10 0V4zM5 4H2v3a3 3 0 0 0 3 3M19 4h3v3a3 3 0 0 1-3 3M12 12v5M8 21h8M9 17h6"/>,
   book: <path d="M4 4h7a3 3 0 0 1 3 3v14a3 3 0 0 0-3-3H4zM20 4h-7a3 3 0 0 0-3 3v14a3 3 0 0 1 3-3h7z"/>,
   wave: <path d="M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0 4 4 6 0"/>,
   lightbulb: <path d="M9 18h6M10 22h4M8 14a5 5 0 1 1 8 0c-.5.6-1 1.4-1 2.5V18H9v-1.5c0-1.1-.5-1.9-1-2.5z"/>,
   notebook: <><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 3v18M12 7h5M12 11h5M12 15h5"/></>,
   toolbox: <path d="M3 9h18v11H3zM8 9V5h8v4M3 14h18"/>,
-  assistant: <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18ZM12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18ZM15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/>,
   user: <><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></>,
   activity: <path d="M2 12h4l3-9 6 18 3-9h4"/>,
-  music: <path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/>,
   gamepad: <><rect x="2" y="7" width="20" height="12" rx="4"/><path d="M7 12h3M8.5 10.5v3M15 12h.01M18 13h.01"/></>,
   tv: <><rect x="2" y="7" width="20" height="13" rx="2"/><path d="M8 2l4 5 4-5"/></>,
   wallet: <><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M16 12h4M2 10h20"/></>,
@@ -42,7 +39,6 @@ const ICON_PATHS = {
   chevron_down: <path d="M6 9l6 6 6-6"/>,
   chevron_up: <path d="M6 15l6-6 6 6"/>,
   flame: <path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4-1 4 3 3 3 0 0-2 0-4 0-5z"/>,
-  message_circle: <path d="M21 11.5a8.38 8.38 0 0 1-9 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2A8.38 8.38 0 0 1 3 11.5a8.5 8.5 0 0 1 9-8.5 8.38 8.38 0 0 1 9 8.5z"/>,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></>,
   shield: <path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>,
   plug: <path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/>,
@@ -60,9 +56,27 @@ const ICON_PATHS = {
   thumbs_up: <><path d="M7 10v11M3 11l4-1v10H3zM11 10V7a3 3 0 0 1 3-3l1 3-1.5 3H18a2 2 0 0 1 2 2l-1 7a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-9z"/></>,
   thumbs_down: <><path d="M17 14V3m4 10l-4 1V4h4zM13 14v3a3 3 0 0 1-3 3l-1-3 1.5-3H6a2 2 0 0 1-2-2l1-7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v9z"/></>,
   sliders: <><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></>,
+  // Appelées par le code mais absentes jusqu'au 2026-11-24 (elles
+  // s'affichaient en pastille) : tests/test_icons.mjs l'interdit désormais.
+  edit: <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>,
+  refresh: <><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></>,
+  zap: <path d="M13 2L3 14h9l-1 8 10-12h-9z"/>,
+  download: <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>,
+  trending_up: <path d="M23 6l-9.5 9.5-5-5L1 18M17 6h6v6"/>,
+  // Barre d'onglets mobile et palette de commandes.
+  more: <><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></>,
+  menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
+  external: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>,
 };
 
+// Un nom inconnu retombe sur la pastille, mais le dit une fois dans la
+// console : en silence, une faute de frappe passait pour une icône voulue.
+const ICON_WARNED = {};
 function Icon({ name, size = 16, stroke = 1.75, style, className }) {
+  if (!ICON_PATHS[name] && !ICON_WARNED[name]) {
+    ICON_WARNED[name] = true;
+    try { console.warn("[Icon] icône inconnue :", name); } catch (e) {}
+  }
   const path = ICON_PATHS[name] || ICON_PATHS.dot;
   return (
     <svg

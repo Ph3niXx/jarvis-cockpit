@@ -14,14 +14,30 @@
 # Conventions :
 #   - "reads" liste les tables effectivement GET côté front
 #   - "writes" liste les tables POST/PATCH/DELETE côté front
-#   - "rpcs" liste les fonctions RPC Supabase appelées (ex : match_memories)
+#   - "rpcs" liste les fonctions RPC Supabase appelées (ex : get_stack_stats)
 #   - "static_sources" pour les sources non-Supabase (fichiers docs, JSON statiques)
+#   - tables[].status: orphan : table conservée en base (on ne supprime ni table
+#     ni ligne) mais que plus aucun pipeline n'alimente et qu'aucun onglet ne lit
+#     depuis le retrait de sa brique (ADR-57 à ADR-60). owner_pipeline y garde le
+#     dernier écrivain connu, pour l'historique ; `notes` dit ce qui la lit encore
+#     hors du cockpit (sauvegarde, routine distante).
 
 panels:
   - id: brief
     file: cockpit/home.jsx
-    reads: [articles, daily_briefs, signal_tracking, skill_radar, user_profile, weekly_analysis, daily_picks, article_feedback, game_releases]  # daily_picks = sélection raisonnée du jour (remplace le slice(0,3)), article_feedback = état des boutons de vote, game_releases = encart GamesBriefCard (non acquittés < 30j, Tier 1)
-    writes: [article_feedback, game_releases, game_franchises]  # vote 👍/👎 (recalibrage veille_picks) ; GamesBriefCard : ack() patch game_releases.acknowledged, unwatch() patch game_franchises.watched=false + acquitte l'événement
+    reads: [articles, daily_briefs, daily_picks, signal_tracking, article_feedback, skill_radar, user_profile, daily_mirror, creator_posts, creator_episodes, creator_post_readings, creator_public_readings, jobs, job_scans, media_franchises, media_entries, media_progress, media_releases, game_releases, game_titles, game_franchises]
+    # Avant le montage (Tier 1) : articles et daily_picks de la dernière journée
+    # disponible, daily_briefs (5 lignes, la dernière valide), signal_tracking
+    # (8 semaines), article_feedback (état des votes) ; skill_radar et
+    # user_profile sont lus au démarrage pour les onglets Radar et Profil, le
+    # Brief ne les affiche plus. Après le montage (poste de pilotage,
+    # loadPilot*) : creator_posts avec creator_episodes et les relevés
+    # embarqués (posts dus sur 5 jours et à venir), jobs (deux comptages HEAD
+    # count=exact, aucune ligne), job_scans (dernier scan), media_* (chargeurs
+    # mémoïsés de la Médiathèque), media_releases et game_releases (avec
+    # game_titles et game_franchises embarqués) datés à venir, daily_mirror
+    # (dernière ligne).
+    writes: [article_feedback]  # vote sur la sélection (recalibrage veille_picks). Les écritures de l'ancien encart Jeux (game_releases, game_franchises) vivent dans l'onglet Mes jeux (id gaming) seul depuis le 2026-11-24
 
   - id: evening
     file: cockpit/panel-evening.jsx
@@ -45,7 +61,7 @@ panels:
 
   - id: search
     file: cockpit/panel-search.jsx
-    reads: [articles, wiki_concepts, business_ideas, jarvis_conversations]
+    reads: [articles, wiki_concepts, business_ideas]
     writes: []
 
   - id: updates
@@ -87,26 +103,16 @@ panels:
   - id: radar
     file: cockpit/panel-radar.jsx
     reads: [skill_radar]
-    writes: [skill_radar]  # bumped depuis panel-challenges après pass ≥ 70%
-
-  - id: recos
-    file: cockpit/panel-recos.jsx
-    reads: [learning_recommendations, skill_radar]
-    writes: [learning_recommendations]  # completed, completed_at
-
-  - id: challenges
-    file: cockpit/panel-challenges.jsx
-    reads: [weekly_challenges, challenge_attempts, skill_radar]
-    writes: [challenge_attempts, skill_radar]  # bump radar si 1er pass ≥ 70%
+    writes: []  # lecture seule depuis le retrait des Challenges (ADR-58), seuls à faire monter les scores
 
   - id: wiki
     file: cockpit/panel-wiki.jsx
     reads: [wiki_concepts]
-    writes: [wiki_concepts]  # flow "J'écris ma note" → source_type=perso
+    writes: []  # lecture seule depuis le retrait de l'état de création (« J'écris ma note », 2026-11-24)
 
   - id: signals
     file: cockpit/panel-signals.jsx
-    reads: [signal_tracking, wiki_concepts, weekly_analysis]
+    reads: [signal_tracking, wiki_concepts, articles]  # articles : titres des sources, lus à l'ouverture d'un détail (signal_tracking ne garde que les URL)
     writes: []
 
   - id: atlas
@@ -114,28 +120,27 @@ panels:
     reads: [user_profile]   # clé atlas_url : l'adresse d'Atlas reste hors du dépôt public
     writes: []
 
-  - id: opps
-    file: cockpit/panel-opportunities.jsx
-    reads: [weekly_opportunities, articles, signal_tracking]
-    writes: [weekly_opportunities, business_ideas]  # user_status + Send to Ideas
-
   - id: ideas
     file: cockpit/panel-ideas.jsx
-    reads: [business_ideas]
+    reads: [business_ideas, signal_tracking]  # signal_tracking : historique de la fenêtre des signaux, pour les suggestions et les pastilles de signal
     writes: [business_ideas]
 
   - id: veille-outils
     file: cockpit/panel-veille-outils.jsx
     reads: [claude_veille, claude_ecosystem, ai_landscape]
     writes:
-      - claude_veille      # status + notes via authenticated UPDATE (INSERT réservé routine Cowork via service_role)
+      - claude_veille      # status + notes via authenticated UPDATE (INSERT réservé au service_role ; la tâche planifiée Cowork qui l'écrivait n'est plus en service depuis 2026-11-24)
       - claude_ecosystem   # status + user_priority + is_pinned + user_notes via UPDATE, ajout manuel via INSERT (authenticated)
       - ai_landscape       # status + user_priority + is_pinned + user_notes via UPDATE (pas d'ajout manuel en v1 — ADR-51)
 
   - id: creator
     file: cockpit/panel-creator.jsx
-    reads: [creator_episodes, creator_posts, creator_post_readings, creator_public_readings, creator_audience]
-    writes: []
+    reads: [creator_episodes, creator_posts, creator_post_readings, creator_public_readings, creator_audience, gaming_articles, anime_articles, game_franchises, media_franchises]
+    # Les quatre dernières : carte « Idées d'épisodes », lecture seule APRÈS le
+    # montage (T2.creator_ideas : titres des 14 derniers jours des flux gaming
+    # et anime, noms des licences suivies). Sonde d'ouverture et attente d'une
+    # collecte : une ligne de creator_posts (updated_at le plus récent).
+    writes: []  # aucune écriture en base ; Rafraîchir et la relance à l'ouverture passent par l'Edge Function creator-refresh
 
   - id: jobs
     file: cockpit/panel-jobs-radar.jsx
@@ -144,17 +149,12 @@ panels:
       - job_scans
       - user_profile  # job_pref_rules (règles utilisateur verrouillées), job_pref_observed (profil inféré par la routine Jobs Radar) — Lot 2/3
       - market_skill_gap  # VUE (sql/031), pas une table : agrège jobs.intel->skills_required pour le bloc « Ce que le marché te reproche » (ADR-39)
-    writes: [jobs]  # status + user_notes + user_verdict + user_verdict_reason + user_verdict_at + closed_at + applied_at + last_followup_at + followup_count (whitelist)
-    realtime:
-      channel: jobs_radar_sub
-      tables: [jobs, job_scans]
-
-  - id: jarvis
-    file: cockpit/panel-jarvis.jsx
-    reads: [jarvis_conversations, profile_facts, user_profile]
-    writes: [profile_facts]  # superseded_by (oublier) + pinned (épingler)
-    external:
-      - "POST /chat → localhost:8765 OR tunnel Cloudflare"
+      - usage_events  # bilan de campagne, à la demande : événements jobs_action d'ouverture d'annonce (action=open)
+    writes:
+      - jobs  # status + user_notes + user_verdict + user_verdict_reason + user_verdict_at + closed_at + applied_at + last_followup_at + followup_count (whitelist) ; un geste groupé (rattrapage, classement sans réponse) part en un seul PATCH id=in.(…)
+      - user_profile  # upsert job_pref_rules depuis l'encart calibrage
+    # Plus d'abonnement Realtime depuis le 2026-11-24 (canal jobs_radar_sub
+    # retiré, publication vide) : le bouton Rafraîchir relit les tables.
 
   - id: jarvis-lab
     file: cockpit/panel-jarvis-lab.jsx
@@ -171,28 +171,13 @@ panels:
 
   - id: profile
     file: cockpit/panel-profile.jsx
-    reads: [user_profile, profile_facts, entities, commitments, uncomfortable_questions, user_profile_history]
-    writes: [user_profile, profile_facts, commitments, uncomfortable_questions]
+    reads: [user_profile, commitments, user_profile_history]
+    writes: [user_profile, commitments]
 
   - id: perf
     file: cockpit/panel-forme.jsx
     reads: [strava_activities, withings_measurements, user_profile]
     writes: []
-
-  - id: music
-    file: cockpit/panel-musique.jsx
-    reads:
-      - music_scrobbles
-      - music_stats_daily
-      - music_top_weekly
-      - music_loved_tracks
-      - music_genre_weekly
-      - music_insights_weekly
-      - user_profile  # lastfm_api_key + lastfm_username pour polling live
-    writes: []
-    rpcs: [music_discoveries]
-    external:
-      - "Last.fm API polling 30s (now playing)"
 
   - id: gaming
     file: cockpit/panel-gaming.jsx
@@ -201,17 +186,19 @@ panels:
       - steam_game_details
       - steam_achievements
       - gaming_stats_daily
-      - tft_rank_history
-      - tft_matches
       - game_titles
       - game_franchises
       - game_progress
       - game_releases
     writes: [game_progress, game_franchises, game_titles, game_releases]
-    # game_titles en write : addConsoleGame() POST une ligne game_titles
-    # quand l'utilisateur ajoute un jeu console via la recherche IGDB —
-    # écriture manuelle depuis le panel, jamais depuis le pipeline (qui,
-    # lui, seed game_titles en écriture batch, cf. flows/perso-jeux.yaml).
+    # game_titles en write : addConsoleGame() fait un upsert ignore-duplicates
+    # sur igdb_id quand l'utilisateur ajoute un jeu console via la recherche
+    # IGDB, et réutilise le titre s'il existe déjà (seedé par le pipeline ou
+    # frère de collection) ; le statut « Envie » part en upsert
+    # ignore-duplicates sur title_id. game_progress s'écrit par PATCH quand la
+    # ligne est connue, sinon par upsert sur title_id (fiche jeu, boutons de
+    # la carte, bouton Envie du rail). Le pipeline, lui, seed game_titles en
+    # écriture batch (cf. flows/perso-jeux.yaml).
     # gaming_wishlist retirée de reads/writes : la §5 (lecture seule) a été
     # dépubliée du panel le 2026-08-13, absorbée dans game_progress via
     # igdb_tracker_sync::import_wishlist() (Task 6). La table reste en base
@@ -234,26 +221,33 @@ panels:
 
   - id: mediatheque
     file: cockpit/panel-mediatheque.jsx
-    reads: [media_franchises, media_entries, media_progress, media_releases, activity_briefs, jp_words, jp_seen]  # activity_briefs = 1 ligne (jour courant), stats.meetings, pour la seule accroche de « Ce soir » ; jp_* = bande « Avant l'épisode »
-    writes: [media_franchises, media_entries, media_progress, media_releases, jp_seen, usage_events]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = marquage « je connais »
+    reads: [media_franchises, media_entries, media_progress, media_releases, jp_words, jp_seen]  # jp_* = bande « Avant l'épisode »
+    writes: [media_franchises, media_entries, media_progress, media_releases, jp_seen, usage_events]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = réponses aux cartes « Avant l'épisode » (status = dernier résultat, seen_count = série de réussites)
 
   - id: sante
     file: cockpit/panel-sante.jsx
-    reads: [pipeline_health]   # Tier 1, chargée en entier par bootTier1 — aucun fetch propre
+    reads: [pipeline_health]   # Tier 1, chargée en entier par bootTier1 : l'affichage n'a aucun fetch propre
+    # Export « Mes données, chez moi » (depuis le 2026-11-24), à la demande
+    # seulement : lit, avec la session de l'utilisateur (RLS authenticated),
+    # les 61 tables de pipelines/backup_supabase.py::TABLES, liste jumelle
+    # cockpit/lib/sante-view.js::EXPORT_TABLES vérifiée par test. Paginé, total
+    # vérifié, fichier enregistré sur l'appareil. Non listées une à une
+    # ci-dessus pour garder la matrice lisible.
     writes: []
 
   - id: stacks
     file: cockpit/panel-stacks.jsx
-    reads: [weekly_analysis, articles, user_profile]
-    writes: [user_profile]  # upsert stacks.anthropic_balance_usd, stacks.gemini_*, etc.
+    reads: [articles, user_profile]
+    writes: [user_profile]  # upsert stacks.gemini_* (rate limit Gemini saisi à la main)
     rpcs: [get_stack_stats, get_gemini_usage_stats]
-    external:
-      - "Frankfurter API (taux USD→EUR quotidien)"
 
   - id: history
     file: cockpit/panel-history.jsx
-    reads: [articles, daily_briefs, usage_events, signal_tracking, history_notes]
-    writes: [history_notes]  # upsert/delete par iso
+    reads: [articles, daily_briefs, usage_events, signal_tracking]
+    writes: []
+    # La note libre par jour vit dans le navigateur (localStorage
+    # cockpit:history:notes) : aucun fichier du cockpit ne lit ni n'écrit la
+    # table history_notes, qui reste dans la sauvegarde.
 
 # Tables Supabase — ordre alphabétique
 tables:
@@ -261,6 +255,12 @@ tables:
     owner_pipeline: activity_brief_generator
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Brief d'activité écrit par l'observer local de l'assistant Jarvis, retiré
+      le 2026-11-24 (ADR-57) avec l'accroche de charge de journée (bande « Ce
+      soir ») de la Médiathèque, seule à la lire. Copiée par backup_supabase
+      depuis le 2026-11-24 (ADR-68).
 
   - name: anime_articles
     owner_pipeline: anime_sync
@@ -278,24 +278,40 @@ tables:
     domain: business
 
   - name: claude_veille
-    owner_pipeline: cowork_external  # routine Cowork hebdo (skill schedule) — INSERT en service_role via MCP Supabase
+    owner_pipeline: cowork_external  # ex-routine Cowork hebdo (skill schedule), INSERT en service_role via MCP Supabase
     rls: authenticated  # SELECT + UPDATE pour authenticated, INSERT/DELETE réservés service_role
     domain: veille
+    notes: >-
+      La tâche planifiée Cowork qui l'alimentait n'est plus en service
+      (constat du 2026-11-24, docs/specs/tab-veille-outils.md) et aucune ligne
+      pipeline_health ne la couvre : arrêt ou nouvelle source à décider par le
+      propriétaire. Copiée par backup_supabase.
 
   - name: claude_ecosystem
-    owner_pipeline: cowork_external  # routine Cowork mensuelle "Catalogue écosystème" passe 1 + ajouts manuels front
+    owner_pipeline: cowork_external  # ex-routine Cowork mensuelle "Catalogue écosystème" passe 1 + ajouts manuels front
     rls: authenticated  # SELECT + INSERT + UPDATE pour authenticated (le user peut ajouter une intégration manuellement)
     domain: veille
+    notes: >-
+      Routine plus en service depuis le constat du 2026-11-24 (même situation
+      que claude_veille) ; seuls les ajouts manuels de l'onglet l'alimentent
+      encore. Copiée par backup_supabase.
 
   - name: ai_landscape
-    owner_pipeline: cowork_external  # routine Cowork mensuelle "Catalogue écosystème" passe 2 (panorama marché) — ADR-51
+    owner_pipeline: cowork_external  # ex-routine Cowork mensuelle "Catalogue écosystème" passe 2 (panorama marché), ADR-51
     rls: authenticated  # SELECT + INSERT + UPDATE pour authenticated
     domain: veille
+    notes: >-
+      Passe 2 de la même routine, plus en service depuis le constat du
+      2026-11-24. Copiée par backup_supabase.
 
   - name: challenge_attempts
     owner_pipeline: front
     rls: authenticated
     domain: apprentissage
+    status: orphan
+    notes: >-
+      Tentatives de l'onglet Challenges, retiré le 2026-11-24 (ADR-58). Toujours
+      copiée par backup_supabase.
 
   - name: commitments
     owner_pipeline: front
@@ -333,14 +349,24 @@ tables:
     domain: veille
 
   - name: daily_mirror
-    owner_pipeline: cowork_external  # routine Cowork quotidienne 19h "Miroir du soir cockpit" — UPSERT en service_role via MCP
+    owner_pipeline: cowork_external  # routine distante quotidienne "Miroir du soir cockpit", ligne écrite vers 19:10 UTC — UPSERT en service_role via MCP
     rls: authenticated  # SELECT pour authenticated, INSERT/UPDATE réservés service_role
     domain: telemetry
+    notes: >-
+      Lue par l'onglet evening et par la carte Miroir du poste de pilotage du
+      Brief (dernière ligne). Surveillée depuis le 2026-11-24 par la brique
+      daily_mirror_routine de pipelines.yaml (generated_at, 36 h). Copiée par
+      backup_supabase.
 
   - name: entities
     owner_pipeline: jarvis_nightly_learner
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Entités extraites par le nightly learner de l'assistant local, retiré le
+      2026-11-24 (ADR-57) avec la zone Entités de Mon profil. Copiée par
+      backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: game_franchises
     owner_pipeline: igdb_tracker_sync
@@ -354,8 +380,8 @@ tables:
     notes: >
       User-owned : aucun pipeline n'y écrit sauf igdb_tracker_sync::import_wishlist()
       (one-shot Task 6, en ignore_dupes — n'écrase jamais un statut posé par
-      l'utilisateur). Le lot 2 y branchera le front (statuts wishlist/playing/
-      finished/dropped).
+      l'utilisateur). Le front l'écrit depuis l'onglet Mes jeux (id gaming) :
+      PATCH d'une ligne connue, sinon upsert sur title_id.
 
   - name: game_releases
     owner_pipeline: igdb_tracker_sync
@@ -396,11 +422,19 @@ tables:
     owner_pipeline: jarvis_api
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Historique du chat de l'assistant local, retiré le 2026-11-24 (ADR-57) ;
+      la Recherche ne la lit plus. Toujours copiée par backup_supabase.
 
   - name: jarvis_status_snapshot
     owner_pipeline: jarvis_status_generator
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Écrite par jarvis/status_generator.py, retiré le 2026-11-24 (ADR-57).
+      Aucun écran ne la lisait. Hors sauvegarde (EXCLUDED de backup_supabase).
 
   - name: market_skill_gap
     owner_pipeline: none  # VUE SQL (sql/031_market_skill_gap.sql), dérivée de jobs.intel — aucun pipeline ne l'écrit
@@ -408,7 +442,7 @@ tables:
     domain: business
 
   - name: job_scans
-    owner_pipeline: jobs_radar_routine  # routine Claude Code distante (claude.ai, cron 4×/sem) via MCP Supabase — ADR-19 (ex-cowork_external)
+    owner_pipeline: jobs_radar_routine  # routine Claude Code distante (claude.ai, lundi, mercredi et vendredi depuis ADR-27) via MCP Supabase, ADR-19 (ex-cowork_external)
     rls: authenticated  # depuis sql/036 (ADR-53) ; la routine écrit via MCP, hors RLS
     domain: business
 
@@ -438,6 +472,11 @@ tables:
     owner_pipeline: weekly_analysis
     rls: authenticated
     domain: apprentissage
+    status: orphan
+    notes: >-
+      Écrite par weekly_analysis.py pour l'onglet Recommandations, retirés le
+      2026-11-24 (ADR-58). Copiée par backup_supabase depuis le 2026-11-24
+      (ADR-68).
 
   - name: media_entries
     owner_pipeline: anime_tracker_sync   # + tmdb_tracker_sync — chacun borné à sa propre `source`
@@ -467,46 +506,85 @@ tables:
     owner_pipeline: jarvis_indexer
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Index vectoriel de l'assistant local, retiré le 2026-11-24 (ADR-57). La
+      fonction match_memories et l'extension vector restent en base, sans
+      appelant. Hors sauvegarde (EXCLUDED de backup_supabase).
 
   - name: music_artist_tags
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_genre_weekly
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_insights_weekly
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_loved_tracks
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_scrobbles
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
+      La fonction music_discoveries(p_window_days, p_recent_days) reste en base,
+      sans appelant.
 
   - name: music_scrobbles_raw
     owner_pipeline: lastfm_sync
     rls: service_role
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_stats_daily
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: music_top_weekly
     owner_pipeline: lastfm_sync
     rls: authenticated
     domain: musique
+    status: orphan
+    notes: >-
+      Onglet Musique et pipelines/lastfm_sync.py retirés le 2026-11-24 (ADR-60).
+      Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: news_articles
     owner_pipeline: news_sync
@@ -542,11 +620,31 @@ tables:
     owner_pipeline: jarvis_nightly_learner
     rls: authenticated
     domain: jarvis
+    status: orphan
+    notes: >-
+      Faits extraits par le nightly learner de l'assistant local, retiré le
+      2026-11-24 (ADR-57) avec les zones Faits et Triangulation de Mon profil.
+      Toujours copiée par backup_supabase.
+
+  - name: rte_articles
+    owner_pipeline: daily_digest
+    rls: authenticated
+    domain: veille
+    notes: >-
+      Résultats de la recherche web « articles RTE » de main.py (étape 8/10,
+      non bloquante). Aucun onglet ne la lit (ADR-37) ; hors sauvegarde
+      (EXCLUDED de backup_supabase). Schéma : sql/rte_articles_migration.sql.
 
   - name: rte_usecases
     owner_pipeline: weekly_analysis
     rls: authenticated
     domain: business
+    status: orphan
+    notes: >-
+      L'étape enrich_rte de weekly_analysis.py ne l'écrivait déjà plus (les
+      articles RTE passent par main.py) ; son seul lecteur, l'indexeur de
+      l'assistant local, a été retiré le 2026-11-24 (ADR-57, ADR-58). Copiée
+      par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: signal_tracking
     owner_pipeline: daily_digest
@@ -592,31 +690,55 @@ tables:
     owner_pipeline: tft_sync
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_match_traits
     owner_pipeline: tft_sync
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_match_units
     owner_pipeline: tft_sync
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_matches
     owner_pipeline: tft_sync
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_rank_history
     owner_pipeline: tft_sync
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: uncomfortable_questions
     owner_pipeline: manual
     rls: authenticated
     domain: personnel
+    status: orphan
+    notes: >-
+      Zone Questions inconfortables de Mon profil, retirée le 2026-11-24 avec
+      l'assistant local (ADR-57). Toujours copiée par backup_supabase.
 
   - name: usage_events
     owner_pipeline: front
@@ -637,16 +759,34 @@ tables:
     owner_pipeline: weekly_analysis
     rls: authenticated
     domain: telemetry
+    status: orphan
+    notes: >-
+      Compte rendu de weekly_analysis.py, dont le coût Claude s'affichait dans
+      le Brief, la sidebar et Stacks ; pipeline et affichages retirés le
+      2026-11-24 (ADR-58). Copiée par backup_supabase depuis le 2026-11-24
+      (ADR-68).
 
   - name: weekly_challenges
     owner_pipeline: weekly_analysis
     rls: authenticated
     domain: apprentissage
+    status: orphan
+    notes: >-
+      Écrite par weekly_analysis.py pour l'onglet Challenges, retirés le
+      2026-11-24 (ADR-58). La routine distante Miroir du soir la joint encore
+      aux anciens événements challenge_completed
+      (docs/cowork-routines/daily-mirror.md). Copiée par backup_supabase
+      depuis le 2026-11-24 (ADR-68).
 
   - name: weekly_opportunities
     owner_pipeline: weekly_analysis
     rls: authenticated
     domain: business
+    status: orphan
+    notes: >-
+      Écrite par weekly_analysis.py pour l'onglet Opportunités, retirés le
+      2026-11-24 (ADR-58). Copiée par backup_supabase depuis le 2026-11-24
+      (ADR-68).
 
   - name: wiki_concepts
     owner_pipeline: daily_digest

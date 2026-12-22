@@ -27,7 +27,9 @@ if "google" not in sys.modules:
     sys.modules["google"] = google
     sys.modules["google.genai"] = genai
 
-from jp_vocab_sync import clean_words, safe_json_parse  # noqa: E402
+from jp_vocab_sync import (clean_words, safe_json_parse, check_word, kana_to_romaji,  # noqa: E402
+                           to_hiragana, has_learnable_chars, should_attempt)
+from datetime import datetime, timedelta, timezone  # noqa: E402
 
 failures = 0
 
@@ -77,9 +79,64 @@ check("sort_order séquentiel",
       [x["sort_order"] for x in clean_words([w("転生"), w("異世界"), w("本気")], NATIVE)],
       [0, 1, 2])
 
-check("reading vide → None (pas chaîne vide)",
-      clean_words([w("転生", reading="")], NATIVE)[0]["reading"],
-      None)
+# Depuis le 2026-11-24 : une carte à retourner sans lecture n'apprend rien, et
+# « lecture en hiragana uniquement » exclut une lecture absente. Le mot sort.
+check("reading vide → mot rejeté (plus de carte sans lecture)",
+      clean_words([w("転生", reading="")], NATIVE),
+      [])
+
+# ── Contrôles mécaniques (jumeaux de mediatheque-view.js::jpCheckWord) ──
+# Cas réels de la base au 2026-11-24 : ランナー lu « らんー », emprunts en
+# katakana gardés malgré la consigne, romaji incohérent avec la lecture.
+check("emprunt tout en katakana → rejeté",
+      clean_words([w("ランナー", reading="らんー")], "サイバーパンク ランナー"), [])
+check("mot tout en kana → la lecture EST le mot en hiragana",
+      [(x["word"], x["reading"]) for x in clean_words([w("ひとりごと", reading="ひとりこと")], "薬屋のひとりごと")],
+      [("ひとりごと", "ひとりごと")])
+check("lecture en katakana convertie en hiragana",
+      clean_words([w("転生", reading="テンセイ")], NATIVE)[0]["reading"], "てんせい")
+check("lecture en romaji → rejeté",
+      clean_words([w("転生", reading="tensei")], NATIVE), [])
+check("romaji DÉRIVÉ de la lecture, celui du modèle ignoré",
+      clean_words([w("転生", reading="てんせい", romaji="kari")], NATIVE)[0]["romaji"], "tensei")
+stats = {}
+clean_words([w("ランナー"), w("勇者"), w("転生", reading="x")], "ランナー転生", stats=stats)
+check("les rejets sont comptés par raison (pour le journal, sans les mots)",
+      stats, {"emprunt en katakana": 1, "absent du titre": 1, "lecture hors hiragana": 1})
+
+check("check_word: caracteres latins => rejete", check_word("Re:ゼロ", "ぜろ")[1], "caractères non japonais")
+check("check_word: mot valide normalise", check_word(" 異世界 ", "いせかい")[0], ("異世界", "いせかい"))
+check("to_hiragana: katakana converti, ー conserve", to_hiragana("ランナー"), "らんなー")
+
+# ── Romaji (Hepburn simplifié) ──────────────────────────────────
+for kana, roma in [("てんせい", "tensei"), ("いせかい", "isekai"), ("らんなー", "rannaa"),
+                   ("きゃら", "kyara"), ("ちょっと", "chotto"), ("まっちゃ", "matcha"),
+                   ("しんいち", "shin'ichi"), ("ほんき", "honki"), ("じゅじゅつ", "jujutsu"),
+                   ("ふぁいなる", "fainaru"), ("がっこう", "gakkou")]:
+    check(f"kana_to_romaji: {kana}", kana_to_romaji(kana), roma)
+check("kana_to_romaji: caractere inconnu => None plutot qu'un faux", kana_to_romaji("転生"), None)
+check("kana_to_romaji: vide => None", kana_to_romaji(""), None)
+
+# ── Plus d'appel Gemini quotidien pour rien ─────────────────────
+check("has_learnable_chars: titre tout en katakana + latin => non",
+      has_learnable_chars("サイバーパンク エッジランナーズ"), False)
+check("has_learnable_chars: titre avec kanji => oui", has_learnable_chars(NATIVE), True)
+check("has_learnable_chars: titre avec hiragana => oui", has_learnable_chars("よふかしのうた"), True)
+
+NOW = datetime(2026, 11, 24, 8, 0, tzinfo=timezone.utc)   # un mardi (weekday 1)
+fresh = {"id": "00000001-aaaa", "added_at": (NOW - timedelta(hours=20)).isoformat()}
+check("should_attempt: franchise ajoutee hier => tentee", should_attempt(fresh, NOW), True)
+# Identifiants choisis pour tomber le mardi (0x08 % 7 = 1) et un autre jour (0x09 % 7 = 2).
+old_tue = {"id": "00000008-aaaa", "added_at": "2026-08-01T00:00:00+00:00"}
+old_wed = {"id": "00000009-aaaa", "added_at": "2026-08-01T00:00:00+00:00"}
+check("should_attempt: ancienne sans mot, son jour de la semaine => tentee", should_attempt(old_tue, NOW), True)
+check("should_attempt: ancienne sans mot, un autre jour => pas d'appel", should_attempt(old_wed, NOW), False)
+check("should_attempt: --force passe outre", should_attempt(old_wed, NOW, force=True), True)
+check("should_attempt: date d'ajout illisible => tentee (prudence)",
+      should_attempt({"id": "00000009-aaaa", "added_at": None}, NOW), True)
+# Sur une semaine, une franchise ancienne n'est tentee qu'une fois.
+check("should_attempt: une seule tentative sur sept jours",
+      sum(should_attempt(old_wed, NOW + timedelta(days=d)) for d in range(7)), 1)
 
 # ── Parsing de la réponse modèle ────────────────────────────────
 check("JSON nu", safe_json_parse('[{"word":"転生"}]'), [{"word": "転生"}])

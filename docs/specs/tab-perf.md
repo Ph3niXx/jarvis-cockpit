@@ -92,8 +92,7 @@ Pipeline Strava fait **2 requêtes par activité** : 1 list (30 par page) + 1 de
   - Mode `--backfill` disponible via `workflow_dispatch` input.
 - **Scripts OAuth init** : [scripts/strava_oauth_init.py](scripts/strava_oauth_init.py) et [scripts/withings_oauth_init.py](scripts/withings_oauth_init.py) — run locaux one-shot pour obtenir le premier refresh_token, à stocker dans GitHub Secrets.
 - **Docs setup** : [docs/strava-setup.md](docs/strava-setup.md), [docs/withings-setup.md](docs/withings-setup.md).
-- **Daily / Weekly pipelines IA** : aucune interaction avec `perf`.
-- **Jarvis (local)** : aucune interaction.
+- **Pipeline quotidien IA** : aucune interaction avec `perf`.
 
 ## Appels externes
 - **Supabase REST (lecture Tier 2)** : `T2.strava()` et `T2.withings()` en parallèle au clic sur l'onglet.
@@ -122,7 +121,7 @@ Pipeline Strava fait **2 requêtes par activité** : 1 list (30 par page) + 1 de
 - **Aucune pesée sur 180j mais quelques-unes sur 30j** : LineChart range=180j affiche l'empty state "Pas assez de mesures sur 180j pour tracer une courbe."
 - **Activity avec `distance_m = 0`** sans `sport_type` workout : tombe dans `categorizeSport()` → "other". Apparaît dans le bandeau 7j (gris) mais pas dans les onglets Course / Workout.
 - **`gap dans streak`** : si `today` vide + `yesterday` vide → streak = 0. Si `today` vide + `yesterday` OK → streak = 1+.
-- **Source déclarée en pause** (`_sources_paused` non vide) : bandeau `.phb` en tête de panneau, et le titre du hero cesse d'annoncer « 0 séance cette semaine » pour afficher « Collecte en pause · dernière activité le <date> ». Motif : les fenêtres glissantes (7 j, 30 j, streak) se calculent contre la date du jour, donc une collecte arrêtée les remplit de zéros **indiscernables d'une vraie inactivité**. Le panneau ne peut pas trancher seul — la fraîcheur de `strava_activities` est mesurée mais jamais sanctionnée (pipeline piloté par l'usage, cf. en-tête de `pipelines.yaml`) — et `pipeline_health` ne peut plus l'aider : une brique `paused` en est élaguée (ADR-45). D'où une déclaration explicite et datée côté front.
+- **Source déclarée en pause** (`_sources_paused` non vide) : bandeau `.phb` en tête de panneau, et le titre du hero cesse d'annoncer « 0 séance cette semaine » pour afficher « Collecte en pause · dernière activité le <date> ». Motif : les fenêtres glissantes (7 j, 30 j, streak) se calculent contre la date du jour, donc une collecte arrêtée les remplit de zéros **indiscernables d'une vraie inactivité**. Le panneau ne peut pas trancher seul — la fraîcheur de `strava_activities` est mesurée mais jamais sanctionnée (pipeline piloté par l'usage, cf. en-tête de `pipelines.yaml`) — et, jusqu'au 2026-11-24, `pipeline_health` ne pouvait pas l'aider : une brique `paused` en était élaguée (ADR-45). D'où une déclaration explicite et datée côté front. Depuis le 2026-11-24 (ADR-68, migration `sql/040`), la brique `strava_sync` reste dans `pipeline_health` avec le statut `paused`, sa date et sa raison, et l'onglet Santé l'affiche « en pause » ; le bandeau du Brief l'ignore. Le panneau garde pour l'instant sa liste en dur `FORME_SOURCES_EN_PAUSE`, qui pourrait lire ce statut à la place.
 - **Données en cache antérieures au champ** : `_sources_paused` absent ⇒ le bandeau rend `null` et le hero reprend sa formulation normale. Aucun crash.
 - **Refresh token Withings mort** : `RuntimeError ... (status=503): Invalid Params: invalid refresh_token` — un **503**, pas un 401. Le token en base ou dans le secret a été consommé et n'est plus récupérable. Remède : rejouer `scripts/withings_oauth_init.py`, reposer le secret, puis relancer le workflow avec `backfill=true` — `INCREMENTAL_DAYS = 7` fait qu'un run normal sauterait définitivement tout ce qui précède la fenêtre. État au 2026-08-25 : mort depuis le 2026-04-23, `user_profile.withings_refresh_token` absent, en attente d'un OAuth manuel.
 - **Rate limit Strava atteint** : `fetch_activity_detail` throws, compteur `errors` incrémenté, le pipeline continue mais avec trous. Pas de retry.
@@ -147,6 +146,10 @@ Pipeline Strava fait **2 requêtes par activité** : 1 list (30 par page) + 1 de
 - [ ] **Pas de graphe de FC** : `average_heartrate` stocké mais affiché seulement en colonne journal.
 
 ## Dernière MAJ
+2026-11-24 : Strava, en pause, n'est plus élagué de `pipeline_health` : il s'affiche « en pause » dans Santé (ADR-68, `sql/040`). Passage sur l'élagage des pauses corrigé ; l'onglet ne change pas.
+
+2026-11-24 : la section des pipelines ne cite plus l'analyse hebdo ni l'assistant local, supprimés (ADR-57, ADR-58). L'onglet ne change pas.
+
 2026-08-25 — mise en pause honnête de la source Strava :
 - Cron `strava-sync` retiré (`workflow_dispatch` conservé), `status: paused` dans `pipelines.yaml`, ADR-48. Cause hors dépôt : les appels API Strava sont devenus réservés aux abonnés, l'application est `Inactive` et tout `/api/v3/*` répond 403 depuis le 2026-07-01.
 - Ce n'est **pas** un problème d'OAuth : `refresh_access_token()` renvoie toujours HTTP 200 et le grant est intact. Les trois secrets GitHub restent valides ; rejouer `scripts/strava_oauth_init.py` ne répare rien. La remédiation affichée par le cockpit affirmait l'inverse, elle est corrigée.

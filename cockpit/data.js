@@ -18,9 +18,6 @@ window.COCKPIT_DATA = {
     unread: 23,
     streak: 14,
     next_brief: "demain 06:00",
-    cost_month: "2,41 €",
-    cost_budget: "3 €",
-    cost_history_7d: [0.28, 0.31, 0.42, 0.38, 0.34, 0.36, 0.32], // €/jour
   },
   // Hero / macro — le paragraphe d'ouverture
   macro: {
@@ -97,30 +94,23 @@ window.COCKPIT_DATA = {
     next_gap: {
       axis: "Fine-tuning",
       reason: "Le score sur fine-tuning est bloqué à 38 depuis 6 semaines alors que 4 articles cette semaine pointent des techniques LoRA accessibles. C'est ton plus gros delta avec le niveau \"expert\".",
-      action: "Faire le challenge LoRA de la semaine (2h)",
     },
   },
   // Ma semaine — élargi (veille + perso)
   week: {
     days: [
-      { day: "Lun", read: 12, bars: 12, workout: 1, music_min: 45, gaming_min: 0, notes: 2 },
-      { day: "Mar", read: 8, bars: 8, workout: 0, music_min: 72, gaming_min: 30, notes: 1 },
-      { day: "Mer", read: 14, bars: 14, workout: 1, music_min: 30, gaming_min: 0, notes: 3 },
-      { day: "Jeu", read: 11, bars: 11, workout: 1, music_min: 85, gaming_min: 45, notes: 1 },
-      { day: "Ven", read: 7, bars: 7, workout: 0, music_min: 40, gaming_min: 90, notes: 0 },
-      { day: "Sam", read: 3, bars: 3, workout: 1, music_min: 110, gaming_min: 180, notes: 0 },
-      { day: "Dim", read: 5, bars: 5, workout: 0, music_min: 60, gaming_min: 120, notes: 1 },
+      { day: "Lun", read: 12, bars: 12, workout: 1, gaming_min: 0, notes: 2 },
+      { day: "Mar", read: 8, bars: 8, workout: 0, gaming_min: 30, notes: 1 },
+      { day: "Mer", read: 14, bars: 14, workout: 1, gaming_min: 0, notes: 3 },
+      { day: "Jeu", read: 11, bars: 11, workout: 1, gaming_min: 45, notes: 1 },
+      { day: "Ven", read: 7, bars: 7, workout: 0, gaming_min: 90, notes: 0 },
+      { day: "Sam", read: 3, bars: 3, workout: 1, gaming_min: 180, notes: 0 },
+      { day: "Dim", read: 5, bars: 5, workout: 0, gaming_min: 120, notes: 1 },
     ],
     total_read: 60,
     total_marked: 14,
     streak: 14,
     reading_time_min: 187,
-    // Synthèse IA — 3 points de la semaine
-    ai_summary: [
-      { kicker: "Thème IA dominant", text: "Ta semaine a été focus agents — 40% de tes lectures, +12 pts sur l'axe radar. Le papier Claude Agents GA est celui que tu as gardé le plus longtemps ouvert." },
-      { kicker: "Momentum perso", text: "3 séances de sport, au-dessus de ton objectif (2). Ton streak veille atteint 14 jours, ton meilleur depuis janvier." },
-      { kicker: "Point d'attention", text: "Tu as fini la semaine sur +85% temps gaming vs ta moyenne. Peut-être lever le pied ce weekend — tu as un challenge LoRA qui attend." },
-    ],
     // Themes extraits des lectures
     themes: [
       { label: "agents", weight: 40, color: "brand" },
@@ -140,7 +130,6 @@ window.COCKPIT_DATA = {
     // Vie perso (élargi)
     personal: {
       workouts: { done: 3, target: 4, label: "Séances sport" },
-      music: { total_min: 442, top_artist: "Tame Impala", sessions: 11 },
       gaming: { total_min: 465, top_game: "Elden Ring Nightreign" },
       sleep_avg_h: 7.2,
       notes_count: 8,
@@ -153,49 +142,4 @@ window.COCKPIT_DATA = {
       notes: { this: 8, last: 12 },
     },
   },
-  // Recommandations
-  recos: [
-    {
-      title: "Construire un agent avec mémoire persistante",
-      source: "Anthropic Cookbook",
-      duration: "45 min",
-      level: "Intermédiaire",
-      gap: "Agents & outils",
-      unread: true,
-    },
-    {
-      title: "LoRA fine-tuning sur RTX : guide pratique",
-      source: "Hugging Face",
-      duration: "2h",
-      level: "Intermédiaire",
-      gap: "Fine-tuning",
-      unread: true,
-    },
-    {
-      title: "Éval d'un système RAG en production",
-      source: "Chip Huyen — blog",
-      duration: "30 min",
-      level: "Avancé",
-      gap: "Éval & bench",
-      unread: false,
-    },
-  ],
-  // Challenges
-  challenges: [
-    {
-      title: "Déployer un RAG sur tes mails",
-      description: "Indexe ta boîte Outlook avec Jarvis + pgvector, pose 3 questions qui demandent du contexte de la semaine.",
-      duration: "2h",
-      xp: 150,
-      status: "in-progress",
-      progress: 60,
-    },
-    {
-      title: "Fine-tune Qwen3 sur tes notes RTE",
-      description: "LoRA 8-bit sur tes notes de cérémonies SAFe pour qu'il propose des formulations de risque.",
-      duration: "3h",
-      xp: 200,
-      status: "open",
-    },
-  ],
 };

@@ -99,9 +99,9 @@ def check_size(lines: list[str]) -> list[Violation]:
                 "Deplacer des sections vers docs/. Cibles existantes : "
                 "docs/architecture/repo-structure.md (arborescence), "
                 "docs/architecture/dependencies.yaml (tables), "
+                "docs/architecture/pipelines.yaml (pipelines et crons), "
                 "docs/secrets.md, docs/telemetry.md, "
-                "docs/specs/MAINTENANCE.md, jarvis/README.md, "
-                "docs/weekly-pipeline.md."
+                "docs/specs/MAINTENANCE.md."
             ),
         )]
     if n > SOFT_LIMIT:
@@ -145,7 +145,7 @@ def check_no_inventory_run(lines: list[str]) -> list[Violation]:
                 suggestion=(
                     "Inventaire/listing detecte -> deplacer vers le fichier docs/ adequat "
                     "(dependencies.yaml pour tables, secrets.md pour secrets, "
-                    "telemetry.md pour events, jarvis/README.md pour Jarvis)."
+                    "telemetry.md pour events, pipelines.yaml pour pipelines)."
                 ),
             ))
         run_start = None

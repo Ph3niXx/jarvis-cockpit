@@ -188,5 +188,29 @@ check("contrat: status() derive « vu » quand tout le sorti est vu",
   V.status(AS_STORED.filter((r) => r.airing_status === "FINISHED"),
     new Map([["uuid-901", 7]])).id, "seen");
 
+// ── « Où regarder » en France (front seulement) ────────────────
+const PROVIDERS = {
+  id: 1396,
+  results: {
+    US: { link: "https://www.themoviedb.org/tv/1396/watch?locale=US", flatrate: [{ provider_name: "Hulu", display_priority: 0 }] },
+    FR: {
+      link: "https://www.themoviedb.org/tv/1396/watch?locale=FR",
+      rent: [{ provider_name: "Apple TV", display_priority: 2 }],
+      flatrate: [{ provider_name: "Canal+", display_priority: 5 }, { provider_name: "Netflix", display_priority: 1 }],
+    },
+  },
+};
+check("pickWatchProvider: abonnement d'abord, par priorite d'affichage",
+  T.pickWatchProvider(PROVIDERS, "FR"),
+  { url: "https://www.themoviedb.org/tv/1396/watch?locale=FR", site: "Netflix", offer: "flatrate" });
+check("pickWatchProvider: seulement en location => offre rent",
+  T.pickWatchProvider({ results: { FR: { link: PROVIDERS.results.FR.link, rent: PROVIDERS.results.FR.rent } } }, "FR").offer,
+  "rent");
+check("pickWatchProvider: rien en France => null (bouton masque)",
+  T.pickWatchProvider({ results: { US: PROVIDERS.results.US } }, "FR"), null);
+check("pickWatchProvider: lien non http(s) refuse",
+  T.pickWatchProvider({ results: { FR: { link: "javascript:x", flatrate: [{ provider_name: "Netflix" }] } } }, "FR"), null);
+check("pickWatchProvider: reponse vide toleree", T.pickWatchProvider(null, "FR"), null);
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

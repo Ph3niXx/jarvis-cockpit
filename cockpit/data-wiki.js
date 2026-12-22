@@ -1,9 +1,7 @@
-// Wiki IA — bibliothèque vivante : entrées auto (Jarvis) + perso mêlées
+// Wiki IA — bibliothèque vivante : entrées auto + perso mêlées
 window.WIKI_DATA = {
   stats: {
     total: 142,
-    auto: 98,
-    perso: 44,
     created_this_week: 6,
     updated_this_week: 23,
     most_read: "Pattern : Agent avec mémoire persistante",
@@ -114,7 +112,7 @@ Le reste (vélocité, burndown, etc.) informe au mieux, pollue au pire.`,
       category: "regulation",
       category_label: "Régulation",
       title: "AI Act par catégorie de risque — guide pratique 2026",
-      excerpt: "Les 4 catégories, les obligations concrètes, ce qui change en phase 3. Synthèse maintenue par Jarvis.",
+      excerpt: "Les 4 catégories, les obligations concrètes, ce qui change en phase 3.",
       updated: "15 avr",
       created: "2025-12-01",
       word_count: 3100,
@@ -351,7 +349,7 @@ Vérifie la pertinence des documents retrouvés, relance si faible. Le pattern l
       related: [],
       backlinks: ["w1", "w7"],
       pinned: false,
-      content: `Glossaire maintenu par Jarvis. Mis à jour à chaque nouveau terme rencontré dans les lectures hebdomadaires.
+      content: `Glossaire mis à jour à chaque nouveau terme rencontré dans les lectures hebdomadaires.
 
 ## A — extrait
 
@@ -462,7 +460,7 @@ La "description technique" : 2-3 pages de vraie substance valent mieux que 40 pa
 
 **Idée** — corpus de règles métier en markdown, LLM qui les connaît, annote chaque PR sur GitHub avec les risques métier (pas les style checks — il y a déjà ESLint pour ça).
 
-**Pas simple** — les règles ne sont jamais clairement écrites. Il faudrait un travail amont d'extraction (et Jarvis peut aider ici).
+**Pas simple** — les règles ne sont jamais clairement écrites. Il faudrait un travail amont d'extraction.
 
 **À tester** — pilote sur le repo de conventions collectives, 1 mois.`,
     },

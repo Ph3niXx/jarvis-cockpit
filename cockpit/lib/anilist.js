@@ -115,10 +115,17 @@
   const BATCH_QUERY = `query($ids:[Int]){Page(page:1,perPage:25){media(id_in:$ids){${MEDIA_FIELDS}}}}`;
 
   // File d'attente : 1 requête / 700 ms mini, retry x2 sur 429 (Retry-After).
+  // 403 et 5xx sont relancés aussi, avec une attente courte et croissante :
+  // AniList les renvoie par vagues (cinq jours de 403 d'affilée côté sync en
+  // septembre 2026), et une recherche ne doit pas échouer sur un hoquet. Pas de
+  // User-Agent ici : un navigateur n'a pas le droit de le fixer (en-tête
+  // interdit) : c'est le sync Python qui s'en charge.
+  const RETRY_STATUSES = [403, 500, 502, 503, 504];
   let lastCall = 0;
   let queue = Promise.resolve();
   function gql(query, variables) {
     const run = async () => {
+      let lastStatus = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         const wait = Math.max(0, lastCall + 700 - Date.now());
         if (wait) await new Promise((r) => setTimeout(r, wait));
@@ -128,9 +135,14 @@
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
           body: JSON.stringify({ query, variables }),
         });
+        lastStatus = resp.status;
         if (resp.status === 429) {
           const retryAfter = Number(resp.headers.get("Retry-After")) || 2;
           await new Promise((r) => setTimeout(r, retryAfter * 1000));
+          continue;
+        }
+        if (RETRY_STATUSES.includes(resp.status) && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
           continue;
         }
         if (!resp.ok) throw new Error("AniList " + resp.status);
@@ -138,7 +150,7 @@
         if (json.errors && json.errors.length) throw new Error("AniList: " + json.errors[0].message);
         return json.data;
       }
-      throw new Error("AniList 429 persistant");
+      throw new Error("AniList " + (lastStatus || "429") + " persistant");
     };
     const p = queue.then(run, run);
     queue = p.catch(() => {});
@@ -206,10 +218,21 @@
   }
 
   // ── Mapping vers les lignes media_* ────────────────────────────
+  // La colonne start_date est une DATE : un mois ou un jour inconnu y est
+  // complété par 1 (« 2027 » devient 2027-01-01). fuzzyPrecision() dit ce qui
+  // était vraiment connu, pour ne pas afficher la date complétée comme exacte.
+  // Jumeau Python : pipelines/anime_tracker_sync.py::fuzzy_precision.
   function fuzzyDate(d) {
     if (!d || !d.year) return null;
     const p2 = (n) => String(n || 1).padStart(2, "0");
     return `${d.year}-${p2(d.month)}-${p2(d.day)}`;
+  }
+
+  function fuzzyPrecision(d) {
+    if (!d || !d.year) return null;
+    if (!d.month) return "year";
+    if (!d.day) return "month";
+    return "day";
   }
 
   function stripSynopsis(html) {
@@ -269,8 +292,108 @@
     });
   }
 
+  // ── « Regarder » : liens de diffusion, à la demande ────────────
+  // Le prochain épisode chez le diffuseur, sinon la page de la série. AniList
+  // expose streamingEpisodes (un lien par épisode, titre « Episode 9 - … ») et
+  // externalLinks (type STREAMING : la page de la série par service). Rien
+  // n'est stocké en base : le front les demande quand il en a besoin, en un
+  // seul appel groupé, et les garde 24 h dans le navigateur.
+  //
+  // Services joignables depuis la France, dans l'ordre de préférence. Les
+  // autres (Hulu, Hoopla, plateformes asiatiques…) sont géo-bloqués : mieux
+  // vaut pas de bouton qu'un lien vers « indisponible dans votre pays ».
+  const FR_STREAMING = ["crunchyroll", "adn", "animation digital network", "netflix",
+    "disney plus", "disney+", "amazon prime video", "prime video", "max"];
+  function siteRank(site) { return FR_STREAMING.indexOf(String(site || "").trim().toLowerCase()); }
+
+  // Contenu tiers : seuls http et https passent (ni javascript:, ni data:).
+  function safeUrl(u) {
+    try {
+      const x = new URL(String(u));
+      return x.protocol === "https:" || x.protocol === "http:" ? x.href : null;
+    } catch (_) { return null; }
+  }
+
+  const EP_RE = /\b(?:episode|ep)\.?\s*(\d+)/i;
+
+  // Lien pour l'épisode `episode` d'une fiche AniList (forme brute de l'API ou
+  // forme réduite du cache, mêmes champs). null si aucun service joignable.
+  function pickStreamingLink(media, episode) {
+    if (!media) return null;
+    for (const s of media.streamingEpisodes || []) {
+      if (!s || siteRank(s.site) < 0) continue;
+      const m = EP_RE.exec(String(s.title || ""));
+      if (!m || Number(m[1]) !== episode) continue;
+      const url = safeUrl(s.url);
+      if (url) return { url, site: String(s.site), episode };
+    }
+    const links = (media.externalLinks || [])
+      .filter((l) => l && l.type === "STREAMING" && !l.isDisabled && siteRank(l.site) >= 0 && safeUrl(l.url))
+      .sort((a, b) => siteRank(a.site) - siteRank(b.site));
+    return links.length ? { url: safeUrl(links[0].url), site: String(links[0].site), episode: null } : null;
+  }
+
+  // Forme réduite gardée en cache : services joignables seulement, champs
+  // utiles seulement (One Piece liste 69 épisodes, presque tous hors sujet).
+  function compactStreaming(media) {
+    return {
+      streamingEpisodes: (media.streamingEpisodes || [])
+        .filter((s) => s && siteRank(s.site) >= 0 && EP_RE.test(String(s.title || "")) && safeUrl(s.url))
+        .map((s) => ({ title: String(s.title).slice(0, 40), url: s.url, site: s.site })),
+      externalLinks: (media.externalLinks || [])
+        .filter((l) => l && l.type === "STREAMING" && !l.isDisabled && siteRank(l.site) >= 0 && safeUrl(l.url))
+        .map((l) => ({ url: l.url, site: l.site, type: "STREAMING" })),
+    };
+  }
+
+  const STREAM_QUERY = "query($ids:[Int]){Page(page:1,perPage:25){media(id_in:$ids){"
+    + "id streamingEpisodes{title url site} externalLinks{url site type isDisabled}}}}";
+  const WATCH_KEY = "mdt.watch.anilist.v1";
+  const WATCH_TTL_MS = 24 * 3600 * 1000;
+
+  function readWatchCache() {
+    try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+  function writeWatchCache(c) {
+    try { localStorage.setItem(WATCH_KEY, JSON.stringify(c)); } catch (_) { /* quota, mode privé */ }
+  }
+
+  // { [id]: forme réduite } pour les ids demandés. Une fiche sans service
+  // joignable est mise en cache aussi (vide) : on ne la redemande pas à chaque
+  // rendu. Échec réseau : on rend ce qu'on a, sans rien mettre en cache.
+  async function fetchStreamingInfo(ids) {
+    const now = Date.now();
+    const cache = readWatchCache();
+    const out = {};
+    const missing = [];
+    for (const id of [...new Set((ids || []).map(Number).filter(Number.isFinite))]) {
+      const hit = cache[id];
+      if (hit && now - hit.at < WATCH_TTL_MS) out[id] = hit.media;
+      else missing.push(id);
+    }
+    if (!missing.length) return out;
+    const fresh = {};
+    try {
+      for (let i = 0; i < missing.length; i += 25) {
+        const data = await gql(STREAM_QUERY, { ids: missing.slice(i, i + 25) });
+        for (const m of (data.Page && data.Page.media) || []) fresh[m.id] = compactStreaming(m);
+      }
+    } catch (_) {
+      return out;   // AniList muet : le bouton reste masqué, rien n'est mis en cache
+    }
+    for (const id of Object.keys(cache)) if (now - cache[id].at >= WATCH_TTL_MS) delete cache[id];
+    for (const id of missing) {
+      const media = fresh[id] || { streamingEpisodes: [], externalLinks: [] };
+      cache[id] = { at: now, media };
+      out[id] = media;
+    }
+    writeWatchCache(cache);
+    return out;
+  }
+
   const api = { chainIds, missingIds, buildFranchise, gql, searchAnime, searchManga,
-    fetchFranchiseLive, pruneDanglingEdges, fuzzyDate, toFranchiseRow, toEntryRows };
+    fetchFranchiseLive, pruneDanglingEdges, fuzzyDate, fuzzyPrecision, toFranchiseRow, toEntryRows,
+    pickStreamingLink, compactStreaming, fetchStreamingInfo, safeUrl };
   if (typeof window !== "undefined") window.anilist = Object.assign(window.anilist || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

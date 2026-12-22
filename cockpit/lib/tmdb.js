@@ -226,7 +226,63 @@
     return out;
   }
 
-  const api = { mapStatus, toFranchiseRow, toEntryRows, search, fetchFranchiseLive };
+  // ── « Où regarder » en France ───────────────────────────────
+  // /watch/providers ne donne pas de lien profond vers le service : `link`
+  // mène à la page TMDB « Où regarder » pour la région, qui liste les offres.
+  // Les données viennent de JustWatch (attribution exigée par TMDB : elle est
+  // portée par le libellé du bouton côté panel). Abonnement d'abord, puis
+  // gratuit, avec publicité, location, achat.
+  const OFFER_ORDER = ["flatrate", "free", "ads", "rent", "buy"];
+
+  // Contenu tiers : seuls http et https passent.
+  function safeUrl(u) {
+    try {
+      const x = new URL(String(u));
+      return x.protocol === "https:" || x.protocol === "http:" ? x.href : null;
+    } catch (_) { return null; }
+  }
+
+  function pickWatchProvider(payload, region) {
+    const r = payload && payload.results && payload.results[region || "FR"];
+    if (!r) return null;
+    const url = safeUrl(r.link);
+    if (!url) return null;
+    for (const offer of OFFER_ORDER) {
+      const list = (r[offer] || []).filter((p) => p && p.provider_name)
+        .sort((a, b) => (a.display_priority || 0) - (b.display_priority || 0));
+      if (list.length) return { url, site: String(list[0].provider_name), offer };
+    }
+    return null;
+  }
+
+  const WATCH_KEY = "mdt.watch.tmdb.v1";
+  const WATCH_TTL_MS = 3 * 24 * 3600 * 1000;
+
+  // Disponibilité en France d'un film ou d'une série, gardée 3 jours dans le
+  // navigateur (une offre change rarement d'une semaine à l'autre). null si
+  // rien n'est proposé en France, ou si TMDB ne répond pas : le bouton reste
+  // alors masqué.
+  async function fetchWatchProvider(tmdbId, kind, apiKey) {
+    if (!apiKey || tmdbId == null) return null;
+    const key = kind + ":" + tmdbId;
+    let cache = {};
+    try { cache = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}") || {}; } catch (_) { cache = {}; }
+    const now = Date.now();
+    if (cache[key] && now - cache[key].at < WATCH_TTL_MS) return cache[key].pick;
+    let pick = null;
+    try {
+      pick = pickWatchProvider(await get(`/${kind}/${tmdbId}/watch/providers`, apiKey, {}), "FR");
+    } catch (_) {
+      return null;   // pas de mise en cache d'un échec réseau
+    }
+    for (const k of Object.keys(cache)) if (now - cache[k].at >= WATCH_TTL_MS) delete cache[k];
+    cache[key] = { at: now, pick };
+    try { localStorage.setItem(WATCH_KEY, JSON.stringify(cache)); } catch (_) { /* quota, mode privé */ }
+    return pick;
+  }
+
+  const api = { mapStatus, toFranchiseRow, toEntryRows, search, fetchFranchiseLive,
+    pickWatchProvider, fetchWatchProvider };
   if (typeof window !== "undefined") window.tmdb = Object.assign(window.tmdb || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

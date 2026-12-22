@@ -4,7 +4,8 @@
 Quatre phases :
   A. seed  — les jeux Steam joues deviennent des game_titles, via external_games
   B. refresh — les collections `watched` sont re-remontees depuis IGDB
-  C. diff  — les changements deviennent des game_releases
+  C. diff  — les changements deviennent des game_releases, dont « sorti » le
+             jour ou un titre deja annonce atteint sa date de sortie
   D. duree — game_time_to_beat pour les titres qui n'en ont pas
 
 N'ecrit game_progress que via import_wishlist(), en ignore_dupes — jamais
@@ -164,6 +165,24 @@ def should_emit_events(franchise_id, bootstrapped_before):
     return franchise_id in bootstrapped_before
 
 
+UPCOMING_EVENT_TYPES = ("announced", "date_announced")
+
+
+def upcoming_igdb_ids(release_rows, known_titles):
+    """Ids IGDB des titres deja annonces comme « a venir » (pure, testee).
+
+    Un evenement announced ou date_announced en base prouve que le titre a ete
+    vu a venir dans une licence suivie. diff_game_events s'en sert pour dire
+    « sorti » quand son jour tombe, y compris apres un run manque. Un evenement
+    dont le titre est inconnu (ligne orpheline) est ignore.
+    """
+    igdb_by_title = {t["id"]: t["igdb_id"] for t in known_titles or []
+                     if t.get("id") is not None and t.get("igdb_id") is not None}
+    return {igdb_by_title[r["title_id"]] for r in release_rows or []
+            if r.get("event_type") in UPCOMING_EVENT_TYPES
+            and r.get("title_id") in igdb_by_title}
+
+
 # ── Import one-shot de gaming_wishlist ──────────────────────
 def import_wishlist(url, headers, client, dry_run):
     """gaming_wishlist -> game_titles + game_progress(status='wishlist').
@@ -259,6 +278,17 @@ def run_sync(dry_run, import_wishlist_flag=False):
     # Fige l'etat AVANT ce run : une franchise peuplee pendant ce run ne doit
     # pas emettre d'evenement, meme si on la relit plus tard dans la boucle.
     bootstrapped_before = {f["id"] for f in known_franchises if f.get("bootstrapped_at")}
+    # Les titres deja annonces « a venir » : la phase C dit « sorti » quand leur
+    # jour tombe. Lecture facultative : si elle echoue, la regle de repli de
+    # diff_game_events (date encore future au run precedent) couvre le jour meme.
+    try:
+        announced_rows = sb_get(url, headers, "game_releases",
+                                "select=title_id,event_type"
+                                "&event_type=in.(announced,date_announced)")
+    except Exception as exc:
+        print(f"  WARN annonces connues illisibles ({exc}) ; « sorti » au jour meme seulement")
+        announced_rows = []
+    known_upcoming = upcoming_igdb_ids(announced_rows, known_titles)
 
     print(f"IGDB sync: {len(known_franchises)} franchises, {len(known_titles)} titres, "
           f"dry_run={dry_run}")
@@ -364,8 +394,13 @@ def run_sync(dry_run, import_wishlist_flag=False):
         events = upcoming_events(fresh, today)
         if should_emit_events(fr["id"], bootstrapped_before):
             deja = {(e[0], e[3]) for e in events}
-            events += [e for e in diff_game_events(old, fresh, today)
+            events += [e for e in diff_game_events(old, fresh, today,
+                                                   known_upcoming=known_upcoming)
                        if (e[0], e[3]) not in deja]
+            # Journaux d'Actions publics : un identifiant IGDB, jamais le titre.
+            for etype, _title, edate, gid in events:
+                if etype == "released":
+                    print(f"    sorti : igdb {gid} ({edate})")
         else:
             sb_patch(url, headers, "game_franchises", f"id=eq.{fr['id']}",
                      {"bootstrapped_at": now_iso()})

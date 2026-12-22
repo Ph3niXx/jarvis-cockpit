@@ -17,8 +17,11 @@
     for (let page = 0; page < maxPages; page++) {
       const rows = (await q(t, `${s}&limit=1000&offset=${page * 1000}`)) || [];
       out.push(...rows);
-      if (rows.length < 1000) break;
+      if (rows.length < 1000) return out;
     }
+    // Plafond atteint : les lignes suivantes manquent. Le dire plutôt que de
+    // tronquer en silence (les tris étant croissants, ce sont les plus récentes).
+    console.warn(`[qAll] ${t} : plafond de ${maxPages} pages atteint, lignes au-delà ignorées`);
     return out;
   }
 
@@ -101,55 +104,129 @@
   function getReadMap(){
     try { return JSON.parse(localStorage.getItem("read-articles") || "{}"); } catch { return {}; }
   }
-  function computeStreak(){
+  // ── Jours civils LOCAUX ──────────────────────────────────
+  // Les libellés humains (« hier », « d'hier ») et la série de lecture se
+  // comptent dans le jour de l'utilisateur. En UTC, une lecture faite à 00:30
+  // heure de Paris tombait la veille et la série du jour restait à 0.
+  function localDayIso(t){
+    const d = new Date(t);
+    const p2 = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate());
+  }
+  // Écart en jours civils locaux entre une date ISO (« 2026-11-23 ») et
+  // l'instant `nowMs` : 0 = aujourd'hui, 1 = hier. null sans date lisible.
+  function localDayDiff(value, nowMs){
+    const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    const now = nowMs == null ? new Date() : new Date(nowMs);
+    const a = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((a - Date.UTC(+m[1], +m[2] - 1, +m[3])) / 86400000);
+  }
+  // Minuit local d'une date ISO nue, lue comme un jour civil (new Date("2026-12-11")
+  // la lirait en UTC et la ferait glisser d'un jour à l'ouest de Greenwich).
+  function localDayStart(value){
+    const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : NaN;
+  }
+  function frTime(t){
+    return new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  }
+  // « aujourd'hui à 18:04 », « hier à 19:38 », « lundi 23 novembre à 17:32 ».
+  function frWhen(value, nowMs){
+    const t = typeof value === "number" ? value : Date.parse(value);
+    if (!Number.isFinite(t)) return null;
+    const diff = localDayDiff(localDayIso(t), nowMs);
+    if (diff === 0) return "aujourd'hui à " + frTime(t);
+    if (diff === 1) return "hier à " + frTime(t);
+    return new Date(t).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })
+      + " à " + frTime(t);
+  }
+  function computeStreak(nowMs){
     const rm = getReadMap();
     const days = new Set();
     Object.values(rm).forEach(v => {
       const t = typeof v === "number" ? v : (v && v.ts ? v.ts : null);
       if (!t) return;
-      days.add(new Date(t).toISOString().split("T")[0]);
+      days.add(localDayIso(t));
     });
     if (!days.size) return 0;
+    const now = nowMs == null ? new Date() : new Date(nowMs);
     let streak = 0;
-    const today = new Date(); today.setHours(0,0,0,0);
     for (let i = 0; i < 400; i++){
-      const d = new Date(today); d.setDate(today.getDate() - i);
-      if (days.has(d.toISOString().split("T")[0])) streak++;
+      // Constructeur (année, mois, jour - i) : un passage à l'heure d'été ne
+      // fait pas 24 h, l'arithmétique en millisecondes sauterait un jour.
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      if (days.has(localDayIso(d.getTime()))) streak++;
       else if (i > 0) break;
     }
     return streak;
   }
 
   // ── Tier 1 loaders ───────────────────────────────────────
-  async function loadArticlesToday(){
-    const date = isoToday();
-    return q("articles", `fetch_date=eq.${date}&order=date_fetched.desc&limit=100`);
+  // Les données du jour arrivent l'après-midi : le cron de 06:00 UTC démarre
+  // avec 7 à 9 h de retard (articles écrits entre 14 h et 17 h UTC en
+  // novembre 2026). Filtrer sur le jour UTC laissait le Brief vide toute la
+  // matinée, puis l'état « Tu as fait le tour » s'affichait sur du vide. On
+  // sert la DERNIÈRE journée disponible, et l'écran dit de quand elle date.
+  function isoDaysAgo(n, nowMs){
+    const base = nowMs == null ? Date.now() : nowMs;
+    return new Date(base - n * 86400000).toISOString().slice(0, 10);
   }
-  // Sélection du jour, calculée par pipelines/veille_picks.py. On embarque
-  // l'article via la clé étrangère pour n'avoir qu'un aller-retour.
-  // Peut être vide : le pipeline peut ne pas avoir tourné, ou n'avoir rien
-  // retenu d'une journée faible. buildTop() sait retomber sur ses pieds.
+  async function loadArticlesToday(){
+    const today = isoToday();
+    const rows = (await q("articles", `fetch_date=eq.${today}&order=date_fetched.desc&limit=100`)) || [];
+    if (rows.length) return rows;
+    // Rien encore aujourd'hui : la dernière journée connue (14 jours au plus).
+    const prev = (await q("articles",
+      `fetch_date=lt.${today}&fetch_date=gte.${isoDaysAgo(14)}&order=fetch_date.desc,date_fetched.desc&limit=100`)) || [];
+    return prev.length ? prev.filter(a => a.fetch_date === prev[0].fetch_date) : [];
+  }
+  // Sélection raisonnée, calculée par pipelines/veille_picks.py. On embarque
+  // l'article via la clé étrangère pour n'avoir qu'un aller-retour. La plus
+  // récente des deux derniers jours : celle d'hier tant que celle du jour
+  // n'est pas arrivée. Peut être vide (pipeline arrêté, journée sans rien à
+  // retenir) : buildTop() retombe alors sur les derniers articles.
   async function loadDailyPicks(){
-    const date = isoToday();
-    return q("daily_picks",
-      `pick_date=eq.${date}&order=rank.asc&select=rank,why,confidence,articles(*)`);
+    const rows = (await q("daily_picks",
+      `pick_date=gte.${isoDaysAgo(2)}&order=pick_date.desc,rank.asc&select=pick_date,rank,why,confidence,created_at,articles(*)`)) || [];
+    return rows.length ? rows.filter(p => p.pick_date === rows[0].pick_date) : [];
+  }
+  // Un brief raté est enregistré tel quel par main.py (« <p>Erreur de
+  // génération : 503 UNAVAILABLE ...</p> », 17 briefs sur 91 en 90 jours) :
+  // il n'est jamais une synthèse.
+  function isBriefError(html){
+    const text = String(html || "").replace(/<[^>]*>/g, " ").trim();
+    return !text || /^erreur de g[ée]n[ée]ration/i.test(text);
   }
   async function loadDailyBrief(){
     // daily_briefs columns: date, brief_html, article_count, created_at
-    const rows = await q("daily_briefs", "order=date.desc&limit=1");
-    return rows[0] || null;
+    // On remonte la dernière ligne VALIDE, avec les dates des ratés plus récents
+    // (failed_dates) pour que le hero puisse dire « le brief du 19 a échoué ».
+    const rows = (await q("daily_briefs", "order=date.desc&limit=5")) || [];
+    if (!rows.length) return null;
+    const failed = [];
+    for (const r of rows) {
+      if (!isBriefError(r.brief_html)) return failed.length ? Object.assign({}, r, { failed_dates: failed }) : r;
+      failed.push(r.date);
+    }
+    // Cinq ratés d'affilée : rien à montrer, mais on sait pourquoi.
+    return Object.assign({}, rows[0], { brief_html: "", failed_dates: failed, all_failed: true });
   }
+  // Les 8 dernières semaines, et non plus un top 60 toutes semaines confondues :
+  // celui-ci servait des termes d'avril sous « Ce qui émerge », et les vrais
+  // signaux faibles (1 à 3 mentions) n'y entraient jamais. Les colonnes
+  // history, delta, category et context n'existent pas dans signal_tracking :
+  // l'historique se reconstruit à partir des lignes hebdomadaires du terme.
   async function loadSignals(){
-    return q("signal_tracking", "order=mention_count.desc&limit=60");
+    const from = new Date(utcDayStart(mondayIso(null)) - 49 * 86400000).toISOString().slice(0, 10);
+    return q("signal_tracking",
+      `select=term,week_start,mention_count,trend,sources&week_start=gte.${from}&order=week_start.desc,mention_count.desc&limit=500`);
   }
   async function loadRadar(){
     return q("skill_radar", "order=axis");
   }
   async function loadUserProfile(){
     return q("user_profile", "order=key");
-  }
-  async function loadWeeklyAnalysis(limit){
-    return q("weekly_analysis", `order=week_start.desc&limit=${limit || 4}`);
   }
 
   // Articles for the past N days — used by Brief stats + Week panel
@@ -171,84 +248,179 @@
     };
   }
 
+  // Lignes de la semaine la plus récente présente dans signal_tracking. Sans
+  // week_start (corpus de démonstration), toutes les lignes.
+  function latestWeekRows(rows){
+    const list = (rows || []).filter(r => r && r.term);
+    const iso = list.map(r => r.week_start).filter(Boolean).sort().pop();
+    return iso ? list.filter(r => r.week_start === iso) : list;
+  }
+  function countWords(text){
+    return String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  }
+  // « du jour », « d'hier », « du lundi 23 novembre » : le jour d'un contenu
+  // par rapport au jour LOCAL du lecteur. null sans date.
+  function dayPhrase(iso, nowMs){
+    const age = localDayDiff(iso, nowMs);
+    if (age == null) return null;
+    if (age <= 0) return "du jour";
+    if (age === 1) return "d'hier";
+    return "du " + frDay(iso, { weekday: "long" });
+  }
+
   function buildStats(articles, signals, brief, nowMs){
     const rm = getReadMap();
-    const unread = articles.filter(a => !rm[a.id]).length;
-    const rising = (signals || []).filter(s => s.trend === "rising" || s.trend === "new").length;
-    const now = nowMs == null ? new Date() : new Date(nowMs);
-    const beforeBrief = now.getUTCHours() < 6;
-    // « demain 06:00 » est une promesse, pas une mesure. Le pipeline peut être
-    // arrêté depuis quatre jours, la case continuerait d'annoncer le prochain
-    // passage. Dès qu'un passage a été manqué, on remplace la promesse par le
-    // constat : la date du dernier brief réellement en base.
-    const briefAge = staleDays(brief && brief.date, nowMs);
-    const briefLate = briefAge == null || briefAge >= 2;
+    const list = articles || [];
+    const unread = list.filter(a => !rm[a.id]).length;
+    // Compteur de la semaine la plus récente : sur 8 semaines chargées, les
+    // lignes brutes compteraient un même terme plusieurs fois.
+    const rising = latestWeekRows(signals).filter(s => s.trend === "rising" || s.trend === "new").length;
+    const articlesDate = (list[0] && list[0].fetch_date) || null;
+    const when = dayPhrase(articlesDate, nowMs);
+    // Plus de « Prochain brief : demain 06:00 » : le cron part avec 7 à 9 h de
+    // retard, la promesse était fausse tous les jours. On dit quand le dernier
+    // brief valide est réellement arrivé.
+    const valid = brief && !brief.all_failed ? brief : null;
     return {
-      articles_today: articles.length,
+      articles_today: list.length,
+      articles_date: articlesDate,
+      articles_label: when ? "articles " + when + " non lus" : "articles non lus",
       signals_rising: rising,
       unread,
       unread_total: unread,
-      streak: computeStreak(),
-      next_brief_label: briefLate ? "Dernier brief" : "Prochain brief",
-      next_brief: briefLate
-        ? (briefAge == null ? "aucun" : frDay(brief.date, { weekday: "long" }))
-        : (beforeBrief ? "aujourd'hui 06:00" : "demain 06:00"),
-      cost_month: null,        // filled by Tier 2 loadCost() if needed
-      cost_budget: "3 €",
-      cost_history_7d: [],     // filled by Tier 2
+      streak: computeStreak(nowMs),
+      brief_label: "Dernier brief reçu",
+      brief_received: valid
+        ? (frWhen(valid.created_at, nowMs) || frDay(valid.date, { weekday: "long" }) || "date inconnue")
+        : "aucun",
     };
   }
 
-  // `brief` est la LIGNE daily_briefs, pas seulement son HTML : c'est elle qui
-  // porte `date`, et sans cette date le brief du 17 s'affiche le 21 sous le
-  // chapeau « Synthèse du matin ». Le garde-fou historique
-  // (`!articles.length && !brief`) couvrait « base vide au premier lancement »,
-  // jamais « amont en panne ».
+  // Liste « Ce qui change pour toi aujourd'hui » du brief (bloc user-list écrit
+  // par main.py) : une puce par élément, chapeau en gras, en Markdown (**…**)
+  // ou en <strong>. Le Brief la rend en TEXTE : aucune balise du brief
+  // n'atteint le DOM, pas même passée au filtre.
+  function extractBriefPoints(html){
+    const ul = String(html || "").match(/<ul[^>]*class="[^"]*user-list[^"]*"[^>]*>([\s\S]*?)<\/ul>/i);
+    if (!ul) return [];
+    const out = [];
+    const re = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+    let m;
+    while ((m = re.exec(ul[1])) && out.length < 8) {
+      let lead = null, text;
+      const strong = m[1].match(/^\s*<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>([\s\S]*)$/i);
+      if (strong) { lead = stripHtml(strong[2]); text = stripHtml(strong[3]); }
+      else {
+        const plain = stripHtml(m[1]);
+        const md = plain.match(/^\*\*([\s\S]+?)\*\*\s*([\s\S]*)$/);
+        if (md) { lead = md[1]; text = md[2]; } else text = plain;
+      }
+      lead = lead ? (lead.replace(/\*\*/g, "").replace(/\s*:\s*$/, "").trim() || null) : null;
+      // \p{Pd} : tout tiret (trait d'union, demi-cadratin, cadratin).
+      text = String(text || "").replace(/\*\*/g, "").replace(/^\s*[:\p{Pd}]\s*/u, "").trim();
+      if (lead || text) out.push({ lead, text });
+    }
+    return out;
+  }
+
+  // `brief` est la LIGNE daily_briefs (loadDailyBrief), pas seulement son HTML :
+  // elle porte `date`, sans quoi le brief du 17 s'affiche le 21 sans le dire,
+  // et `failed_dates`, les ratés plus récents qu'on a écartés.
+  //
+  // Le titre n'est plus celui du dernier article inséré (aucun brief ne porte
+  // de h1/h2 : c'était un article de la section énergie un jour sur deux) mais
+  // la date du brief ; le paragraphe de synthèse est rendu entier (858
+  // caractères en moyenne, coupés à 420 jusqu'ici), suivi de sa liste.
   function buildMacro(articles, brief, nowMs){
-    const briefDate = (brief && brief.date) || null;
-    const stale = staleDays(briefDate, nowMs);
-    // Un brief du jour ne se date pas : la page porte déjà la date du jour.
-    const dateline = stale > 0 ? "Brief du " + frDay(briefDate, { weekday: "long" }) : null;
-    if (!articles.length && !brief) {
-      return {
-        kicker: "Synthèse du matin",
-        title: "Pas encore de brief aujourd'hui",
-        body: "Le pipeline quotidien tourne à 06:00 UTC. Reviens dans quelques heures — ou consulte l'historique.",
-        reading_time: "—",
-        articles_summarized: 0,
-        brief_date: null,
-        stale_days: null,
-        dateline: null,
-      };
+    const list = articles || [];
+    const failedDates = (brief && brief.failed_dates) || [];
+    const failedNote = failedDates.length
+      ? "le brief du " + frDay(failedDates[0], { weekday: "long" }) + " a échoué"
+      : null;
+    const valid = brief && !brief.all_failed && !isBriefError(brief.brief_html) ? brief : null;
+    const briefDate = (valid && valid.date) || null;
+    const stale = briefDate ? localDayDiff(briefDate, nowMs) : null;
+    // Un brief du jour ne se date pas dans le chapeau : la page porte la date.
+    const dateline = stale == null || stale <= 0 ? null
+      : stale === 1 ? "Brief d'hier"
+      : "Brief du " + frDay(briefDate, { weekday: "long" });
+    const base = {
+      brief_date: briefDate, stale_days: stale, dateline,
+      failed_dates: failedDates, failed_note: failedNote,
+      points: [], points_title: null,
+    };
+    if (!valid) {
+      const allFailed = !!(brief && brief.all_failed);
+      return Object.assign(base, {
+        kicker: allFailed ? "Synthèse en échec" : "Synthèse du jour",
+        title: allFailed ? "Synthèse indisponible" : "Pas encore de synthèse",
+        body: allFailed
+          ? "Les dernières générations ont échoué (service saturé). Les articles restent consultables dans la Veille IA."
+          : list.length
+            ? "Les articles sont arrivés, pas encore leur synthèse. Ils restent consultables dans la Veille IA."
+            : "La veille du jour arrive en général dans l'après-midi. Les jours précédents restent dans la Veille IA.",
+        reading_time: null,  // rien à lire : pas de durée affichée
+        articles_summarized: list.length,
+      });
     }
-    const top = articles[0];
-    // daily_briefs has one column brief_html (Gemini-generated). Derive
-    // title from its <h1>/<h2> if present, else fall back on the top
-    // article title; body is the first paragraph-ish chunk.
-    const html = brief?.brief_html || "";
-    let briefTitle = null, briefBody = null;
-    if (html) {
-      const titleMatch = html.match(/<(?:h1|h2)[^>]*>([\s\S]*?)<\/(?:h1|h2)>/i);
-      if (titleMatch) briefTitle = stripHtml(titleMatch[1]).trim();
-      const paraMatch = html.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
-      if (paraMatch) briefBody = stripHtml(paraMatch[1]).trim();
-      // Fallback: strip all HTML and take first 420 chars
-      if (!briefBody) briefBody = stripHtml(html).slice(0, 420);
+    const html = valid.brief_html || "";
+    const heading = html.match(/<(h1|h2)\b[^>]*>([\s\S]*?)<\/\1>/i);
+    const dayTitle = frDay(briefDate, { weekday: "long" });
+    const title = (heading && stripHtml(heading[2]))
+      || (dayTitle ? dayTitle.charAt(0).toUpperCase() + dayTitle.slice(1) : "Brief du jour");
+    const para = html.match(/<p[^>]*class="[^"]*macro-text[^"]*"[^>]*>([\s\S]*?)<\/p>/i)
+      || html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+    let body = para ? stripHtml(para[1]) : "";
+    if (!body) {
+      // Brief sans paragraphe : son texte, coupé à un mot entier.
+      const all = stripHtml(html.replace(/<ul[\s\S]*?<\/ul>/gi, " "));
+      body = all.length > 600 ? all.slice(0, 600).replace(/\s+\S*$/, "") + "…" : all;
     }
-    const title = briefTitle || top?.title || "Brief du jour";
-    const body = (briefBody || stripHtml(top?.summary || "")).slice(0, 420);
-    return {
-      // Le chapeau porte la date dès que le contenu n'est plus celui du jour :
-      // c'est la seule ligne du hero que l'œil lit avant le titre.
-      kicker: dateline || "Synthèse du matin",
+    body = body.replace(/\*\*/g, "");
+    const points = extractBriefPoints(html);
+    const own = html.match(/<div[^>]*class="[^"]*user-title[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    // « aujourd'hui » n'est vrai que le jour du brief.
+    const pointsTitle = stale === 0
+      ? ((own && stripHtml(own[1])) || "Ce qui change pour toi aujourd'hui")
+      : "Ce qui change pour toi";
+    // Temps de lecture sur le texte réellement affiché (230 mots par minute),
+    // et non plus « 1,5 min par article ».
+    const words = countWords(body) + points.reduce((n, p) => n + countWords((p.lead || "") + " " + p.text), 0);
+    const count = Number(valid.article_count);
+    return Object.assign(base, {
+      kicker: dateline || "Synthèse du jour",
       title,
       body,
-      reading_time: Math.max(1, Math.round(articles.length * 1.5)) + " min",
-      articles_summarized: articles.length,
-      brief_date: briefDate,
-      stale_days: stale,
-      dateline,
-    };
+      points,
+      points_title: points.length ? pointsTitle : null,
+      reading_time: Math.max(1, Math.round(words / 230)) + " min",
+      // Le compte annoncé par le brief lui-même (67 le 2026-11-24), pas celui
+      // des 100 articles au plus que le Brief charge.
+      articles_summarized: Number.isFinite(count) && count > 0 ? count : list.length,
+    });
+  }
+
+  // De quand date la sélection affichée. Elle arrive l'après-midi : le matin,
+  // c'est celle d'hier, et l'écran le dit au lieu de rester vide.
+  function buildSelection(picks, nowMs){
+    const valid = (picks || []).filter(p => p && p.articles && p.articles.id);
+    if (!valid.length) {
+      return { picked: false, date: null, age: null, count: 0, created_at: null,
+               label: "Pas de sélection récente", note: "voici les derniers articles arrivés" };
+    }
+    const date = valid[0].pick_date || null;
+    const age = localDayDiff(date, nowMs);
+    const hour = new Date(nowMs == null ? Date.now() : nowMs).getHours();
+    const label = age == null ? "Dernière sélection"
+      : age <= 0 ? "Sélection du jour"
+      : age === 1 ? "Sélection d'hier"
+      : "Sélection du " + frDay(date, { weekday: "long" });
+    // Pas d'heure promise : la sélection est écrite entre 14 h et 19 h UTC
+    // selon le retard du cron. Après 18 h, on constate au lieu d'annoncer.
+    const note = age == null || age <= 0 ? null
+      : hour < 18 ? "la nouvelle arrive dans la journée"
+      : "celle du jour n'est pas encore arrivée";
+    return { picked: true, date, age, count: valid.length, created_at: valid[0].created_at || null, label, note };
   }
 
   function buildTop(articles, picks){
@@ -270,59 +442,79 @@
       ...extra,
     });
 
-    // Chemin nominal : la sélection raisonnée du jour, avec son « pourquoi toi ».
+    // Chemin nominal : la dernière sélection raisonnée, avec son « pourquoi toi ».
     const valid = (picks || []).filter(p => p && p.articles && p.articles.id);
     if (valid.length) {
       return valid.map((p, i) => shape(p.articles, i, {
         why: p.why || null,
         confidence: p.confidence || null,
         picked: true,
+        pick_date: p.pick_date || null,
       }));
     }
 
-    // Repli : pipeline non passé, ou journée sans rien à retenir. On garde les
-    // trois derniers articles crawlés — mais SANS score.
-    //
-    // L'ancien code affichait ici `Math.max(60, 94 - i * 6)` sous un libellé
-    // « Score de pertinence », barre de progression comprise : 94, 88, 82 pour
-    // les trois derniers articles aspirés, quels qu'ils soient. Un nombre
-    // d'apparence savante calculé à partir de rien. `picked: false` permet à
-    // l'UI de dire honnêtement qu'il n'y a pas eu de sélection aujourd'hui.
-    let pool = articles || [];
-    if (window.snooze) {
-      const dueIds = new Set(window.snooze.dueToday());
-      const promoted = pool.filter(a => dueIds.has(a.id));
-      const rest = pool.filter(a => !window.snooze.isActive(a.id) && !dueIds.has(a.id));
-      pool = [...promoted, ...rest];
-    }
-    return pool.slice(0, 3).map((a, i) => shape(a, i, {
-      why: null, confidence: null, picked: false,
+    // Repli : aucune sélection sur les deux derniers jours. On garde les trois
+    // derniers articles arrivés, SANS score (l'ancien « Score de pertinence »
+    // valait 94 - i * 6) : `picked: false` permet à l'UI de dire qu'il n'y a
+    // pas de sélection. Le report « 3 jours » qui passait par ici est retiré :
+    // il ne reportait rien (la carte revenait au rechargement, l'article
+    // reporté ne remontait jamais).
+    return (articles || []).slice(0, 3).map((a, i) => shape(a, i, {
+      why: null, confidence: null, picked: false, pick_date: null,
     }));
   }
 
-  function buildSignals(rows){
-    // Dedupe by term (keep latest week_start)
-    const byTerm = {};
-    (rows || []).forEach(s => {
-      if (!byTerm[s.term] || (byTerm[s.term].week_start || "") < (s.week_start || "")) byTerm[s.term] = s;
-    });
-    return Object.values(byTerm).slice(0, 20).map(s => {
-      const hist = Array.isArray(s.history) ? s.history
-        : typeof s.history === "string" ? (JSON.parse(s.history || "[]")) : [s.mention_count || 0];
-      return {
-        name: s.term,
-        count: s.mention_count || 0,
-        delta: s.delta != null ? s.delta : (hist.length > 1 ? hist[hist.length - 1] - hist[hist.length - 2] : 0),
-        trend: s.trend || "stable",
-        history: hist.length ? hist : [0,0,0,0,0,0,0, s.mention_count || 0],
-        category: s.category || "Autres",
-        context: s.context || "",
-        // La semaine mesurée voyage avec le signal. Sans elle, la vue affiche
-        // « N mentions cette semaine » sur une ligne vieille de trois semaines.
-        week_start: s.week_start || null,
-        week_label: s.week_start ? "semaine du " + frDay(s.week_start) : null,
-      };
-    });
+  // Signaux de la semaine la plus récente, avec leur historique hebdomadaire
+  // reconstruit (8 lundis, 0 les semaines sans mention) et un écart réel à la
+  // semaine précédente. Tri : nouveaux, puis en hausse, puis par volume.
+  const SIGNAL_TREND_ORDER = { new: 0, rising: 1, stable: 2, declining: 3 };
+  function buildSignals(rows, nowMs){
+    const list = (rows || []).filter(r => r && r.term);
+    const latest = list.map(r => r.week_start).filter(Boolean).sort().pop() || null;
+    if (!latest) {
+      // Lignes sans semaine (corpus de démonstration) : pas d'historique inventé.
+      return list.slice(0, 20).map(s => ({
+        name: s.term, count: Number(s.mention_count) || 0, delta: null,
+        trend: s.trend || "stable", history: [Number(s.mention_count) || 0],
+        week_start: null, week_label: null, current: false, partial: false,
+      }));
+    }
+    const t0 = utcDayStart(latest);
+    const axis = [];
+    for (let k = 7; k >= 0; k--) axis.push(new Date(t0 - k * 7 * 86400000).toISOString().slice(0, 10));
+    const byTerm = new Map();
+    for (const r of list) {
+      if (!r.week_start) continue;
+      const m = byTerm.get(r.term) || new Map();
+      m.set(r.week_start, Math.max(m.get(r.week_start) || 0, Number(r.mention_count) || 0));
+      byTerm.set(r.term, m);
+    }
+    const current = mondayIso(latest) === mondayIso(null, nowMs);
+    const seen = new Set();
+    const out = [];
+    for (const r of list) {
+      if (r.week_start !== latest || seen.has(r.term)) continue;
+      seen.add(r.term);
+      const history = axis.map(w => byTerm.get(r.term).get(w) || 0);
+      const count = history[history.length - 1];
+      out.push({
+        name: r.term,
+        count,
+        delta: count - history[history.length - 2],
+        trend: r.trend || "stable",
+        history,
+        // La semaine mesurée voyage avec le signal : jamais « cette semaine »
+        // écrit en dur sur une ligne qui peut dater de trois semaines.
+        week_start: latest,
+        week_label: "semaine du " + frDay(latest),
+        current,
+        // Semaine en cours : ses compteurs montent jusqu'à dimanche, l'écart à
+        // la semaine précédente (complète) se lit avec cette réserve.
+        partial: current,
+      });
+    }
+    out.sort((a, b) => ((SIGNAL_TREND_ORDER[a.trend] ?? 9) - (SIGNAL_TREND_ORDER[b.trend] ?? 9)) || (b.count - a.count));
+    return out.slice(0, 20);
   }
 
   // En-tête de la section Signaux. Le kicker affichait « Signaux faibles · S17 »
@@ -353,8 +545,7 @@
   function buildRadar(rows){
     const EMPTY_GAP = {
       axis: "Radar à initialiser",
-      reason: "Fais le diagnostic radar pour identifier ton prochain gap à combler.",
-      action: "Ouvrir le radar",
+      reason: "Radar vide : aucun score enregistré.",
     };
     if (!rows || !rows.length) {
       return {
@@ -363,18 +554,15 @@
         summary: { avg: 0, strongest: null, weakest: null, level_global: "—", position_peers: "—" },
       };
     }
-    // Score scale: DB stores 0-5 canonical (granular +0.5 rewards from
-    // challenges), display is 0-100. Values already ≥ 6 are assumed to be
-    // on the 0-100 scale (migration forward-compat). The x20 factor now
-    // matches bumpSkillRadar's optimistic update — fixes the earlier
-    // discrepancy where 5 showed as 50.
+    // Score scale: DB stores 0-5 canonical, display is 0-100 (x20). Values
+    // already ≥ 6 are assumed to be on the 0-100 scale (migration
+    // forward-compat).
     const norm = r => {
       const s = Number(r.score || 0);
       return s <= 5 ? s * 20 : Math.min(100, s);
     };
-    // 30-day delta from the per-axis history JSONB (written by the
-    // diagnostic + weekly scoring). Falls back to 0 if the axis has no
-    // point older than 30 days.
+    // 30-day delta from the per-axis history JSONB. Falls back to 0 if the
+    // axis has no point older than 30 days.
     const CUTOFF_MS = Date.now() - 30 * 86400000;
     function delta30(rawHistory, currentScore){
       let hist = rawHistory;
@@ -429,7 +617,6 @@
         strengths: r.strengths || "",
         gaps: r.gaps || "",
         level: score >= 75 ? "Avancé" : score >= 50 ? "Intermédiaire" : "Débutant",
-        note: r.gaps || r.strengths || "",
       };
     });
     const lowest = axes.slice().sort((a, b) => a.score - b.score)[0];
@@ -440,7 +627,6 @@
       next_gap: lowest ? {
         axis: lowest.name,
         reason: lowest.gaps || `Score bloqué à ${lowest.score}/100. C'est ton plus gros delta avec l'expert — prochain pas recommandé.`,
-        action: "Faire un challenge de la semaine",
       } : EMPTY_GAP,
       summary: {
         avg,
@@ -569,7 +755,7 @@
       categories.push({ id: cid, label: wikiCategoryLabel(cid) });
     });
 
-    // Stats: auto-vs-perso split now reflects real source_type column.
+    // Stats : total, créations et mises à jour des 7 derniers jours, entrée la plus citée.
     const sevenDaysAgo = Date.now() - 7 * 86400000;
     const updatedThisWeek = entries.filter(e => {
       const t = e.updated_iso ? new Date(e.updated_iso).getTime() : 0;
@@ -580,16 +766,12 @@
       return t >= sevenDaysAgo;
     }).length;
     const mostRead = entries.slice().sort((a, b) => b.mention_count - a.mention_count)[0];
-    const autoCount = entries.filter(e => e.kind === "auto").length;
-    const persoCount = entries.filter(e => e.kind === "perso").length;
 
     return {
       entries,
       categories,
       stats: {
         total: entries.length,
-        auto: autoCount,
-        perso: persoCount,
         created_this_week: createdThisWeek,
         updated_this_week: updatedThisWeek,
         most_read: mostRead?.title || "",
@@ -620,6 +802,9 @@
     mlops: "MLOps",
     business: "Business",
     security: "Sécurité",
+    training: "Entraînement",
+    deployment: "Déploiement",
+    energy: "Énergie",
   };
   function signalCategoryLabel(cat){
     if (!cat) return "Autres";
@@ -640,7 +825,7 @@
   }
   function weekLabel(iso){
     const n = weekNumFromISO(iso);
-    return n ? "S" + String(n).padStart(2, "0") : (iso || "—");
+    return n ? "S" + String(n).padStart(2, "0") : (iso || "");
   }
 
   function slugifySignal(s){
@@ -650,95 +835,182 @@
       .replace(/^-+|-+$/g, "");
   }
 
-  function buildSignalsFromDB(rows, wikiConcepts){
-    const signals = Array.isArray(rows) ? rows : [];
+  // Slug de main.py, celui que porte wiki_concepts.slug : les lettres
+  // accentuées tombent (« Évaluation de modèles » → « valuation-de-mod-les »).
+  function asciiSlug(s){
+    return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  }
+  // « avril 2026 » : la première apparition d'un terme se lit au mois près.
+  function frMonthYear(value){
+    const t = utcDayStart(value);
+    if (t == null) return null;
+    return new Date(t).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+  }
+
+  // ── Fenêtre de l'onglet Signaux ──────────────────────────
+  // 12 semaines calendaires. La dernière est la plus récente présente en
+  // base, pas celle du calendrier : une collecte arrêtée garde son dernier
+  // état, daté, au lieu d'un écran vide.
+  const SIGNAL_WINDOW_WEEKS = 12;
+
+  // Axe des semaines : n lundis consécutifs finissant à refMonday, chacun
+  // avec son libellé S{NN} tiré de sa date. Rien n'est écrit en dur.
+  function signalWeekAxis(refMonday, n){
+    const end = utcDayStart(mondayIso(refMonday));
+    if (end == null) return [];
+    const count = Math.max(1, Math.round(n || SIGNAL_WINDOW_WEEKS));
+    const out = [];
+    for (let i = count - 1; i >= 0; i--) {
+      const iso = new Date(end - i * 7 * 86400000).toISOString().slice(0, 10);
+      out.push({ iso, label: weekLabel(iso) });
+    }
+    return out;
+  }
+
+  // Une source de signal_tracking est l'URL d'un article. On garde ce qui se
+  // lit : le domaine, le lien (http ou https seulement, sinon pas de lien) et,
+  // quand le chemin en porte un, un intitulé approximatif tiré du slug.
+  function signalSourceView(raw){
+    const text = String(raw == null ? "" : raw).trim();
+    let u = null;
+    try { u = new URL(text); } catch { u = null; }
+    if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) {
+      return { href: null, domain: text.slice(0, 80), hint: "" };
+    }
+    const domain = u.hostname.replace(/^www\./, "");
+    const segs = u.pathname.split("/").filter(Boolean);
+    let hint = "";
+    for (let i = segs.length - 1; i >= 0 && !hint; i--) {
+      let seg = segs[i];
+      try { seg = decodeURIComponent(seg); } catch {}
+      seg = seg.replace(/\.(s?html?|php|aspx?)$/i, "");
+      const words = seg.split(/[-_+]+/).filter(Boolean);
+      const wordy = words.filter(w => /\p{L}{3,}/u.test(w)).length;
+      if (words.length >= 3 && wordy >= 2) {
+        hint = words.join(" ");
+        hint = hint.charAt(0).toUpperCase() + hint.slice(1);
+        if (hint.length > 90) hint = hint.slice(0, 89).trimEnd() + "…";
+      }
+    }
+    return { href: u.href, domain, hint };
+  }
+
+  // Maturité pour le cycle de hype : âge (première apparition) et pente sur
+  // 8 semaines, plus la seule tendance de la semaine. Un terme ancien qui a
+  // sauté une semaine n'est pas une « innovation ».
+  function signalMaturity(history, ageWeeks){
+    const h = Array.isArray(history) ? history : [];
+    const recent = h.slice(-4).reduce((s, n) => s + n, 0);
+    const before = h.slice(-8, -4).reduce((s, n) => s + n, 0);
+    if (ageWeeks != null && ageWeeks < 4) return "seed";
+    if (recent >= 4 && recent > before * 1.3) return recent >= 40 ? "hype" : "emerging";
+    if (recent < before * 0.7) return "declining";
+    return "plateau";
+  }
+
+  function buildSignalsFromDB(rows, wikiConcepts, now){
+    const signals = (Array.isArray(rows) ? rows : []).filter(r => r && r.term && mondayIso(r.week_start));
     if (!signals.length) return null;
 
-    // Group by term, keep all weeks
-    const byTerm = new Map();
+    // Semaine de référence : la plus récente en base.
+    let refWeek = "";
     signals.forEach(r => {
-      if (!r || !r.term) return;
-      const arr = byTerm.get(r.term) || [];
-      arr.push(r);
-      byTerm.set(r.term, arr);
+      const w = mondayIso(r.week_start);
+      if (w > refWeek) refWeek = w;
     });
+    const axis = signalWeekAxis(refWeek, SIGNAL_WINDOW_WEEKS);
+    const inAxis = new Set(axis.map(a => a.iso));
+    const currentMonday = mondayIso(null, now);
 
-    // Index wiki_concepts by normalised slug for category lookup
+    // wiki_concepts : nom exact d'abord (la clé que partagent les deux
+    // tables), puis le slug de main.py. Plus de rapprochement « commence
+    // par » : un terme court finissait rangé avec un terme plus long.
+    const wikiByName = new Map();
     const wikiBySlug = new Map();
     (wikiConcepts || []).forEach(w => {
-      if (w.slug) wikiBySlug.set(w.slug, w);
+      if (!w) return;
+      if (w.name) wikiByName.set(String(w.name).toLowerCase().trim(), w);
+      if (w.slug) wikiBySlug.set(String(w.slug), w);
+    });
+
+    // terme → (lundi → ligne)
+    const byTerm = new Map();
+    signals.forEach(r => {
+      const w = mondayIso(r.week_start);
+      const weeks = byTerm.get(r.term) || new Map();
+      const prev = weeks.get(w);
+      if (!prev || Number(r.mention_count || 0) > Number(prev.mention_count || 0)) weeks.set(w, r);
+      byTerm.set(r.term, weeks);
     });
 
     const result = [];
     byTerm.forEach((weeks, term) => {
-      const sorted = weeks.slice().sort((a, b) => String(a.week_start || "").localeCompare(String(b.week_start || "")));
-      const latest = sorted[sorted.length - 1];
-      const history = sorted.map(r => Number(r.mention_count || 0));
-      // Pad history to at least 12 weeks (zeros at start)
-      while (history.length < 12) history.unshift(0);
-      const last4Sum = history.slice(-4).reduce((s, n) => s + n, 0);
-      const prev4Sum = history.slice(-8, -4).reduce((s, n) => s + n, 0);
-      const delta4w = latest.trend === "new" ? null : (last4Sum - prev4Sum);
-
-      // Category via wiki_concepts (slug matching)
-      const slug = slugifySignal(term);
-      const wikiMatch = wikiBySlug.get(slug) ||
-        // Fuzzy match : slug begins with or is begun-by
-        Array.from(wikiBySlug.values()).find(w => slug.startsWith(w.slug) || w.slug.startsWith(slug));
-      const categoryRaw = wikiMatch?.category || "Autres";
-      const category = signalCategoryLabel(categoryRaw);
-
-      // Maturity heuristic
-      const count = Number(latest.mention_count || 0);
-      const trend = latest.trend || "stable";
-      let maturity = "plateau";
-      if (trend === "new") maturity = "seed";
-      else if (trend === "rising") maturity = count > 15 ? "hype" : "emerging";
-      else if (trend === "declining") maturity = count > 10 ? "plateau" : "declining";
-      else if (trend === "stable" && count > 20) maturity = "plateau";
-      else if (trend === "stable" && count < 5) maturity = "declining";
-
-      // Sources : DB sources[] is text[] of raw strings → transform
-      const sourcesList = Array.isArray(latest.sources) ? latest.sources : [];
-      const sourcesObj = sourcesList.slice(0, 8).map((src) => {
-        const s = String(src);
-        // Best-effort parsing : "Anthropic — blog" / "arXiv"
-        const m = s.match(/^([^—\-:(]+?)(?:\s*[—\-:]\s*(.+))?$/);
-        return {
-          who: m ? m[1].trim() : s,
-          what: m && m[2] ? m[2].trim() : "",
-          when: weekLabel(latest.week_start),
-          kind: "source",
-        };
+      const seen = [...weeks.keys()].sort();
+      const inWindow = seen.filter(w => inAxis.has(w));
+      if (!inWindow.length) return; // pas vu depuis plus de 12 semaines
+      const lastWeek = inWindow[inWindow.length - 1];
+      const lastRow = weeks.get(lastWeek);
+      const present = lastWeek === refWeek;
+      // Historique par semaine calendaire : une semaine sans mention vaut 0,
+      // elle n'est plus sautée (l'écart sur 4 semaines compare enfin des
+      // semaines consécutives).
+      const history = axis.map(a => {
+        const r = weeks.get(a.iso);
+        return r ? Number(r.mention_count || 0) : 0;
       });
+      const count = present ? Number(lastRow.mention_count || 0) : 0;
+      // Absent de la semaine de référence : ni nouveau ni en hausse, quoi que
+      // dise la tendance de sa dernière ligne. Il sort des compteurs.
+      const trend = present ? (lastRow.trend || "stable") : "absent";
+      const last4 = history.slice(-4).reduce((s, n) => s + n, 0);
+      const prev4 = history.slice(-8, -4).reduce((s, n) => s + n, 0);
+      const delta = trend === "new" ? null : last4 - prev4;
 
-      // Related : terms with ≥2 source overlap
-      const latestSourceSet = new Set((latest.sources || []).map(String));
-      const related = [];
+      const slug = slugifySignal(term);
+      const wiki = wikiByName.get(String(term).toLowerCase().trim())
+        || wikiBySlug.get(asciiSlug(term))
+        || wikiBySlug.get(slug)
+        || null;
+      const category = signalCategoryLabel(wiki && wiki.category);
+
+      // Première apparition : la fiche wiki la date au jour près depuis le
+      // début de la collecte ; à défaut, la plus ancienne semaine chargée.
+      const wikiFirst = wiki && utcDayStart(wiki.first_seen) != null ? String(wiki.first_seen).slice(0, 10) : null;
+      const firstIso = [wikiFirst, seen[0]].filter(Boolean).sort()[0];
+      const ageWeeks = Math.floor((utcDayStart(refWeek) - utcDayStart(mondayIso(firstIso))) / (7 * 86400000));
+
+      const sourcesList = Array.isArray(lastRow.sources) ? lastRow.sources : [];
+      const sources = sourcesList.slice(0, 8)
+        .map(src => Object.assign(signalSourceView(src), { when: weekLabel(lastWeek) }));
 
       result.push({
-        id: "sg-" + slug || "sg-" + result.length,
+        id: "sg-" + (slug || asciiSlug(term) || String(result.length)),
         slug,
+        wiki_slug: wiki && wiki.slug ? String(wiki.slug) : null,
         name: term,
         category,
         trend,
+        present,
         count,
-        delta: delta4w,
-        delta_4w: delta4w,
-        history: history.slice(-12),
-        first_seen: weekLabel(sorted[0].week_start),
-        last_seen: weekLabel(latest.week_start),
-        maturity,
-        jarvis_take: "",  // À remplir par le pipeline hebdo (brique future)
-        sources: sourcesObj,
-        _sourceSet: latestSourceSet,
-        related,
-        alerts: [],
+        last_count: Number(lastRow.mention_count || 0),
+        delta,
+        delta_4w: delta,
+        history,
+        first_seen: frMonthYear(firstIso),
+        first_seen_full: frDay(firstIso, { year: "numeric" }),
+        first_seen_iso: firstIso,
+        last_seen: weekLabel(lastWeek),
+        last_seen_iso: lastWeek,
+        maturity: present ? signalMaturity(history, ageWeeks) : "declining",
+        sources,
+        _sourceSet: new Set(present ? sourcesList.map(String) : []),
+        related: [],
         mention_count: count,
       });
     });
 
-    // Compute related (co-occurrence on sources)
+    // Co-occurrences de la semaine : deux termes présents qui partagent au
+    // moins deux articles sources.
     for (let i = 0; i < result.length; i++) {
       for (let j = i + 1; j < result.length; j++) {
         const a = result[i], b = result[j];
@@ -750,16 +1022,27 @@
         }
       }
     }
-    // Cleanup internal field
     result.forEach(s => { delete s._sourceSet; });
 
-    // Sort by count desc
-    result.sort((a, b) => b.count - a.count);
+    // Présents d'abord (par mentions de la semaine), puis les absents
+    // (par mentions à leur dernière apparition).
+    result.sort((a, b) =>
+      (Number(b.present) - Number(a.present))
+      || (b.count - a.count)
+      || (b.last_count - a.last_count)
+      || String(a.name).localeCompare(String(b.name)));
 
+    const presentCount = result.filter(s => s.present).length;
+    const behind = Math.round((utcDayStart(currentMonday) - utcDayStart(refWeek)) / (7 * 86400000));
     return {
-      week: weekLabel(signals[0].week_start),
-      updated: new Date().toLocaleString("fr", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
-      window_weeks: 12,
+      week: weekLabel(refWeek),
+      week_start: refWeek,
+      week_in_progress: refWeek === currentMonday,
+      weeks_behind: Math.max(0, behind),
+      window_weeks: SIGNAL_WINDOW_WEEKS,
+      weeks: axis,
+      present_count: presentCount,
+      absent_count: result.length - presentCount,
       signals: result,
       maturity_positions: {
         seed: 0.12,
@@ -771,179 +1054,59 @@
     };
   }
 
-  // ─────────────────────────────────────────────────────────
-  // Opportunités : transforme weekly_opportunities → shape panel
-  // ─────────────────────────────────────────────────────────
-  const OPP_CATEGORY_TO_SCOPE = {
-    money: "business",
-    business: "business",
-    saas: "business",
-    life: "life",
-    family: "life",
-    perso: "life",
-    side: "side",
-    tooling: "jarvis",
-    cockpit: "jarvis",
-    jarvis: "jarvis",
-  };
-  const OPP_EFFORT_MAP = {
-    weekend: "weekend",
-    "1_week": "weekend",
-    "1_month": "1m",
-    "1m": "1m",
-    "3_months": "3m",
-    "3m": "3m",
-    "6_months": "6m",
-    "6_months+": "6m",
-    "6m": "6m",
-  };
-  const OPP_COMPETITION_MAP = {
-    low: "low",
-    medium: "med",
-    med: "med",
-    high: "high",
-  };
-  const OPP_URGENCY_WEEKS = {
-    closing: 3,       // ~3 semaines avant fermeture
-    getting_late: 10, // ~10 semaines
-    right_time: 26,   // 6 mois
-    too_early: 52,    // 1 an
-  };
-
-  function oppScopeFromRow(r){
-    const cat = String(r.category || "").toLowerCase().trim();
-    if (OPP_CATEGORY_TO_SCOPE[cat]) return OPP_CATEGORY_TO_SCOPE[cat];
-    const sec = String(r.sector || "").toLowerCase().trim();
-    if (OPP_CATEGORY_TO_SCOPE[sec]) return OPP_CATEGORY_TO_SCOPE[sec];
-    return "business";
-  }
-
-  function oppKickerFromRow(r){
-    // "Finance · Saisie qui monétise" ou "Saas · Bon moment"
-    const sector = r.sector ? (String(r.sector).charAt(0).toUpperCase() + String(r.sector).slice(1)) : null;
-    const market = r.market_size === "large" ? "Marché large"
-                 : r.market_size === "medium" ? "Marché moyen"
-                 : r.market_size === "small" ? "Marché niche" : null;
-    return [sector, market].filter(Boolean).join(" · ");
-  }
-
-  function oppWindowFromRow(r){
-    // DB ne fournit pas de deadline → on estime depuis timing + date de la semaine
-    const timing = String(r.timing || "right_time").toLowerCase();
-    const weeks = OPP_URGENCY_WEEKS[timing] || 26;
-    const opens = r.week_start || new Date().toISOString().slice(0, 10);
-    const closesDate = new Date(opens);
-    closesDate.setDate(closesDate.getDate() + weeks * 7);
-    const closes_iso = closesDate.toISOString().slice(0, 10);
-    const closes_in = weeks < 6 ? `${weeks} sem.`
-                    : weeks < 14 ? `~${Math.round(weeks / 4)} mois`
-                    : `~${Math.round(weeks / 4)} mois`;
-    const opensLabel = "S" + String(weekNumFromISO(opens) || "").padStart(2, "0");
+  // Base vide : un état vide honnête plutôt que la démonstration.
+  function emptySignalsShape(){
     return {
-      opens: opensLabel,
-      closes_iso,
-      closes_in,
-      urgency: timing,
+      week: null, week_start: null, week_in_progress: false, weeks_behind: null,
+      window_weeks: SIGNAL_WINDOW_WEEKS, weeks: [], present_count: 0, absent_count: 0, signals: [],
     };
   }
 
-  function oppSourcesFromRow(r, articleIndex){
-    const arts = Array.isArray(r.source_articles) ? r.source_articles : [];
-    return arts.slice(0, 6).map(src => {
-      const s = String(src);
-      // article IDs look like "abc-def-..." UUID; URLs start with http
-      if (s.startsWith("http")) {
-        try {
-          const u = new URL(s);
-          return {
-            who: u.hostname.replace(/^www\./, ""),
-            what: u.pathname.slice(0, 80),
-            when: weekLabel(r.week_start),
-            kind: "article",
-            url: s,
-          };
-        } catch {
-          return { who: "source", what: s.slice(0, 80), when: weekLabel(r.week_start), kind: "article" };
+  // Historique lu par l'onglet : les 12 semaines de la fenêtre plus la
+  // précédente, filtrées par date et non par nombre de lignes (un
+  // dictionnaire qui grossit ne doit pas raccourcir la fenêtre en silence).
+  function loadSignalsHistory(now){
+    return once("signals_full", async () => {
+      const cols = "select=term,week_start,mention_count,trend,sources,created_at";
+      const from = new Date(utcDayStart(mondayIso(null, now)) - SIGNAL_WINDOW_WEEKS * 7 * 86400000)
+        .toISOString().slice(0, 10);
+      const rows = await qAll("signal_tracking",
+        `${cols}&week_start=gte.${from}&order=week_start.desc,mention_count.desc,term.asc`, 5);
+      if (rows.length) return rows;
+      // Collecte arrêtée depuis plus longtemps que la fenêtre : on montre le
+      // dernier état connu, daté par le panel.
+      return (await q("signal_tracking", `${cols}&order=week_start.desc,mention_count.desc&limit=400`)) || [];
+    });
+  }
+
+  // Remplace la forme de l'onglet par l'historique complet (ou un état vide).
+  function hydrateSignalsData(sigRows, wikiRows){
+    if (!window.SIGNALS_DATA) return;
+    window.SIGNALS_DATA._raw = sigRows;
+    const built = buildSignalsFromDB(sigRows, wikiRows);
+    Object.assign(window.SIGNALS_DATA, built || emptySignalsShape(), { _source: "history" });
+  }
+
+  // Titres des articles cités par un signal : signal_tracking ne garde que
+  // les URL. Lus à l'ouverture du détail, une fois par URL et par session.
+  const signalTitleCache = new Map();
+  async function signalSourceTitles(urls){
+    const wanted = [...new Set((urls || []).filter(u => typeof u === "string" && /^https?:\/\//i.test(u)))].slice(0, 20);
+    const missing = wanted.filter(u => !signalTitleCache.has(u));
+    if (missing.length) {
+      // Valeurs entre guillemets : une URL peut contenir virgule ou parenthèse.
+      const list = missing.map(u => '"' + u.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"').join(",");
+      const rows = await q("articles", "select=url,title,source,date_published&url=in.(" + encodeURIComponent(list) + ")");
+      missing.forEach(u => signalTitleCache.set(u, null));
+      (rows || []).forEach(r => {
+        if (r && r.url && signalTitleCache.has(r.url)) {
+          signalTitleCache.set(r.url, { title: r.title || "", source: r.source || "", date: r.date_published || null });
         }
-      }
-      // Resolve against articles table if we have it
-      const art = articleIndex ? articleIndex.get(s) : null;
-      if (art) {
-        return {
-          who: art.source || "article",
-          what: art.title || "",
-          when: weekLabel(art.fetch_date || r.week_start),
-          kind: "article",
-          url: art.url || "",
-        };
-      }
-      return { who: "article", what: s.slice(0, 40), when: weekLabel(r.week_start), kind: "article" };
-    });
-  }
-
-  function buildOpportunitiesFromDB(rows, signals, articleIndex){
-    const raw = Array.isArray(rows) ? rows : [];
-    if (!raw.length) return null;
-
-    // Déduplication : si Claude génère la même opportunité plusieurs semaines,
-    // on garde la plus récente. Comparaison sur titre normalisé.
-    const titleKey = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
-    const dedupMap = new Map();
-    for (const r of raw) {
-      const key = titleKey(r.usecase_title);
-      if (!key) continue;
-      const prev = dedupMap.get(key);
-      if (!prev || String(r.week_start || "") > String(prev.week_start || "")) {
-        dedupMap.set(key, r);
-      }
+      });
     }
-    const opps = Array.from(dedupMap.values());
-
-    const opportunities = opps.map(r => {
-      const scope = oppScopeFromRow(r);
-      const effortMapped = OPP_EFFORT_MAP[String(r.effort_to_build || "").toLowerCase()] || "3m";
-      const competitionMapped = OPP_COMPETITION_MAP[String(r.competition || "").toLowerCase()] || "med";
-      const match = Math.max(0, Math.min(100, Number(r.relevance_score || 0)));
-      const body = r.usecase_description || "";
-      // teaser = premières phrases, body = texte complet
-      const firstSentences = body.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ").slice(0, 300);
-      const relatedSignals = (signals || [])
-        .filter(s => body.toLowerCase().includes(String(s.name || "").toLowerCase()))
-        .map(s => s.name)
-        .slice(0, 4);
-
-      return {
-        id: r.id,
-        scope,
-        kicker: oppKickerFromRow(r) || "Opportunité",
-        title: r.usecase_title || "(sans titre)",
-        teaser: firstSentences || body.slice(0, 200),
-        body,
-        match,
-        priority: match,
-        effort: effortMapped,
-        competition: competitionMapped,
-        window: oppWindowFromRow(r),
-        next_step: r.next_step || "",
-        why_you: r.relevance_why || "",
-        confidence: r.confidence || "medium",
-        who_pays: r.who_pays || "",
-        market_size: r.market_size || "",
-        signals: relatedSignals,
-        sources: oppSourcesFromRow(r, articleIndex),
-        status: "open",
-        summary: firstSentences,
-      };
-    });
-
-    // Sort by match desc
-    opportunities.sort((a, b) => b.match - a.match);
-
-    return {
-      week: weekLabel(opps[0].week_start),
-      updated: new Date().toLocaleString("fr", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
-      opportunities,
-    };
+    const out = {};
+    wanted.forEach(u => { const v = signalTitleCache.get(u); if (v) out[u] = v; });
+    return out;
   }
 
   // ─────────────────────────────────────────────────────────
@@ -976,7 +1139,10 @@
   const IDEA_COMPETITION_TO_EFFORT = { low: 2, med: 3, medium: 3, high: 4 };
 
   function ideaKicker(r){
-    const sector = r.sector ? (String(r.sector).charAt(0).toUpperCase() + String(r.sector).slice(1)) : "Idée";
+    // « other » est le secteur que pose la capture rapide : on n'affiche pas
+    // un mot anglais vide de sens, juste « Idée ».
+    const raw = String(r.sector || "").trim();
+    const sector = raw && raw.toLowerCase() !== "other" ? (raw.charAt(0).toUpperCase() + raw.slice(1)) : "Idée";
     const d = r.created_at ? new Date(r.created_at) : null;
     const when = d && !isNaN(d.getTime())
       ? d.toLocaleDateString("fr", { weekday: "short", day: "numeric", month: "short" })
@@ -992,7 +1158,7 @@
   }
 
   function ideaRelativeUpdated(iso){
-    if (!iso) return "—";
+    if (!iso) return "";
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -1005,55 +1171,69 @@
     return `il y a ${Math.round(diffDays / 30)} mois`;
   }
 
-  function buildIdeasFromDB(rows){
-    const raw = Array.isArray(rows) ? rows : [];
-    if (!raw.length) return null;
+  // Une ligne business_ideas → la forme du panel. Aucun chiffre fabriqué :
+  // impact et effort valent null tant que leur colonne source est vide (elles
+  // ne sont jamais écrites aujourd'hui), et plus de compteur « touchée N
+  // fois » ni d'alignement, qu'aucune colonne ne porte. Le panel s'en sert
+  // aussi pour rebâtir une idée depuis la ligne qu'il vient d'écrire.
+  function ideaFromRow(r){
+    const row = r || {};
+    const createdIso = row.created_at ? String(row.created_at).slice(0, 10) : null;
+    const updatedIso = row.updated_at ? String(row.updated_at).slice(0, 10) : createdIso;
+    const signals = [
+      ...(Array.isArray(row.related_trends) ? row.related_trends : []),
+      ...(Array.isArray(row.related_concepts) ? row.related_concepts : []),
+    ].filter(Boolean).slice(0, 6);
+    const description = row.description || "";
+    return {
+      id: row.id,
+      category: ideaCategoryFromSector(row.sector),
+      labels: Array.isArray(row.labels) ? row.labels.filter(Boolean) : [],
+      kicker: ideaKicker(row),
+      title: row.title || "(sans titre)",
+      one_liner: ideaOneLiner(description),
+      body: description,
+      notes: row.notes || "",
+      status: row.status || "seed",
+      captured_at: createdIso,
+      last_touched: updatedIso,
+      last_touched_rel: ideaRelativeUpdated(updatedIso),
+      updated_iso: row.updated_at || row.created_at || null,
+      impact: IDEA_MARKET_TO_IMPACT[String(row.market_size_estimate || "").toLowerCase()] || null,
+      effort: IDEA_COMPETITION_TO_EFFORT[String(row.competition_level || "").toLowerCase()] || null,
+      signals,
+      source: "idée perso",
+      market_size: row.market_size_estimate || "",
+      competition: row.competition_level || "",
+      timing: row.timing_score || "",
+    };
+  }
 
-    const ideas = raw.map(r => {
-      const category = ideaCategoryFromSector(r.sector);
-      const createdIso = r.created_at ? String(r.created_at).slice(0, 10) : null;
-      const updatedIso = r.updated_at ? String(r.updated_at).slice(0, 10) : createdIso;
-      const signals = [
-        ...(Array.isArray(r.related_trends) ? r.related_trends : []),
-        ...(Array.isArray(r.related_concepts) ? r.related_concepts : []),
-      ].filter(Boolean).slice(0, 6);
-      const description = r.description || "";
-      // Heuristique pour effort/impact/alignment (1-5) depuis champs DB
-      const impact = IDEA_MARKET_TO_IMPACT[String(r.market_size_estimate || "").toLowerCase()] || 3;
-      const effort = IDEA_COMPETITION_TO_EFFORT[String(r.competition_level || "").toLowerCase()] || 3;
-      const alignment = 3; // pas de champ DB équivalent — neutre
-      const labels = Array.isArray(r.labels) ? r.labels.filter(Boolean) : [];
-      return {
-        id: r.id,
-        category,
-        labels,
-        kicker: ideaKicker(r),
-        title: r.title || "(sans titre)",
-        one_liner: ideaOneLiner(description),
-        body: description,
-        notes: r.notes || "",
-        status: r.status || "seed",
-        captured_at: createdIso,
-        last_touched: updatedIso,
-        last_touched_rel: ideaRelativeUpdated(updatedIso),
-        touched_count: 1,
-        effort,
-        impact,
-        alignment,
-        signals,
-        source: r.notes && r.notes.includes("opportunité") ? "jarvis-suggested" : "idée perso",
-        origin: "",
-        related_ids: [],
-        jarvis_prompt: "",
-        jarvis_enriched: null,
-        promoted_to_opp: r.status === "promoted" ? r.id : null,
-        market_size: r.market_size_estimate || "",
-        competition: r.competition_level || "",
-        timing: r.timing_score || "",
-      };
-    });
+  // « aujourd'hui à 14h30 », « hier à 09h05 », « le 27 avril » (année ajoutée
+  // si ce n'est pas l'année en cours). Heure locale : c'est un instant vécu.
+  function ideasUpdatedLabel(iso, now){
+    const t = iso ? Date.parse(iso) : NaN;
+    if (!Number.isFinite(t)) return null;
+    const d = new Date(t);
+    const ref = now == null ? new Date() : new Date(now);
+    const key = x => x.getFullYear() * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
+    const yesterday = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - 1);
+    const hm = String(d.getHours()).padStart(2, "0") + "h" + String(d.getMinutes()).padStart(2, "0");
+    if (key(d) === key(ref)) return "aujourd'hui à " + hm;
+    if (key(d) === key(yesterday)) return "hier à " + hm;
+    const opts = { day: "numeric", month: "long" };
+    if (d.getFullYear() !== ref.getFullYear()) opts.year = "numeric";
+    return "le " + d.toLocaleDateString("fr-FR", opts);
+  }
 
-    // Sort : ready_to_promote first, then by updated_at desc
+  // Toujours une forme complète, même vide : une base sans idée s'affiche
+  // comme telle, jamais avec les idées de démonstration.
+  function buildIdeasFromDB(rows, now){
+    const raw = Array.isArray(rows) ? rows.filter(Boolean) : [];
+    const ideas = raw.map(ideaFromRow);
+    const nowMs = now == null ? Date.now() : new Date(now).getTime();
+
+    // Prêtes d'abord, puis les plus récemment touchées.
     const STATUS_ORDER = { ready_to_promote: 0, maturing: 1, incubating: 2, seed: 3, parked: 4, promoted: 5, archived: 6 };
     ideas.sort((a, b) => {
       const sa = STATUS_ORDER[a.status] ?? 9;
@@ -1062,14 +1242,22 @@
       return String(b.last_touched || "").localeCompare(String(a.last_touched || ""));
     });
 
-    // Stats
-    const sevenDaysAgo = Date.now() - 7 * 86400000;
+    const sevenDaysAgo = nowMs - 7 * 86400000;
     const thisWeek = ideas.filter(i => i.captured_at && new Date(i.captured_at).getTime() >= sevenDaysAgo).length;
-    const readyCount = ideas.filter(i => i.status === "ready_to_promote").length;
+    const readyCount = ideas.filter(i => i.status === "ready_to_promote" || i.status === "promoted").length;
     const ages = ideas
-      .map(i => i.captured_at ? Math.round((Date.now() - new Date(i.captured_at).getTime()) / 86400000) : null)
+      .map(i => i.captured_at ? Math.round((nowMs - new Date(i.captured_at).getTime()) / 86400000) : null)
       .filter(a => a != null);
     const avgAge = ages.length ? Math.round(ages.reduce((s, a) => s + a, 0) / ages.length) : 0;
+
+    // « mis à jour » : la dernière écriture portée par les lignes, pas
+    // l'heure de chargement ni une date de démonstration.
+    let maxT = NaN, maxIso = null;
+    raw.forEach(r => {
+      const v = r.updated_at || r.created_at;
+      const t = v ? Date.parse(v) : NaN;
+      if (Number.isFinite(t) && !(t <= maxT)) { maxT = t; maxIso = String(v); }
+    });
 
     return {
       ideas,
@@ -1079,126 +1267,58 @@
         ready_count: readyCount,
         avg_age_days: avgAge,
       },
+      updated_iso: maxIso,
+      updated: maxIso ? ideasUpdatedLabel(maxIso, now) : null,
     };
   }
 
-  // Transforme une ligne weekly_challenges (mode='theory'|'practice', content jsonb)
-  // vers la shape attendue par panel-challenges.jsx.
-  function mapWeeklyChallengeRow(r, radarAxes){
-    const axisId = r.target_axis;
-    const radarAx = (radarAxes || []).find(a => (a.axis || a.id) === axisId);
-    const axisLabel = radarAx ? (radarAx.axis_label || radarAx.label || axisId) : axisId;
-    const content = (r && r.content) || {};
-    const isTheory = r.mode === "theory";
-    const impactPts = Math.max(1, Math.round(Number(r.score_reward || 0.5) * 6));
-    const base = {
-      id: r.id,
-      axis: axisId,
-      axis_label: axisLabel,
-      title: r.title || "(sans titre)",
-      teaser: r.teaser || r.description || "",
-      difficulty: r.difficulty || "Moyen",
-      duration_min: Number(r.duration_min || 0) || (isTheory ? 5 : 45),
-      xp: Number(r.xp || 0) || (isTheory ? 50 : 100),
-      status: r.status === "recommended" ? "recommended"
-            : r.status === "completed"   ? "done"
-            : "open",
-      impact_axis: `+${impactPts} pts si ≥70%`,
-      score_reward: Number(r.score_reward || 0.5),
-    };
-    if (isTheory) {
-      const questions = Array.isArray(content.questions) ? content.questions.filter(q => q && Array.isArray(q.options)) : [];
-      return { ...base, questions };
-    }
-    const constraints = Array.isArray(content.constraints) ? content.constraints.map(String) : [];
+  // ─────────────────────────────────────────────────────────
+  // Veille outils : claude_veille, claude_ecosystem, ai_landscape. Les
+  // routines qui les écrivaient se sont arrêtées : rien ici ne présume d'une
+  // cadence, la fraîcheur affichée se lit sur les dates portées par les lignes.
+  // ─────────────────────────────────────────────────────────
+  function maxDateIn(rows, cols){
+    let max = "";
+    (rows || []).forEach(r => (cols || []).forEach(c => {
+      const v = r && r[c] ? String(r[c]).slice(0, 10) : "";
+      if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v > max) max = v;
+    }));
+    return max || null;
+  }
+
+  function buildVeilleOutils(rows, ecoRows, panoRows){
+    const all = Array.isArray(rows) ? rows.filter(Boolean) : [];
+    const runOf = r => r.run_date || (r.created_at ? String(r.created_at).slice(0, 10) : null);
+    // Une ligne _summary par relevé : on garde celle du relevé le plus récent.
+    const summary = all.filter(r => r.category === "_summary")
+      .sort((a, b) => String(runOf(b) || "").localeCompare(String(runOf(a) || "")))[0] || null;
+    const items = all.filter(r => r.category !== "_summary")
+      .map(r => Object.assign({}, r, { run_date: runOf(r) }));
+    const ecosystem = Array.isArray(ecoRows) ? ecoRows.filter(Boolean) : [];
+    const panorama = Array.isArray(panoRows) ? panoRows.filter(Boolean) : [];
     return {
-      ...base,
-      brief: content.brief || r.description || "",
-      constraints,
-      eval_criteria: content.eval_criteria || "",
+      items,
+      summary,
+      last_run: maxDateIn(items, ["run_date"]),
+      ecosystem,
+      eco_last_seen: maxDateIn(ecosystem, ["last_seen", "added_date"]),
+      panorama,
+      pano_last_seen: maxDateIn(panorama, ["last_seen", "added_date"]),
     };
   }
 
-  // Hydrate CHALLENGES_DATA from challenge_attempts.
-  // - Per-challenge: best attempt -> status="done" if >= 70, score, last_attempt_at
-  // - Global stats: total_taken (all attempts), avg_score, total_xp (sum of best xp per unique ref)
-  // - Streak: consecutive distinct days with >=1 attempt ending today or yesterday
-  function applyAttemptsToChallenges(cd, attempts){
-    if (!cd) return;
-    const byRef = new Map();
-    for (const a of attempts || []) {
-      const ref = a.challenge_ref;
-      if (!ref) continue;
-      const prev = byRef.get(ref);
-      if (!prev || Number(a.score_percent || 0) > Number(prev.score_percent || 0)) {
-        byRef.set(ref, a);
-      }
-    }
-    const stamp = (ch) => {
-      const best = byRef.get(ch.id);
-      if (!best) return ch;
-      const score = Math.round(Number(best.score_percent || 0));
-      return {
-        ...ch,
-        status: score >= 70 ? "done" : (ch.status === "recommended" ? "recommended" : "open"),
-        score,
-        last_attempt_at: best.completed_at,
-      };
-    };
-    if (Array.isArray(cd.theory))   cd.theory   = cd.theory.map(stamp);
-    if (Array.isArray(cd.practice)) cd.practice = cd.practice.map(stamp);
-
-    // Stats: one row per attempt (total_taken), mean over best-per-ref (avg_score),
-    // sum of best xp per ref (total_xp — avoids double counting retries).
-    const totalTaken = (attempts || []).length;
-    if (totalTaken > 0) {
-      const bests = Array.from(byRef.values());
-      const avgScore = Math.round(bests.reduce((s, a) => s + Number(a.score_percent || 0), 0) / bests.length);
-      const totalXP = bests.reduce((s, a) => s + Number(a.xp_earned || 0), 0);
-      cd.stats = {
-        ...(cd.stats || {}),
-        total_taken: totalTaken,
-        avg_score: avgScore,
-        total_xp: totalXP,
-      };
-    }
-
-    // Streak: distinct YYYY-MM-DD values from attempts, consecutive tail ending today/yesterday.
-    // Tout en UTC pour éviter les décalages fuseau horaire.
-    const toUtcDay = (ts) => {
-      const d = new Date(ts);
-      return isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
-    };
-    const dayUtcMs = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
-    const days = new Set();
-    (attempts || []).forEach(a => {
-      if (!a.completed_at) return;
-      const key = toUtcDay(a.completed_at);
-      if (key) days.add(key);
-    });
-    const todayIso = new Date().toISOString().slice(0, 10);
-    let cursorMs = dayUtcMs(todayIso);
-    if (!days.has(new Date(cursorMs).toISOString().slice(0, 10))) {
-      cursorMs -= 86400000;
-    }
-    let current = 0;
-    while (days.has(new Date(cursorMs).toISOString().slice(0, 10))) {
-      current++;
-      cursorMs -= 86400000;
-    }
-    const sorted = Array.from(days).sort();
-    let best = 0, run = 0, prev = null;
-    for (const d of sorted) {
-      const dt = dayUtcMs(d);
-      if (prev !== null && dt - prev === 86400000) run++;
-      else run = 1;
-      if (run > best) best = run;
-      prev = dt;
-    }
-    cd.streak = {
-      ...(cd.streak || {}),
-      current,
-      best: Math.max(best, Number(cd.streak?.best || 0), current),
+  // Âge d'un relevé, en clair. `stale` dès que la donnée dépasse maxAgeDays :
+  // le panel le dit au lieu de présenter un stock ancien comme l'actualité.
+  function veilleFreshness(iso, maxAgeDays, now){
+    const days = staleDays(iso, now);
+    if (days == null) return { iso: null, date_label: null, age_days: null, age_label: null, stale: false };
+    const age = days <= 0 ? "aujourd'hui" : days === 1 ? "hier" : `il y a ${days} jours`;
+    return {
+      iso: String(iso).slice(0, 10),
+      date_label: frDay(iso, { year: "numeric" }),
+      age_days: days,
+      age_label: age,
+      stale: maxAgeDays != null && days > maxAgeDays,
     };
   }
 
@@ -1225,7 +1345,6 @@
         read: counts[i],
         bars: counts[i],
         workout: 0,
-        music_min: 0,
         gaming_min: 0,
         notes: 0,
       })),
@@ -1233,7 +1352,6 @@
       total_marked: total_read,
       streak: computeStreak(),
       reading_time_min: total_read * 3,
-      ai_summary: [],
       themes: [],
       top_read: (recentArticles || []).filter(a => rm[a.id]).slice(0, 4).map(a => ({
         title: a.title || "",
@@ -1243,7 +1361,6 @@
       })),
       personal: {
         workouts: { done: 0, target: 3, label: "Séances sport" },
-        music: { total_min: 0, top_artist: "—", sessions: 0 },
         gaming: { total_min: 0, top_game: "—" },
         sleep_avg_h: 0,
         notes_count: 0,
@@ -1276,22 +1393,17 @@
 
   // ── Tier 1 boot — runs BEFORE <App/> mounts ──────────────
   async function bootTier1(){
-    const [articlesToday, brief, signals, radarRows, profileRows, recent, weeklyAnalysis, mediaReleases, gameReleases, pipelineHealth, dailyPicks, articleFeedback] = await Promise.all([
+    const [articlesToday, brief, signals, radarRows, profileRows, recent, pipelineHealth, dailyPicks, articleFeedback] = await Promise.all([
       once("articles_today", loadArticlesToday).catch(() => []),
       once("daily_brief", loadDailyBrief).catch(() => null),
       once("signals", loadSignals).catch(() => []),
       once("radar", loadRadar).catch(() => []),
       once("user_profile", loadUserProfile).catch(() => []),
       once("recent_articles", () => loadRecentArticles(30)).catch(() => []),
-      once("weekly_analysis", () => loadWeeklyAnalysis(8)).catch(() => []),
-      once("media_releases_fresh", () => {
-        const from = new Date(Date.now() - 7 * 86400000).toISOString();
-        return q("media_releases", `acknowledged=eq.false&detected_at=gte.${from}&order=detected_at.desc&limit=5`);
-      }).catch(() => []),
-      once("game_releases_fresh", () => {
-        const from = new Date(Date.now() - 30 * 86400000).toISOString();
-        return q("game_releases", `acknowledged=eq.false&detected_at=gte.${from}&order=detected_at.desc&limit=5`);
-      }).catch(() => []),
+      // Les deux encarts « sorties » du Brief (médiathèque sur 7 jours, jeux sur
+      // 30 jours de détection) ne sont plus lus ici : l'agenda du poste de
+      // pilotage les remplace, trié par date d'événement, et se charge APRÈS le
+      // montage (loadPilotReleases) au lieu de retarder l'atterrissage.
       // Santé des pipelines — table minuscule (19 lignes, une par brique du
       // catalogue `health` de docs/architecture/pipelines.yaml), lue en T1 parce que
       // le bandeau doit pouvoir s'afficher sur n'importe quel onglet dès le mount.
@@ -1308,51 +1420,29 @@
     ]);
 
     const stats = buildStats(articlesToday, signals, brief);
-    // Cost history (last 8 weeks) — best effort.
-    // weekly_analysis.tokens_used is a JSONB with { cost_usd, input_tokens, output_tokens, total_tokens, calls, runs }.
-    try {
-      const USD_TO_EUR = 0.92;
-      const costOf = (r) => {
-        const t = r && r.tokens_used;
-        if (!t) return 0;
-        const usd = typeof t === "string" ? (JSON.parse(t).cost_usd || 0) : (t.cost_usd || 0);
-        return Number(usd) * USD_TO_EUR;
-      };
-      const hist = (weeklyAnalysis || []).slice(0, 7).map(costOf).reverse();
-      stats.cost_history_7d = hist;
-      const now = new Date();
-      const monthKey = now.toISOString().slice(0, 7);
-      const monthCost = (weeklyAnalysis || [])
-        .filter(r => (r.created_at || r.week_start || "").slice(0, 7) === monthKey)
-        .reduce((s, r) => s + costOf(r), 0);
-      stats.cost_month = monthCost.toFixed(2).replace(".", ",") + " €";
-    } catch {}
 
     const data = {
       user: buildUser(profileRows),
       date: buildDateShape(),
       stats,
       macro: buildMacro(articlesToday, brief),
+      selection: buildSelection(dailyPicks),  // de quand date la sélection affichée
       top: buildTop(articlesToday, dailyPicks),
       signals: buildSignals(signals),
       signals_week: buildSignalsWeek(signals),  // en-tête daté de la section Signaux
       nav: getNav(),
       radar: buildRadar(radarRows),
       week: buildWeek(recent),
-      recos: [],       // Tier 2
-      challenges: [],  // Tier 2
-      media_releases: mediaReleases,  // encart Médiathèque du Brief (T1 léger)
-      game_releases: gameReleases,    // encart Jeux du Brief (T1 leger)
       pipeline_health: pipelineHealth || [],  // TOUTES les briques, sains compris (cf. le commentaire du fetch)
       article_feedback: articleFeedback || [],  // votes déjà émis, pour l'état des boutons
     };
 
-    // Morning Card — 3 choses qui comptent aujourd'hui
+    // Morning Card : l'article et le signal qui comptent aujourd'hui
     data.morning_card = buildMorningCard(data);
 
     // Expose raw tables for tier-2 loaders that may want them
     window.__COCKPIT_RAW = {
-      articlesToday, brief, signals, radarRows, profileRows, recent, weeklyAnalysis, mediaReleases,
+      articlesToday, brief, signals, radarRows, profileRows, recent,
       pipelineHealth, dailyPicks, articleFeedback,
     };
 
@@ -1380,14 +1470,465 @@
         || (rising.week_label ? `${rising.count} mentions, ${rising.week_label}` : `${rising.count} mentions`),
       cta: "voir signal", navigate: "signals",
     });
-    const nextGap = data.radar && data.radar.next_gap;
-    if (nextGap && nextGap.axis && nextGap.axis !== "Radar à initialiser") items.push({
-      kind: "challenge", icon: "target",
-      title: `Combler ${nextGap.axis}`,
-      reason: nextGap.suggestion || nextGap.context || "Prochaine compétence à muscler",
-      cta: "commencer", navigate: "challenges",
+    return items;
+  }
+
+  // ── Poste de pilotage du Brief : chargé APRÈS le montage ──
+  // Ce que le propriétaire ouvre vraiment après avoir atterri sur le Brief (la
+  // chaîne, Jobs Radar, la Médiathèque), résumé en tête de page. Requêtes
+  // légères dédiées, jamais les chargeurs complets des onglets (celui de la
+  // chaîne ramène plus de 7 000 relevés). Chaque source échoue seule : une
+  // carte dont la source est vide ou en erreur ne s'affiche pas. Les clés de
+  // cache reprennent le préfixe des onglets (creator_, jobs_, media_, game_)
+  // pour que leurs invalidations (Rafraîchir, acquittements) valent aussi ici.
+
+  // Comme once(), mais un échec n'est pas mis en cache : le prochain retour
+  // sur le Brief réessaie au lieu de servir la même erreur toute la session.
+  function onceRetry(key, loader){
+    return once(key, () => Promise.resolve().then(loader).catch((e) => { delete cache[key]; throw e; }));
+  }
+  // Nombre de lignes sans les charger : HEAD + « Prefer: count=exact ». La
+  // réponse ne porte que l'en-tête Content-Range (« 0-9/42 » ou « */0 »).
+  function parseContentRange(value){
+    const m = /\/(\d+)\s*$/.exec(String(value || ""));
+    return m ? Number(m[1]) : null;
+  }
+  async function countRows(table, qs){
+    if (!SB()) throw new Error("base non configurée");   // mode démonstration
+    const sb = window.sb || {};
+    const base = sb.freshHeaders ? await sb.freshHeaders() : (sb.headers || {});
+    const url = SB() + "/rest/v1/" + table + "?" + qs;
+    const init = { method: "HEAD", headers: Object.assign({}, base, { Prefer: "count=exact" }) };
+    const r = sb.fetch ? await sb.fetch(url, init) : await window.fetch(url, init);
+    if (!r.ok) throw new Error(String(r.status));
+    const n = parseContentRange(r.headers && r.headers.get ? r.headers.get("content-range") : null);
+    if (n == null) throw new Error("content-range absent");
+    return n;
+  }
+
+  // Chaîne : posts dus sur les 5 derniers jours et à venir, avec leurs seuls
+  // relevés (embarqués par clé étrangère). Une cinquantaine de posts et
+  // quelques centaines de relevés au plus, contre 7 000 pour l'onglet.
+  function loadPilotChannel(){
+    return onceRetry("creator_pilot", () => q("creator_posts",
+      "select=post_id,episode,network,status,due_at,sent_at,error,updated_at," +
+      "creator_episodes(number,title),creator_post_readings(read_at,views),creator_public_readings(read_at,views)" +
+      `&due_at=gte.${new Date(Date.now() - 5 * 86400000).toISOString()}&order=due_at.asc&limit=300`));
+  }
+  // Jobs : deux comptages et la date du dernier scan, sans charger une offre.
+  // `sinceMs` = dernière visite de l'onglet Jobs (clé « jobs-last-visit ») ;
+  // au-delà de la fenêtre « À décider » (7 jours), on compte la fenêtre.
+  function loadPilotJobs(sinceMs){
+    const now = Date.now();
+    const jv = window.jobsView || {};
+    const windowDays = jv.DECIDE_WINDOW_DAYS || 7;
+    const floor = now - windowDays * 86400000;
+    const since = Number.isFinite(sinceMs) && sinceMs > floor && sinceMs <= now ? sinceMs : floor;
+    const sinceIso = new Date(since).toISOString();
+    return onceRetry("jobs_pilot_" + sinceIso.slice(0, 16), async () => {
+      const zoneFrom = isoDaysAgo(windowDays - 1, now);
+      const staleDay = isoDaysAgo(30, now);
+      const [decide, stale, scans] = await Promise.all([
+        countRows("jobs", `select=id&status=in.(new,to_apply,hot)&closed_at=is.null&score_total=gte.${jv.DECIDE_MIN_SCORE || 7}` +
+          `&first_seen_date=gte.${zoneFrom}&created_at=gt.${sinceIso}`).catch(() => null),
+        countRows("jobs", `select=id&status=eq.applied&applied_at=lt.${staleDay}` +
+          `&or=(last_followup_at.is.null,last_followup_at.lt.${staleDay})`).catch(() => null),
+        q("job_scans", "select=scan_date,raw_count,hot_leads_count&order=scan_date.desc&limit=1").catch(() => null),
+      ]);
+      return { decide, stale, scan: Array.isArray(scans) ? (scans[0] || null) : null, since, fallback: since === floor };
     });
-    return items.slice(0, 3);
+  }
+  // Médiathèque : les trois tables de l'onglet (petites : ~60 franchises,
+  // ~250 entrées), par ses propres chargeurs mémoïsés. L'ouverture de la
+  // Médiathèque après le Brief est alors instantanée.
+  function loadPilotMedia(){
+    const keep = (key, p) => p.catch((e) => { delete cache[key]; throw e; });
+    return Promise.all([
+      keep("media_franchises", T2.media_franchises()),
+      keep("media_entries", T2.media_entries()),
+      keep("media_progress", T2.media_progress()),
+    ]).then(([franchises, entries, progress]) => ({
+      franchises: franchises || [], entries: entries || [], progress: progress || [],
+    }));
+  }
+  // Agenda : événements datés à venir, filtrés sur la date d'ÉVÉNEMENT et non
+  // de détection (les deux anciens encarts restaient vides avec 12 sorties
+  // datées en base).
+  function loadPilotReleases(){
+    const from = isoDaysAgo(1);
+    return Promise.all([
+      onceRetry("media_releases_pilot", () => q("media_releases",
+        `select=id,franchise_id,entry_id,event_type,title,event_date&event_date=gte.${from}&order=event_date.asc&limit=60`)).catch(() => null),
+      onceRetry("game_releases_pilot", () => q("game_releases",
+        "select=id,franchise_id,title_id,event_type,title,event_date,game_titles(name,release_precision,first_release_date),game_franchises(watched)" +
+        `&event_date=gte.${from}&order=event_date.asc&limit=60`)).catch(() => null),
+    ]).then(([media, games]) => ({ media, games }));
+  }
+  function loadPilotMirror(){
+    return onceRetry("daily_mirror_last", () => q("daily_mirror",
+      "select=mirror_date,summary_html,generated_at&order=mirror_date.desc&limit=1"))
+      .then((rows) => (Array.isArray(rows) && rows[0]) || null);
+  }
+
+  // ── Poste de pilotage : constructeurs purs (testés sous node) ──
+  const PILOT_HOUR = 3600000, PILOT_DAY = 86400000;
+  const PILOT_NETWORKS = [["tiktok", "TikTok"], ["youtube", "YouTube"], ["instagram", "Instagram"]];
+  const PILOT_PENDING = ["scheduled", "sending", "needs_approval", "draft"];
+  const PILOT_STATUS_RANK = { sent: 6, sending: 5, scheduled: 4, needs_approval: 3, draft: 2, error: 1, missing: 0 };
+  const PILOT_STATUS_LABEL = {
+    sent: "en ligne", sending: "envoi en cours", scheduled: "programmé", needs_approval: "à valider",
+    draft: "brouillon", error: "échec", missing: "supprimé de Buffer",
+  };
+  function pilotMedian(values){
+    const v = values.slice().sort((a, b) => a - b);
+    if (!v.length) return null;
+    const mid = Math.floor(v.length / 2);
+    return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+  }
+  // Vues cumulées d'un post : [instant, vues] depuis sa mise en ligne (à 0),
+  // relevés Buffer et compteurs publics mêlés. Un compteur ne recule pas.
+  function pilotSeries(p){
+    const sent = Date.parse(p && p.sent_at);
+    if (!Number.isFinite(sent)) return [];
+    const marks = [].concat(p.creator_post_readings || [], p.creator_public_readings || [])
+      .map((r) => [Date.parse(r && r.read_at), r && r.views != null ? Number(r.views) : NaN])
+      .filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v) && t >= sent)
+      .sort((a, b) => a[0] - b[0]);
+    const out = [[sent, 0]];
+    for (const [t, v] of marks) {
+      const last = out[out.length - 1];
+      if (t === last[0]) last[1] = Math.max(last[1], v);
+      else out.push([t, Math.max(last[1], v)]);
+    }
+    return out;
+  }
+  // Vues à l'instant T : interpolées entre les deux relevés qui l'encadrent.
+  // Sans relevé après T : la dernière valeur connue, marquée partielle si elle
+  // a plus de deux heures d'avance sur T (au-delà de 23 h, la courbe d'un
+  // Short est presque plate : un relevé à J+0,95 vaut le J+1).
+  function pilotViewsAt(series, T){
+    if (!series || series.length < 2) return null;
+    for (let i = 1; i < series.length; i++) {
+      if (series[i][0] >= T) {
+        const [t0, v0] = series[i - 1], [t1, v1] = series[i];
+        return { views: Math.round(t1 === t0 ? v1 : v0 + (v1 - v0) * (T - t0) / (t1 - t0)), partial: false, at: T };
+      }
+    }
+    const last = series[series.length - 1];
+    return { views: last[1], partial: last[0] < T - 2 * PILOT_HOUR, at: last[0] };
+  }
+  function pilotDayWord(t, nowMs){
+    const age = localDayDiff(localDayIso(t), nowMs);
+    if (age === 0) return "aujourd'hui";
+    if (age === 1) return "hier";
+    if (age === -1) return "demain";
+    return frDay(localDayIso(t), { weekday: "long" });
+  }
+
+  // Carte « Chaîne » : verdict du dernier épisode publié depuis au moins 12 h
+  // (vues à J+1 par réseau, 73 à 93 % des vues finales arrivent en 24 h),
+  // comparé au J+1 des trois épisodes précédents ; alertes en cours ; stock de
+  // posts programmés.
+  function buildPilotChannel(posts, nowMs){
+    const now = nowMs == null ? Date.now() : nowMs;
+    const rows = (posts || []).filter((p) => p && p.post_id && p.network);
+    if (!rows.length) return null;
+    const rank = (s) => (s in PILOT_STATUS_RANK ? PILOT_STATUS_RANK[s] : -1);
+    // Un épisode garde, par réseau, son post le plus avancé : un post en échec
+    // puis reprogrammé ne déclenche plus d'alerte (même règle que l'onglet).
+    const eps = new Map();
+    for (const p of rows) {
+      const key = p.episode || "post:" + p.post_id;
+      const meta = p.creator_episodes || {};
+      let ep = eps.get(key);
+      if (!ep) {
+        ep = { key, number: meta.number != null ? meta.number : null, title: meta.title || null, posts: {} };
+        eps.set(key, ep);
+      }
+      const cur = ep.posts[p.network];
+      if (!cur || rank(p.status) > rank(cur.status)
+          || (rank(p.status) === rank(cur.status) && (Date.parse(p.due_at) || 0) > (Date.parse(cur.due_at) || 0))) {
+        ep.posts[p.network] = p;
+      }
+    }
+    const list = [...eps.values()];
+    const label = (ep) => (ep.number != null ? "#" + ep.number : (ep.title || "Épisode"));
+    const pubOf = (ep) => {
+      const sent = Object.values(ep.posts).map((p) => Date.parse(p.sent_at)).filter(Number.isFinite);
+      return sent.length ? Math.min(...sent) : null;
+    };
+
+    // Alertes en cours, sur les 3 derniers jours et à venir : un post supprimé
+    // il y a trois semaines n'est plus une alerte, c'est de l'historique.
+    const alerts = [];
+    for (const ep of list) for (const [net, netLabel] of PILOT_NETWORKS) {
+      const p = ep.posts[net];
+      if (!p) continue;
+      const due = Date.parse(p.due_at);
+      const current = !Number.isFinite(due) || due >= now - 3 * PILOT_DAY;
+      if (current && p.status === "error") alerts.push({ sev: "alert", text: `${label(ep)} sur ${netLabel} : échec de publication` });
+      if (current && p.status === "missing") alerts.push({ sev: "alert", text: `${label(ep)} sur ${netLabel} : supprimé de Buffer` });
+      if (p.status === "sent") {
+        const s = pilotSeries(p);
+        const last = s[s.length - 1];
+        // 0 vue CONSTATÉE (un relevé au moins 12 h après la mise en ligne),
+        // jamais déduite d'une collecte en retard.
+        if (s.length >= 2 && last[1] === 0 && last[0] - s[0][0] >= 12 * PILOT_HOUR && now - s[0][0] <= 3 * PILOT_DAY) {
+          alerts.push({ sev: "alert", text: `${label(ep)} sur ${netLabel} : 0 vue après ${Math.round((last[0] - s[0][0]) / PILOT_HOUR)} h` });
+        }
+      }
+    }
+    const updated = Math.max(0, ...rows.map((p) => Date.parse(p.updated_at) || 0));
+    if (updated && now - updated > 36 * PILOT_HOUR) {
+      alerts.push({ sev: "warn", text: `Dernière collecte ${frWhen(updated, now)} : les chiffres sont figés depuis` });
+    }
+
+    // Stock : épisodes encore programmés, et date du dernier post.
+    const pending = rows.filter((p) => PILOT_PENDING.includes(p.status) && Date.parse(p.due_at) > now);
+    const lastDue = pending.length ? Math.max(...pending.map((p) => Date.parse(p.due_at))) : null;
+    const aheadDays = lastDue == null ? null
+      : Math.round((localDayStart(localDayIso(lastDue)) - localDayStart(localDayIso(now))) / PILOT_DAY);
+    if (lastDue == null) alerts.push({ sev: "warn", text: "Plus aucun post programmé" });
+    else if (aheadDays <= 2) alerts.push({ sev: "warn", text: `Programmé jusqu'à ${pilotDayWord(lastDue, now)} seulement : il faut programmer la suite` });
+    const queue = lastDue == null ? null : {
+      episodes: new Set(pending.map((p) => p.episode || p.post_id)).size,
+      posts: pending.length,
+      last_at: new Date(lastDue).toISOString(),
+      last_label: pilotDayWord(lastDue, now),
+      ahead_days: aheadDays,
+    };
+
+    // Verdict : le dernier épisode publié depuis au moins 12 h (« celui d'hier »).
+    const live = list.map((ep) => ({ ep, t: pubOf(ep) })).filter((x) => x.t != null).sort((a, b) => b.t - a.t);
+    const target = live.find((x) => x.t <= now - 12 * PILOT_HOUR) || null;
+    let verdict = null;
+    if (target) {
+      const nets = [];
+      for (const [net, netLabel] of PILOT_NETWORKS) {
+        const p = target.ep.posts[net];
+        if (!p) continue;
+        if (p.status !== "sent") {
+          nets.push({ id: net, label: netLabel, status: p.status, status_label: PILOT_STATUS_LABEL[p.status] || p.status,
+                      views: null, window: null, partial: false, trend: null, median: null, zero: false });
+          continue;
+        }
+        const s = pilotSeries(p);
+        const sent = s.length ? s[0][0] : Date.parse(p.sent_at);
+        const age = now - sent;
+        const full = age >= PILOT_DAY;
+        const v = pilotViewsAt(s, full ? sent + PILOT_DAY : now);
+        // Repère : J+1 des trois épisodes précédents sur le même réseau.
+        const prev = live.filter((x) => x.t < target.t).map((x) => x.ep.posts[net])
+          .filter((q2) => q2 && q2.status === "sent")
+          .map((q2) => { const qs = pilotSeries(q2); return qs.length && now - qs[0][0] >= PILOT_DAY ? pilotViewsAt(qs, qs[0][0] + PILOT_DAY) : null; })
+          .filter((r) => r && !r.partial).slice(0, 3).map((r) => r.views);
+        const med = prev.length >= 2 ? pilotMedian(prev) : null;
+        let trend = null;
+        if (full && v && !v.partial && med != null) {
+          trend = med === 0 ? (v.views > 0 ? "up" : "flat")
+            : v.views >= med * 1.3 ? "up" : v.views <= med * 0.7 ? "down" : "flat";
+        }
+        nets.push({
+          id: net, label: netLabel, status: "sent", status_label: PILOT_STATUS_LABEL.sent,
+          views: v ? v.views : null,
+          window: !v ? "pas encore relevé" : !full ? `en ${Math.max(1, Math.round(age / PILOT_HOUR))} h` : v.partial ? "au dernier relevé" : "à J+1",
+          partial: !full || !!(v && v.partial),
+          trend, median: med,
+          zero: !!(v && v.views === 0 && v.at - sent >= 12 * PILOT_HOUR),
+        });
+      }
+      verdict = { label: label(target.ep), title: target.ep.title, when: pilotDayWord(target.t, now), nets };
+    }
+    return { verdict, alerts, queue, updated_at: updated ? new Date(updated).toISOString() : null };
+  }
+
+  // Carte « Jobs » : rien à afficher s'il n'y a ni offre à trancher ni
+  // candidature en souffrance (ou si les comptages ont échoué).
+  function buildPilotJobs(raw, nowMs){
+    if (!raw) return null;
+    const decide = Number.isFinite(raw.decide) ? raw.decide : null;
+    const stale = Number.isFinite(raw.stale) ? raw.stale : null;
+    if (!(decide > 0) && !(stale > 0)) return null;
+    const scanDate = (raw.scan && raw.scan.scan_date) || null;
+    const scanAge = localDayDiff(scanDate, nowMs);
+    return {
+      decide, stale,
+      since_label: raw.fallback || !Number.isFinite(raw.since) ? "sur 7 jours"
+        : "depuis ta dernière visite, " + frWhen(raw.since, nowMs),
+      scan_label: !scanDate ? null
+        : "Dernier scan " + (scanAge === 0 ? "aujourd'hui" : scanAge === 1 ? "hier" : frDay(scanDate, { weekday: "long" })),
+    };
+  }
+
+  // Carte « Ce soir » : à partir de 17 h (et jusqu'à 2 h), la proposition de
+  // la Médiathèque, par ses propres fonctions (mdtView.pickTonight).
+  const PILOT_TONIGHT_ROLES = { fresh: "Ça vient de sortir", resume: "Reprendre", discover: "Sortir du lot" };
+  function pilotIsEvening(nowMs){
+    const h = new Date(nowMs == null ? Date.now() : nowMs).getHours();
+    return h >= 17 || h < 2;
+  }
+  function buildPilotTonight(media, nowMs, budgetMin){
+    const now = nowMs == null ? Date.now() : nowMs;
+    const mv = window.mdtView;
+    if (!mv || !mv.pickTonight || !media || !pilotIsEvening(now)) return null;
+    const franchises = media.franchises || [];
+    if (!franchises.length) return null;
+    const progressById = new Map(), touchById = new Map();
+    for (const p of media.progress || []) {
+      progressById.set(p.entry_id, p.episodes_watched || 0);
+      touchById.set(p.entry_id, Date.parse(p.updated_at) || 0);
+    }
+    const byFranchise = new Map();
+    for (const e of media.entries || []) {
+      if (!byFranchise.has(e.franchise_id)) byFranchise.set(e.franchise_id, []);
+      byFranchise.get(e.franchise_id).push(e);
+    }
+    for (const l of byFranchise.values()) l.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    // Même assemblage que l'onglet : statut de la chaîne principale, mise de
+    // côté, dernier geste.
+    const cards = franchises.map((f) => {
+      const entries = byFranchise.get(f.id) || [];
+      const derived = mv.status(entries.filter((e) => e.in_main_chain), progressById, now);
+      const st = f.shelved ? Object.assign({}, derived, { id: "shelved", label: "Mis de côté" }) : derived;
+      const lastTouch = Math.max(Date.parse(f.added_at) || 0, ...entries.map((e) => touchById.get(e.id) || 0));
+      return { f, entries, st, lastTouch };
+    });
+    const picks = mv.pickTonight(cards, progressById, { budgetMin: budgetMin === undefined ? 60 : budgetMin }, now);
+    if (!picks || !picks.length) return null;
+    return {
+      headline: (mv.tonightHeadline && mv.tonightHeadline(picks, now)) || "Ce soir",
+      picks: picks.map((p) => ({
+        role: p.role,
+        role_label: PILOT_TONIGHT_ROLES[p.role] || p.role,
+        title: p.card.f.title_english || p.card.f.title_romaji || "?",
+        sub: [mv.nextEpLabel ? mv.nextEpLabel(p.entry, progressById.get(p.entry.id) || 0, now) : null,
+              p.runtime != null ? p.runtime + " min" : null].filter(Boolean).join(" · "),
+      })),
+    };
+  }
+
+  // Une date est-elle précise au jour ? `hint` = précision connue (IGDB :
+  // day, month, year, quarter, tbd). Sans indication, le 1er du mois et le
+  // 31 décembre sont des dates de remplissage : AniList complète un mois ou
+  // un jour manquant par 01, une année seule tombe au 31 décembre.
+  function pilotDayPrecise(iso, hint){
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    if (!m) return false;
+    if (hint) return hint === "day";
+    return m[3] !== "01" && !(m[2] === "12" && m[3] === "31");
+  }
+  function pilotCountdown(at, timed, nowMs){
+    const days = Math.round((localDayStart(localDayIso(at)) - localDayStart(localDayIso(nowMs))) / PILOT_DAY);
+    const hm = timed ? " " + frTime(at) : "";
+    if (days <= 0) return { days: 0, label: "aujourd'hui" + hm };
+    if (days === 1) return { days, label: "demain" + hm };
+    return { days, label: "dans " + days + " j" };
+  }
+
+  // Carte « Agenda » : une seule frise jeux + anime + films et séries, triée
+  // par date d'événement, dates précises au jour seulement.
+  function buildPilotAgenda(src, nowMs){
+    const now = nowMs == null ? Date.now() : nowMs;
+    const s = src || {};
+    const today0 = localDayStart(localDayIso(now));
+    const horizon = today0 + 180 * PILOT_DAY;
+    const franchises = new Map((s.franchises || []).map((f) => [f.id, f]));
+    const entries = new Map((s.entries || []).map((e) => [e.id, e]));
+    const items = [];
+    const seen = new Set();
+    const push = (it) => {
+      if (!Number.isFinite(it.at) || it.at < today0 || it.at > horizon || seen.has(it.key)) return;
+      seen.add(it.key);
+      items.push(it);
+    };
+    const titleOf = (e, f) => (e && (e.title_english || e.title_romaji)) || (f && (f.title_english || f.title_romaji)) || null;
+    const typeOf = (f) => (f && f.media_type) || "anime";
+    // 1. Prochains épisodes (horodatage exact). 2. Premières datées.
+    for (const e of s.entries || []) {
+      if (!e || e.kind === "manga") continue;
+      const f = franchises.get(e.franchise_id);
+      if (!f || f.shelved) continue;
+      // Une saison se lit sous le nom de la licence (« S2 · ép. 8 » en
+      // détail) ; un film garde son propre titre.
+      const fTitle = (e.kind === "movie" ? titleOf(e, f) : (f.title_english || f.title_romaji || titleOf(e, null))) || "?";
+      if (e.airing_status === "RELEASING" && e.next_episode_airing_at) {
+        const at = Date.parse(e.next_episode_airing_at);
+        push({ key: "e:" + e.id + ":" + localDayIso(at), kind: typeOf(f), title: fTitle, timed: true, at, target: "mediatheque",
+               detail: (e.kind === "season" && e.season_number ? "S" + e.season_number + " · " : "") + "ép. " + (e.next_episode_number || "?") });
+      } else if (e.airing_status === "NOT_YET_RELEASED" && e.start_date
+                 && pilotDayPrecise(e.start_date, String(e.source || "").startsWith("tmdb") ? "day" : null)) {
+        push({ key: "e:" + e.id + ":" + String(e.start_date).slice(0, 10), kind: typeOf(f), title: fTitle, timed: false,
+               at: localDayStart(e.start_date), target: "mediatheque", detail: e.kind === "movie" ? "film" : "première" });
+      }
+    }
+    // 3. Sorties détectées côté médias (même entrée, même jour : déjà listée).
+    for (const r of s.mediaReleases || []) {
+      if (!r || !r.event_date) continue;
+      const e = entries.get(r.entry_id);
+      const f = franchises.get(r.franchise_id) || (e && franchises.get(e.franchise_id));
+      if ((f && f.shelved) || (e && e.kind === "manga")) continue;
+      if (!pilotDayPrecise(r.event_date, e && String(e.source || "").startsWith("tmdb") ? "day" : null)) continue;
+      // event_date est figé à l'insertion (unicité entrée + type) : si la date de
+      // l'entrée a glissé depuis, l'événement est périmé et l'entrée elle-même
+      // (boucle précédente) porte la bonne date.
+      if (e && e.start_date && String(e.start_date).slice(0, 10) !== String(r.event_date).slice(0, 10)) continue;
+      // Le titre de l'événement porte un préfixe et la date (« Date annoncée :
+      // X ... 2026-12-11 ») : on préfère le titre de l'entrée ou de la licence.
+      const fallback = String(r.title || "").replace(/^[^:]{1,40}:\s*/, "").replace(/\s*\p{Pd}\s*\d{4}-\d{2}-\d{2}\s*$/u, "").trim();
+      push({ key: "e:" + (r.entry_id || r.id) + ":" + String(r.event_date).slice(0, 10), kind: typeOf(f),
+             title: (e && e.kind === "movie" ? titleOf(e, f) : titleOf(null, f) || titleOf(e, null)) || fallback || "?", timed: false,
+             at: localDayStart(r.event_date), target: "mediatheque",
+             detail: e && e.kind === "movie" ? "film" : r.event_type === "new_entry" ? "nouvelle saison" : "première" });
+    }
+    // 4. Jeux des licences suivies, à date annoncée au jour près.
+    for (const r of s.gameReleases || []) {
+      if (!r || !r.event_date || !["announced", "date_announced"].includes(r.event_type)) continue;
+      if (r.game_franchises && r.game_franchises.watched === false) continue;
+      const precision = (r.game_titles && r.game_titles.release_precision) || null;
+      // Date du titre d'abord : celle de l'événement est figée à l'insertion.
+      const when = (r.game_titles && r.game_titles.first_release_date) || r.event_date;
+      if (!pilotDayPrecise(when, precision)) continue;
+      const gv = window.gamesView;
+      const raw = (r.game_titles && r.game_titles.name) || r.title || "?";
+      push({ key: "g:" + (r.title_id || r.id) + ":" + String(when).slice(0, 10), kind: "game",
+             title: gv && gv.stripEventLabel ? gv.stripEventLabel(raw) : raw, timed: false,
+             at: localDayStart(when), target: "gaming", detail: "sortie" });
+    }
+    if (!items.length) return null;
+    items.sort((a, b) => a.at - b.at);
+    return {
+      total: items.length,
+      items: items.slice(0, 6).map((it) => Object.assign({}, it, pilotCountdown(it.at, it.timed, now), {
+        date_label: new Date(it.at).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }),
+      })),
+    };
+  }
+
+  // Première phrase d'un texte, coupée à un mot entier au-delà de `max`.
+  function firstSentence(text, max){
+    const t = String(text || "").trim();
+    const m = t.match(/^[\s\S]*?[.!?…](?=\s|$)/);
+    let out = m ? m[0] : t;
+    const lim = max || 160;
+    if (out.length > lim) out = out.slice(0, lim).replace(/\s+\S*$/, "") + "…";
+    return out;
+  }
+  // Carte « Miroir » : le dernier miroir s'il a du contenu (62 lignes sur 203
+  // sont le gabarit « Journée silencieuse ») et s'il a moins de trois jours.
+  function buildPilotMirror(row, nowMs){
+    if (!row || !row.summary_html) return null;
+    const text = stripHtml(row.summary_html);
+    if (!text || /^journ[ée]e silencieuse/i.test(text)) return null;
+    const age = localDayDiff(row.mirror_date, nowMs);
+    if (age == null || age < 0 || age > 2) return null;
+    return {
+      date: row.mirror_date,
+      label: age === 0 ? "Miroir de ce soir" : age === 1 ? "Miroir d'hier soir" : "Miroir d'avant-hier",
+      teaser: firstSentence(text, 160),
+      text,
+      html: row.summary_html,
+      written: row.generated_at ? frWhen(row.generated_at, nowMs) : null,
+    };
   }
 
   // ── Tier 2 loaders — lazy, per panel ─────────────────────
@@ -1395,44 +1936,39 @@
     async veille(){ return once("veille_articles", () => loadRecentArticles(30)); },
     async claude(){ return once("claude_articles", () => q("articles", "section=eq.claude&order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
     async wiki(){ return once("wiki_concepts", () => q("wiki_concepts", "order=mention_count.desc&limit=200")); },
-    async recos(){ return once("recos", () => q("learning_recommendations", "order=week_start.desc,target_axis&limit=30")); },
-    async challenges(){ return once("challenges", () => q("weekly_challenges", "order=week_start.desc&limit=20")); },
-    async challengeAttempts(){ return once("challenge_attempts", () => q("challenge_attempts", "order=completed_at.desc&limit=500")); },
-    async opps(){ return once("opps", () => q("weekly_opportunities", "order=week_start.desc&limit=40")); },
     async ideas(){ return once("ideas", () => q("business_ideas", "order=created_at.desc&limit=100")); },
     async strava(){ return once("strava", () => q("strava_activities", "order=start_date.desc&limit=300")); },
     async withings(){ return once("withings", () => q("withings_measurements", "order=measure_date.desc&limit=365").catch(() => [])); },
-    async music_scrobbles(){ return once("music_scrobbles", () => q("music_scrobbles", "order=scrobbled_at.desc&limit=200")); },
-    async music_stats(){ return once("music_stats", () => q("music_stats_daily", "order=stat_date.desc&limit=400")); },
-    async music_top(){ return once("music_top", () => q("music_top_weekly", "order=week_start.desc&limit=1000")); },
-    async music_loved(){ return once("music_loved", () => q("music_loved_tracks", "order=loved_at.desc&limit=40")); },
-    async music_genres(){ return once("music_genres", () => q("music_genre_weekly", "order=week_start.desc&limit=120")); },
-    async music_insights(){ return once("music_insights", () => q("music_insights_weekly", "order=week_start.desc&limit=12")); },
-    async music_discoveries(){
-      return once("music_discoveries", () =>
-        window.sb.rpc("music_discoveries", { p_window_days: 90, p_recent_days: 30 })
-          .catch((err) => {
-            console.error("[T2.music_discoveries] RPC failed:", err);
-            return [];
-          })
-      );
-    },
+    // Le relevé Steam LE PLUS RÉCENT, pas celui du jour UTC : le cron prévu à
+    // 05:30 UTC passe en pratique entre 13 h et 16 h UTC (novembre 2026), et
+    // `snapshot_date=eq.<aujourd'hui>` vidait l'onglet chaque matin (0 h sur
+    // 30 jours, toute la bibliothèque « jamais lancé »). Deux requêtes légères :
+    // la date du dernier relevé, puis ses lignes. La clé garde le jour : une
+    // session ouverte la veille relit le relevé suivant.
     async steam_snapshot(){
       const today = isoToday();
-      return once("steam_snapshot_" + today, () => q("steam_games_snapshot", `snapshot_date=eq.${today}&order=playtime_forever_minutes.desc.nullslast&limit=2000`));
-    },
-    async steam_stats(){ return once("steam_stats", () => q("gaming_stats_daily", "order=stat_date.desc&limit=180")); },
-    async steam_achievements(){ return once("steam_achievements", () => q("steam_achievements", "order=unlocked_at.desc&limit=50")); },
-    async steam_game_details(){ return once("steam_game_details", () => q("steam_game_details", "select=appid,name,genres,header_image_url,release_date&limit=2000")); },
-    async tft_rank_latest(){ return once("tft_rank_latest", () => q("tft_rank_history", "order=captured_at.desc&limit=1")); },
-    async tft_match_count(){
-      return once("tft_match_count", async () => {
-        try {
-          const rows = await q("tft_matches", "select=match_id&limit=1000");
-          return rows.length;
-        } catch (e) { return 0; }
+      return once("steam_snapshot_" + today, async () => {
+        const head = await q("steam_games_snapshot", "select=snapshot_date&order=snapshot_date.desc&limit=1");
+        const latest = head && head[0] && head[0].snapshot_date;
+        if (!latest) return [];
+        const rows = await q("steam_games_snapshot", `snapshot_date=eq.${latest}&order=playtime_forever_minutes.desc.nullslast&limit=2000`);
+        const gv = window.gamesView;
+        return (gv && gv.latestSnapshot) ? gv.latestSnapshot(rows).rows : (rows || []);
       });
     },
+    // Tout le cumul annuel ET les 90 jours du graphique : la limite de 180
+    // lignes d'avant le 2026-11-24 tronquait « Heures de jeu » dès que
+    // l'historique dépassait 180 jours (222 jours en base ce jour-là).
+    async steam_stats(){
+      return once("steam_stats", () => {
+        const today = isoToday();
+        const gv = window.gamesView;
+        const from = (gv && gv.statsWindowStart) ? gv.statsWindowStart(today, 90) : today.slice(0, 4) + "-01-01";
+        return q("gaming_stats_daily", `stat_date=gte.${from}&order=stat_date.desc&limit=1000`);
+      });
+    },
+    async steam_achievements(){ return once("steam_achievements", () => q("steam_achievements", "order=unlocked_at.desc&limit=50")); },
+    async steam_game_details(){ return once("steam_game_details", () => q("steam_game_details", "select=appid,name,genres,header_image_url,release_date&limit=2000")); },
     // Tracker jeux (lot 2). game_titles porte 451 lignes dont ~357 sont des
     // titres freres de collection : le filtrage en bibliotheque se fait dans
     // games-view.js::buildLibrary(), pas ici — le panel a besoin de TOUS les
@@ -1454,7 +1990,6 @@
       return once("game_releases", () =>
         q("game_releases", "acknowledged=eq.false&order=detected_at.desc&limit=200"));
     },
-    async weekly_analysis(){ return once("weekly_analysis_all", () => loadWeeklyAnalysis(30)); },
     // Deux requêtes plutôt qu'un `limit=300` trié par score.
     //
     // L'ancienne fenêtre unique masquait des offres actives : au 2026-08-17,
@@ -1465,17 +2000,24 @@
     // On ne peut pas se contenter de filtrer sur les statuts actifs : les
     // filtres « Clôturées » et « Tout » du panel (panel-jobs-radar.jsx) et le
     // prédicat sur `closed_at` s'appuient sur les lignes archivées. D'où la
-    // séparation — tout l'actif (142 lignes au 2026-08-17, plafond large de
-    // sécurité) et un échantillon des archivées, toujours trié par score.
+    // séparation : tout ce qui n'est pas archivé (150 lignes au 2026-11-24,
+    // plafond large de sécurité) et un échantillon des archivées, par score.
+    //
+    // « Tout sauf archived » et non une liste blanche : le 2026-11-06 la
+    // routine a écrit status='hot', hors contrat, et ces quatre hot leads ne
+    // se chargeaient jamais. transformJobRow ramène un statut inconnu à « new ».
+    // Un échec de lecture n'est pas une table vide : il remonte (écran
+    // d'erreur avec Réessayer) et sort du cache pour qu'une visite suivante relise.
     async jobs_all(){
-      return once("jobs_all", async () => {
-        const ACTIFS = "new,to_apply,applied,snoozed,interview,rejected,ghosted";
-        const [actives, archivees] = await Promise.all([
-          q("jobs", `select=*&status=in.(${ACTIFS})&order=score_total.desc.nullslast&limit=1000`),
+      const p = once("jobs_all", async () => {
+        const [vivantes, archivees] = await Promise.all([
+          q("jobs", "select=*&or=(status.neq.archived,status.is.null)&order=score_total.desc.nullslast&limit=1000"),
           q("jobs", "select=*&status=eq.archived&order=score_total.desc.nullslast&limit=300"),
         ]);
-        return [...(actives || []), ...(archivees || [])];
+        return [...(vivantes || []), ...(archivees || [])];
       });
+      p.catch(() => { if (cache.jobs_all === p) delete cache.jobs_all; });
+      return p;
     },
     // Écart entre ce que le marché exige et ce que porte le CV. Vue SQL
     // (sql/031_market_skill_gap.sql) : l'agrégat n'a pas sa place côté client,
@@ -1492,50 +2034,94 @@
       const since = new Date(Date.now() - 400 * 86400000).toISOString();
       return once("creator_readings", () => qAll("creator_post_readings",
         "select=post_id,read_at,views,reactions,comments,shares,saves,reach,impressions,follows,avg_watch_s,total_watch_min,engagement_rate" +
-        `&read_at=gte.${since}&order=read_at.asc`));
+        `&read_at=gte.${since}&order=read_at.asc,post_id.asc`));
     },
     async creator_audience(){ return once("creator_audience", () => q("creator_audience", "select=*&order=day.asc&limit=1000")); },
     async creator_live(){
       const since = new Date(Date.now() - 400 * 86400000).toISOString();
       return once("creator_live", () => qAll("creator_public_readings",
-        `select=post_id,read_at,views,likes,comments,shares,saves&read_at=gte.${since}&order=read_at.asc`));
+        `select=post_id,read_at,views,likes,comments,shares,saves&read_at=gte.${since}&order=read_at.asc,post_id.asc`));
+    },
+    // Idées d'épisodes de l'onglet : titres des 14 derniers jours des flux
+    // gaming et anime, et noms des licences suivies (jeux, anime, séries).
+    // Requêtes dédiées et légères (quatre colonnes renommées d'une lettre, au
+    // plus 3 000 titres par flux), jamais les chargeurs des onglets Veille (200
+    // lignes, toutes colonnes) ni ceux de Gaming et de la Médiathèque (synopsis,
+    // jaquettes). Appelé APRÈS le montage de l'onglet, hors loadPanel ; un
+    // échec n'est pas mis en cache.
+    async creator_ideas(){
+      const p = once("creator_ideas", async () => {
+        const since = new Date(Date.now() - 14 * 86400000).toISOString();
+        const sel = `select=t:title,u:url,s:source,d:date_published&date_published=gte.${since}&order=date_published.desc`;
+        const [games, anime, gameNames, mediaNames] = await Promise.all([
+          qAll("gaming_articles", sel, 3), qAll("anime_articles", sel, 3),
+          q("game_franchises", "select=name&limit=2000"),
+          q("media_franchises", "select=title_english,title_romaji&limit=1000"),
+        ]);
+        const articles = [...(games || []), ...(anime || [])]
+          .map((r) => ({ title: r.t, url: r.u, source: r.s, date_published: r.d }));
+        return { articles, licences: [...(gameNames || []), ...(mediaNames || [])], since, at: Date.now() };
+      });
+      p.catch(() => { if (cache.creator_ideas === p) delete cache.creator_ideas; });
+      return p;
     },
     async sport(){ return once("sport_articles", () => q("sport_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
     async gaming_news(){ return once("gaming_articles", () => q("gaming_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
     async anime(){ return once("anime_articles", () => q("anime_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
     async news(){ return once("news_articles", () => q("news_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
-    async media_franchises(){ return once("media_franchises", () => q("media_franchises", "select=*&order=added_at.desc&limit=500")); },
-    async media_entries(){ return once("media_entries", () => q("media_entries", "select=*&order=sort_order.asc&limit=5000")); },
-    async media_progress(){ return once("media_progress", () => q("media_progress", "select=*&limit=5000")); },
+    // Médiathèque : une lecture en ÉCHEC ne reste pas en cache (le `.catch`
+    // retire sa clé puis relance l'erreur). Sans ça, once() gardait la promesse
+    // rejetée et chaque retour sur l'onglet resservait la même panne jusqu'au
+    // rechargement de la page.
+    async media_franchises(){ return once("media_franchises", () => q("media_franchises", "select=*&order=added_at.desc&limit=500").catch((e) => { delete cache.media_franchises; throw e; })); },
+    async media_entries(){ return once("media_entries", () => q("media_entries", "select=*&order=sort_order.asc&limit=5000").catch((e) => { delete cache.media_entries; throw e; })); },
+    async media_progress(){ return once("media_progress", () => q("media_progress", "select=*&limit=5000").catch((e) => { delete cache.media_progress; throw e; })); },
     // « Avant l'épisode » — vocabulaire japonais des titres natifs.
-    async jp_words(){ return once("jp_words", () => q("jp_words", "select=*&order=sort_order.asc&limit=1000")); },
-    async jp_seen(){ return once("jp_seen", () => q("jp_seen", "select=*&limit=1000")); },
+    async jp_words(){ return once("jp_words", () => q("jp_words", "select=*&order=sort_order.asc&limit=1000").catch((e) => { delete cache.jp_words; throw e; })); },
+    async jp_seen(){ return once("jp_seen", () => q("jp_seen", "select=*&limit=1000").catch((e) => { delete cache.jp_seen; throw e; })); },
     async media_releases(){
       const from = new Date(Date.now() - 30 * 86400000).toISOString();
-      return once("media_releases", () => q("media_releases", `detected_at=gte.${from}&order=detected_at.desc&limit=100`));
+      return once("media_releases", () => q("media_releases", `detected_at=gte.${from}&order=detected_at.desc&limit=100`).catch((e) => { delete cache.media_releases; throw e; }));
     },
-    // Charge de la journée (réunions Outlook du jour), pour la seule accroche
-    // de la bande « Ce soir ». Une ligne, jamais bloquant : l'observer est
-    // local et peut n'avoir rien écrit aujourd'hui.
-    async activity_brief_today(){
-      const day = new Date().toISOString().slice(0, 10);
-      return once("activity_brief_today", () => q("activity_briefs", `date=eq.${day}&select=stats&limit=1`));
+    // Veille outils : tout le catalogue, page par page (643 fiches en
+    // novembre 2026, l'ancienne limite à 500 en cachait la fin de l'alphabet).
+    // `id` départage les ex aequo pour que les pages ne se chevauchent pas.
+    async veille_outils(){ return once("veille_outils", () => qAll("claude_veille", "order=run_date.desc.nullslast,created_at.desc,id.asc")); },
+    async claude_ecosystem(){ return once("claude_ecosystem", () => qAll("claude_ecosystem", "order=is_pinned.desc.nullslast,name.asc,id.asc")); },
+    async ai_landscape(){ return once("ai_landscape", () => qAll("ai_landscape", "order=is_pinned.desc.nullslast,name.asc,id.asc")); },
+    // Les 7 derniers scans RÉELS, quel que soit leur jour. L'ancien « scan du
+    // jour » cherchait scan_date = aujourd'hui alors que la routine ne tourne
+    // que lundi, mercredi et vendredi : 4 jours sur 7, l'en-tête retombait sur
+    // le stock entier. Seul le quota restant est lu dans `tendances`, dont la
+    // forme varie d'un run à l'autre.
+    async jobs_scans_recent(){
+      const p = once("jobs_scans_recent", () => q("job_scans",
+        "select=scan_date,raw_count,processed_count,hot_leads_count,created_at,quota_remaining:tendances->quota_remaining&order=scan_date.desc&limit=7"));
+      p.catch(() => { if (cache.jobs_scans_recent === p) delete cache.jobs_scans_recent; });
+      return p;
     },
-    async veille_outils(){ return once("veille_outils", () => q("claude_veille", "order=created_at.desc&limit=200")); },
-    async claude_ecosystem(){ return once("claude_ecosystem", () => q("claude_ecosystem", "order=is_pinned.desc.nullslast,name.asc&limit=500")); },
-    async ai_landscape(){ return once("ai_landscape", () => q("ai_landscape", "order=is_pinned.desc.nullslast,name.asc&limit=1000")); },
-    async jarvis_messages(){ return once("jarvis_messages", () => q("jarvis_conversations", "order=created_at.desc&limit=200")); },
-    async jarvis_facts(){ return once("jarvis_facts", () => q("profile_facts", "superseded_by=is.null&order=created_at.desc&limit=200")); },
-    async jobs_scan_today(){
-      const today = isoToday();
-      return once("jobs_scan_" + today, async () => {
-        const rows = await q("job_scans", `scan_date=eq.${today}&select=*`);
-        return rows[0] || null;
+    // Objections déjà formulées (« Pas pour moi ») pour le dossier « Préparer
+    // avec Claude » : quelques dizaines de lignes, dont une partie tombe hors
+    // de l'échantillon d'archivées chargé par jobs_all.
+    async jobs_verdicts(){
+      const p = once("jobs_verdicts", () => q("jobs",
+        "select=id,title,company,role_category,user_verdict_reason,user_verdict_at&user_verdict=eq.down&order=user_verdict_at.desc.nullslast&limit=100"));
+      p.catch(() => { if (cache.jobs_verdicts === p) delete cache.jobs_verdicts; });
+      return p;
+    },
+    // Bilan de campagne, chargé à la demande (jamais au montage) : toutes les
+    // offres en colonnes minimales et les ouvertures d'annonce (ADR-52).
+    // Tri complété par l'id : la pagination de qAll exige un ordre stable.
+    async jobs_campaign(){
+      const p = once("jobs_campaign", async () => {
+        const [rows, opens] = await Promise.all([
+          qAll("jobs", "select=id,title,role_category,first_seen_date,score_total,status,applied_at&order=first_seen_date.asc,id.asc"),
+          qAll("usage_events", "event_type=eq.jobs_action&payload->>action=eq.open&select=ts,job:payload->>job_id&order=ts.asc,id.asc", 10),
+        ]);
+        return { rows, opens };
       });
-    },
-    async jobs_scans_7d(){
-      const from = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
-      return once("jobs_scans_7d", () => q("job_scans", `scan_date=gte.${from}&select=*&order=scan_date.desc&limit=14`));
+      p.catch(() => { if (cache.jobs_campaign === p) delete cache.jobs_campaign; });
+      return p;
     },
   };
 
@@ -1552,7 +2138,7 @@
   // the target fields the transformer doesn't produce. Used by the
   // partial-transform panels (Forme, Gaming) where some sections have
   // no real-data counterpart yet. For panels with complete transformers
-  // (Music), prefer `replaceShape` below — it overwrites wholesale, so
+  // (Forme, Gaming, Creator), prefer `replaceShape` below, which overwrites wholesale, so
   // an empty real result doesn't leak fake data.
   function mergeInto(target, source){
     if (!target || !source || typeof source !== "object") return target;
@@ -1581,145 +2167,6 @@
     return target;
   }
 
-  // The Claude pipeline writes target_axis as a free-form slug
-  // (e.g. "agents_automation") that doesn't always match skill_radar.axis
-  // ("agents"). Canonicalise here so the sidebar filter actually works.
-  const RECO_AXIS_ALIASES = {
-    agents_automation: "agents",
-    agents_et_automatisation: "agents",
-    business_strategie: "business",
-    business_et_strategie: "business",
-    ethique_regulation: "ethics",
-    ethique_et_regulation: "ethics",
-    fondamentaux_llm: "llm_fundamentals",
-    fondamentaux_des_llm: "llm_fundamentals",
-    integration_code: "code_integration",
-    code_et_integration: "code_integration",
-    mlops_et_production: "mlops",
-    production_mlops: "mlops",
-    rag_et_donnees: "rag_data",
-    prompting: "prompt_engineering",
-    prompt_eng: "prompt_engineering",
-  };
-  function resolveAxisId(rawId, axesList){
-    if (!rawId) return rawId;
-    const normalised = String(rawId).toLowerCase().trim();
-    if ((axesList || []).some(a => a.id === normalised)) return normalised;
-    if (RECO_AXIS_ALIASES[normalised]) return RECO_AXIS_ALIASES[normalised];
-    // Fallback: longest-prefix match (e.g. "agents_foo" -> "agents").
-    const firstToken = normalised.split(/[_\s-]+/)[0];
-    const fuzzy = (axesList || []).find(a => a.id && (
-      a.id === firstToken || a.id.startsWith(firstToken) || firstToken.startsWith(a.id)
-    ));
-    return fuzzy ? fuzzy.id : normalised;
-  }
-
-  function transformRecos(rows, axes){
-    return (rows || []).map((r, i) => {
-      const rawAxisId = r.target_axis || r.axis || "prompting";
-      const axisId = resolveAxisId(rawAxisId, axes);
-      const ax = (axes || []).find(a => (a.axis || a.id) === axisId);
-      const duration_min = r.duration_min || (r.resource_type === "course" ? 240 : r.resource_type === "video" ? 45 : r.resource_type === "paper" ? 30 : 15);
-      const lvl = (r.difficulty || r.level || "intermediate").toLowerCase();
-      const level = lvl.startsWith("avance") || lvl === "advanced" ? "Avancé" : lvl.startsWith("debu") || lvl === "beginner" ? "Débutant" : "Intermédiaire";
-      const why = r.why || r.description || "";
-      return {
-        id: r.id || ("r" + i),
-        type: r.resource_type || r.type || "article",
-        priority: r.priority || (ax && Number(ax.score || 0) < 50 ? "must" : ax && Number(ax.score || 0) < 70 ? "should" : "nice"),
-        title: r.title || "",
-        source: r.source || r.resource_source || "—",
-        date_label: r.date_label || relTime(r.created_at) || "—",
-        date_h: r.date_h || 6,
-        duration_min,
-        level,
-        axis: axisId,
-        axis_label: ax ? (ax.axis_label || ax.label || axisId) : axisId,
-        why,
-        why_short: r.why_short || (why ? stripHtml(why).slice(0, 120) : ""),
-        xp: r.xp || Math.max(40, Math.min(200, duration_min * 3)),
-        tags: r.tags || [],
-        unread: !r.completed,
-        momentum: r.momentum || "standard",
-        url: r.resource_url || r.url || null,
-      };
-    });
-  }
-
-  function transformChallenges(rows){
-    return (rows || []).map((c, i) => ({
-      id: c.id || ("c" + i),
-      status: c.status === "completed" ? "done" : (c.status === "open" ? "open" : "recommended"),
-      title: c.title || "",
-      description: c.description || "",
-      axis: c.target_axis || "prompting",
-      axis_label: c.target_axis || "Défi",
-      difficulty: c.difficulty || "Intermédiaire",
-      duration: c.duration || "~1h",
-      xp: c.score_reward || 100,
-      score_percent: c.score_percent || null,
-      questions: c.questions || [],
-    }));
-  }
-
-  function transformWiki(rows){
-    const entries = (rows || []).map(c => ({
-      id: c.slug || c.id,
-      slug: c.slug,
-      title: c.name || c.slug,
-      category: c.category || "Autres",
-      kind: c.source && c.source.includes("perso") ? "perso" : "auto",
-      pinned: false,
-      tags: c.tags || [],
-      excerpt: stripHtml(c.summary_beginner || c.summary_intermediate || "").slice(0, 180),
-      updated: relTime(c.last_mentioned || c.updated_at),
-      read_count: c.mention_count || 0,
-      content_md: c.summary_intermediate || c.summary_beginner || "",
-    }));
-    const auto = entries.filter(e => e.kind === "auto").length;
-    const perso = entries.length - auto;
-    const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
-    const updated_this_week = (rows || []).filter(c => {
-      const d = new Date(c.last_mentioned || c.updated_at || 0).getTime();
-      return d && d >= weekAgo;
-    }).length;
-    return {
-      entries,
-      stats: { total: entries.length, auto, perso, updated_this_week },
-    };
-  }
-
-  function transformOpportunities(rows){
-    return (rows || []).map((o, i) => ({
-      id: o.id || ("o" + i),
-      title: o.usecase_title || o.title || "",
-      description: o.description || "",
-      scope: o.scope || "business",
-      urgency: o.urgency || "right_time",
-      effort: o.effort || "1m",
-      competition: o.competition || "med",
-      window: o.closes_at ? { closes_iso: o.closes_at, closes_in: relTime(o.closes_at) } : null,
-      followed: !!o.followed,
-      actor: o.source_actor || null,
-      next_step: o.next_step || "",
-      score: o.score || 0,
-      sources: o.sources || [],
-    }));
-  }
-
-  function transformIdeas(rows){
-    return (rows || []).map((i, idx) => ({
-      id: i.id || ("idea" + idx),
-      title: i.title || "",
-      description: i.description || "",
-      stage: i.stage || "seed",
-      category: i.sector || i.category || "business",
-      captured_at: i.created_at || new Date().toISOString(),
-      signals: i.signals || [],
-      notes: i.notes || "",
-    }));
-  }
-
   function transformProfile(rows){
     const kv = {};
     (rows || []).forEach(r => { if (r.key) kv[r.key] = r.value; });
@@ -1734,38 +2181,24 @@
     return Math.max(0, Math.round((today - d) / 86400000));
   }
 
-  // Ancienneté d'une candidature, et surtout : par rapport à QUOI.
-  //
-  // Trois sources, par ordre de fiabilité décroissante. La dernière —
-  // `last_seen_date` — ne dit PAS quand on a candidaté : c'est la dernière fois
-  // que JSearch a re-listé l'offre. Elle bouge à chaque scan. Les 32
-  // candidatures antérieures au 2026-08-17 n'ont aucune date de candidature
-  // enregistrée (voir sql/030), et il n'y avait rien d'honnête à backfiller.
-  // Le libellé change donc avec la source, pour ne jamais affirmer une date
-  // de candidature qu'on ne connaît pas.
-  function followupAge(j){
-    if (j.last_followup_at) {
-      const days = daysSinceDate(j.last_followup_at);
-      return { days, label: `relancé il y a ${days} j` };
-    }
-    if (j.applied_at) {
-      const days = daysSinceDate(j.applied_at);
-      return { days, label: `candidaté il y a ${days} j` };
-    }
-    const days = daysSinceDate(j.last_seen_date);
-    return { days, label: `vue il y a ${days} j — date de candidature inconnue` };
-  }
+  // (L'ancien followupAge a disparu le 2026-11-24 : les relances se calculent
+  // dans cockpit/lib/jobs-view.js, entre J+7 et J+21, sur les seules
+  // candidatures datées.)
 
   // The Cowork routine that writes jobs.rubric_justif has drifted into ~17
   // distinct shapes (legacy strings, FR variants, short-form `sen/sec/imp`,
   // structured `{max, just, score}` axes, single-line `redflag`/`reason`/…).
   // This normalizer collapses everything into [{axis: string, text: string}]
-  // with strings guaranteed — otherwise React crashes when an object slips
+  // with strings guaranteed: otherwise React crashes when an object slips
   // through to a text node (the 2026-05 incident).
+  // Depuis octobre 2026 : listes (calibrage, pénalités) jointes par « · »,
+  // booléens ignorés ici (un « plafond: false » n'est pas un texte).
   function pickAxisText(value){
     if (value == null) return "";
-    if (typeof value === "string") return value;
-    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (typeof value === "string") return value.trim();
+    if (typeof value === "number") return Number.isFinite(value) ? String(value) : "";
+    if (typeof value === "boolean") return "";
+    if (Array.isArray(value)) return value.map(pickAxisText).filter(Boolean).join(" · ");
     if (typeof value === "object") {
       // Structured axis: { score, max, just } or { score, just } or { text, just } …
       const justif = value.just || value.justification || value.text || value.reason || value.note || "";
@@ -1799,25 +2232,26 @@
 
     if (typeof rubric !== "object") return [];
 
-    // Object shape — try the 3 canonical axes (with FR + short variants).
+    // Object shape: the canonical axes with their FR and short variants. The
+    // 2026-11-06 run wrote s / sc / i / b / cap; earlier runs wrote plafond,
+    // penalties, veto or note next to (or instead of) the axes.
+    const first = (...vals) => vals.find(v => v !== undefined && v !== null && v !== "");
     const out = [];
-    const seniority = rubric.seniority ?? rubric.seniorite ?? rubric.sen;
-    const sector    = rubric.sector    ?? rubric.secteur   ?? rubric.sec;
-    const impact    = rubric.impact    ?? rubric.imp;
-    const bonus     = rubric.bonus;
-    const calibrage = rubric.calibrage ?? rubric.calibration;
-
-    const senText = pickAxisText(seniority);
-    const secText = pickAxisText(sector);
-    const impText = pickAxisText(impact);
-    const bonText = pickAxisText(bonus);
-    const calText = pickAxisText(calibrage);
-
-    if (senText) out.push({ axis: "Séniorité", text: senText });
-    if (secText) out.push({ axis: "Secteur",   text: secText });
-    if (impText) out.push({ axis: "Impact",    text: impText });
-    if (bonText) out.push({ axis: "Bonus",     text: bonText });
-    if (calText) out.push({ axis: "Calibrage", text: calText });
+    const push = (axis, value) => { const text = pickAxisText(value); if (text) out.push({ axis, text }); };
+    push("Séniorité", first(rubric.seniority, rubric.seniorite, rubric.sen, rubric.s));
+    push("Secteur",   first(rubric.sector, rubric.secteur, rubric.sec, rubric.sc));
+    push("Impact",    first(rubric.impact, rubric.imp, rubric.i));
+    push("Bonus",     first(rubric.bonus, rubric.b, rubric.bonus_details));
+    push("Calibrage", first(rubric.calibrage, rubric.calibration));
+    const plafond = [rubric.plafond, rubric.cap, rubric.plafond_pilotage_sans_ia]
+      .find(v => v !== undefined && v !== null && v !== "" && v !== false);
+    if (plafond === true) out.push({ axis: "Plafond", text: "appliqué" });
+    else if (typeof plafond === "number" || /^\d+(?:[.,]\d+)?$/.test(String(plafond ?? "").trim())) {
+      out.push({ axis: "Plafond", text: "plafonné à " + String(plafond).trim().replace(".", ",") });
+    } else push("Plafond", plafond);
+    push("Pénalités", first(rubric.penalties, rubric.penalty, rubric.penalites));
+    push("Veto", rubric.veto);
+    push("Note", rubric.note);
 
     if (out.length) return out;
 
@@ -1841,52 +2275,99 @@
     return [];
   }
 
+  // Salaire estimé : objet { min, max, target, currency, basis, rationale }
+  // en k€, ou null. La routine écrit aussi une simple chaîne depuis l'automne
+  // 2026 (« ~100-110k€ », « 36 600 - 88 500€/an », « 65-80k estime »,
+  // « NC ») : elle est lue, et son texte d'origine reste visible comme
+  // justification. Un montant en euros (120000) est ramené en k€.
+  function salaryK(v){
+    if (v == null || v === "") return null;
+    const n = Number(String(v).replace(",", "."));
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const k = n >= 1000 ? n / 1000 : n;
+    return k >= 10 && k <= 1000 ? Math.round(k * 10) / 10 : null;
+  }
+  function salaryCurrency(s){
+    const t = String(s || "").toLowerCase();
+    if (/\$|usd/.test(t)) return "USD";
+    if (/£|gbp/.test(t)) return "GBP";
+    if (/chf/.test(t)) return "CHF";
+    return "EUR";
+  }
+  function parseSalaryEstimate(src){
+    if (src == null) return null;
+    let est = null;
+    if (typeof src === "string") {
+      // \s couvre aussi les espaces insécables (fines comprises) : une seule passe.
+      const raw = src.replace(/\s+/g, " ").trim();
+      if (!raw) return null;
+      // Espaces de milliers d'abord (« 36 600 » → 36600), puis les nombres.
+      const compact = raw.replace(/(\d) (?=\d{3}\b)/g, "$1");
+      const nums = (compact.match(/\d+(?:[.,]\d+)?/g) || []).map(salaryK).filter(v => v != null).slice(0, 2);
+      if (!nums.length) return null;
+      const range = nums.length === 2;
+      est = {
+        min: range ? Math.min(nums[0], nums[1]) : null,
+        max: range ? Math.max(nums[0], nums[1]) : null,
+        target: range ? null : nums[0],
+        currency: salaryCurrency(raw),
+        basis: /~|estim|environ|approx/i.test(raw) ? "inferred" : null,
+        rationale: raw,
+      };
+    } else if (typeof src === "object" && !Array.isArray(src)) {
+      est = {
+        min: salaryK(src.min),
+        max: salaryK(src.max),
+        target: salaryK(src.target),
+        currency: typeof src.currency === "string" && src.currency.trim() ? src.currency.trim().toUpperCase() : "EUR",
+        basis: src.basis === "published" ? "published" : (src.basis === "inferred" ? "inferred" : null),
+        rationale: typeof src.rationale === "string" ? src.rationale.trim() : "",
+      };
+      if (est.min != null && est.max != null && est.min > est.max) { const t = est.min; est.min = est.max; est.max = t; }
+    }
+    if (!est || (est.min == null && est.max == null && est.target == null)) return null;
+    return est;
+  }
+
   function transformJobIntel(intel){
     if (!intel || typeof intel !== "object") return null;
 
-    // Salaire estimé (conservé) — accepte clés FR + EN.
-    const salarySrc = intel.salary_estimate || intel.estimation_salaire || null;
-    let salary_estimate = null;
-    if (salarySrc && typeof salarySrc === "object") {
-      const min = Number(salarySrc.min);
-      const max = Number(salarySrc.max);
-      const target = Number(salarySrc.target);
-      salary_estimate = {
-        min: Number.isFinite(min) ? min : null,
-        max: Number.isFinite(max) ? max : null,
-        target: Number.isFinite(target) ? target : null,
-        currency: salarySrc.currency || "EUR",
-        basis: salarySrc.basis === "published" ? "published" : "inferred",
-        rationale: salarySrc.rationale || "",
-      };
-      if (salary_estimate.min == null && salary_estimate.max == null && salary_estimate.target == null) {
-        salary_estimate = null;
-      }
-    }
+    // Salaire estimé : accepte clés FR + EN, objet ou chaîne.
+    const salary_estimate = parseSalaryEstimate(intel.salary_estimate ?? intel.estimation_salaire);
 
-    // Skills attendus (nouveau) — [{ name, on_cv }]. Accepte skills_required / skills,
-    // et tolère des strings nues (on_cv=false par défaut).
-    const skillsSrc = Array.isArray(intel.skills_required) ? intel.skills_required
-                    : Array.isArray(intel.skills) ? intel.skills : [];
-    const skills_required = skillsSrc
+    // Compétences attendues : [{ name, on_cv }]. on_cv vaut true (tenue),
+    // false (à acquérir) ou null : la routine a cité la compétence sans la
+    // comparer au profil (chaînes nues, ou toute la liste en une chaîne). Un
+    // drapeau absent n'est plus lu comme « à acquérir ».
+    let skillsSrc = intel.skills_required ?? intel.skills;
+    if (typeof skillsSrc === "string") skillsSrc = skillsSrc.split(/[,;\n•]+/);
+    const seenSkill = new Set();
+    const skills_required = (Array.isArray(skillsSrc) ? skillsSrc : [])
       .map(s => {
-        if (typeof s === "string") return s.trim() ? { name: s.trim(), on_cv: false } : null;
-        if (s && typeof s === "object") {
-          const name = typeof s.name === "string" ? s.name : (typeof s.label === "string" ? s.label : "");
-          return name.trim() ? { name: name.trim(), on_cv: s.on_cv === true } : null;
+        let name = "";
+        let on_cv = null;
+        if (typeof s === "string") name = s;
+        else if (s && typeof s === "object") {
+          name = typeof s.name === "string" ? s.name : (typeof s.label === "string" ? s.label : "");
+          on_cv = s.on_cv === true ? true : (s.on_cv === false ? false : null);
         }
-        return null;
+        name = name.replace(/\s+/g, " ").trim().slice(0, 80);
+        const key = name.toLowerCase();
+        if (!name || seenSkill.has(key)) return null;
+        seenSkill.add(key);
+        return { name, on_cv };
       })
       .filter(Boolean);
 
-    // Logo employeur (affichage) + provenance des skills (highlights vs description) — Jobs Radar v2.1.
-    const employer_logo = (typeof intel.employer_logo === "string" && intel.employer_logo.trim()) ? intel.employer_logo.trim() : null;
+    // Provenance des compétences (highlights vs description), Jobs Radar v2.1.
+    // Le logo employeur n'est plus lu : ses hôtes n'ont jamais été admis par la
+    // CSP (index.html), la carte affiche une pastille aux initiales.
     const skills_source = intel.skills_source === "highlights" ? "highlights"
                         : intel.skills_source === "description" ? "description" : null;
 
     // Rien d'exploitable → null (le guard `intel && (...)` masque la carte enrichie).
-    if (!salary_estimate && !skills_required.length && !employer_logo) return null;
-    return { salary_estimate, skills_required, skills_source, employer_logo };
+    if (!salary_estimate && !skills_required.length) return null;
+    return { salary_estimate, skills_required, skills_source };
   }
 
   // Charge à la demande des offres absentes de la fenêtre initiale, et les
@@ -1909,6 +2390,15 @@
     return added.length;
   }
 
+  // Statuts que l'onglet sait afficher. Tout autre statut redevient une offre
+  // à décider : « hot », écrit hors contrat par la routine le 2026-11-06, et
+  // « snoozed », sans réveil depuis le retrait de « Snoozer 7 jours ».
+  const JOB_STATUSES = ["new", "to_apply", "applied", "interview", "rejected", "ghosted", "archived"];
+  function normalizeJobStatus(s){
+    const v = typeof s === "string" ? s.trim().toLowerCase() : "";
+    return JOB_STATUSES.includes(v) ? v : "new";
+  }
+
   function transformJobRow(row){
     return {
       id: row.id,
@@ -1920,10 +2410,15 @@
       // « publiée il y a Xj » et reste null si l'API ne l'a pas fournie (~30% des cas).
       seen_days_ago: daysSinceDate(row.first_seen_date),
       posted_days_ago: row.posted_date ? daysSinceDate(row.posted_date) : null,
-      role_category: row.role_category || "produit",
-      company_stage: row.company_stage || "C",
-      pitch: row.pitch || "",
-      compensation: row.compensation || "",
+      // Valeurs brutes : NULL reste NULL. Plus de « Produit » ni de « Série C »
+      // inventés (39 offres ouvertes affichaient un stade fictif au
+      // 2026-11-21). Familles et stades lisibles, valeurs hors contrat
+      // comprises (rangs A/B, VETO, scale-up-tech…), viennent de
+      // cockpit/lib/jobs-view.js au rendu.
+      role_category: row.role_category || null,
+      company_stage: row.company_stage || null,
+      pitch: typeof row.pitch === "string" ? row.pitch.trim() : "",
+      compensation: typeof row.compensation === "string" ? row.compensation.trim() : "",
       score_total: Number(row.score_total) || 0,
       score_seniority: Number(row.score_seniority) || 0,
       score_sector: Number(row.score_sector) || 0,
@@ -1931,8 +2426,7 @@
       score_bonus: Number(row.score_bonus) || 0,
       rubric_justif: transformJobRubric(row.rubric_justif),
       intel: transformJobIntel(row.intel),
-      intel_depth: row.intel_depth || "none",
-      status: row.status || "new",
+      status: normalizeJobStatus(row.status),
       first_seen_date: row.first_seen_date,
       last_seen_date: row.last_seen_date,
       user_notes: row.user_notes || "",
@@ -1949,477 +2443,26 @@
     };
   }
 
-  function transformJobScan(todayScan, last7Scans, allJobs){
-    const MONTHS_FR_SCAN = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
-    const DAYS_FR_SCAN   = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
-    const today = new Date();
-    // 7-day volumes Mon→Sun for the current ISO week
-    const dayOfWeek = (today.getDay() + 6) % 7; // Mon=0
-    const monday = new Date(today); monday.setHours(0,0,0,0);
-    monday.setDate(today.getDate() - dayOfWeek);
-    const byDate = {};
-    (last7Scans || []).forEach(s => { if (s.scan_date) byDate[s.scan_date] = s; });
-    const volumes_7d = [];
-    for (let i = 0; i < 7; i++){
-      const d = new Date(monday); d.setDate(monday.getDate() + i);
-      const iso = d.toISOString().slice(0, 10);
-      volumes_7d.push(Number(byDate[iso]?.processed_count || 0));
-    }
-
-    // Category ratios from active jobs (new + to_apply + applied)
-    const activeJobs = (allJobs || []).filter(j => j.status !== "archived" && j.status !== "snoozed");
-    const totalActive = activeJobs.length || 1;
-    const CAT_DEF = [
-      { id: "produit", label: "Produit" },
-      { id: "rte",     label: "RTE" },
-      { id: "pgm",     label: "PgM" },
-      { id: "pjm",     label: "PjM" },
-      { id: "cos",     label: "CoS" },
-      { id: "em",      label: "EM" },
-    ];
-    const ratios_category = CAT_DEF.map(c => {
-      const count = activeJobs.filter(j => (j.role_category || "").toLowerCase() === c.id).length;
-      return { id: c.id, label: c.label, pct: Math.round(count / totalActive * 100) };
-    });
-
-    // Date label in French
-    const dLabel = `${DAYS_FR_SCAN[today.getDay()]} ${today.getDate()} ${MONTHS_FR_SCAN[today.getMonth()]}`;
-
-    // Actions — la routine distante en écrit parfois, sinon on les calcule.
-    //
-    // Normalisation obligatoire : la routine écrit `{note, job_id, company,
-    // priority}` alors que le panel lit `{id, kind, label, cta}`. Les deux
-    // schémas divergeaient en silence et les lignes se rendaient VIDES quand la
-    // routine en produisait vraiment. On accepte désormais les deux formes.
-    const rawActions = (todayScan && Array.isArray(todayScan.actions)) ? todayScan.actions : [];
-    let actions = rawActions.map((a, i) => ({
-      id: a.id || `scan-${i}-${a.job_id || ""}`,
-      job_id: a.job_id || null,
-      kind: a.kind || "apply",
-      label: a.label || a.note || `${a.company || "Offre"} — action à traiter`,
-      cta: a.cta || "Ouvrir",
-    }));
-
-    if (!actions.length) {
-      const stale = (allJobs || [])
-        // Relances : seulement les candidatures datées. Les candidatures
-        // d'avant le 2026-08-17 n'ont pas d'applied_at, et une partie n'était
-        // qu'une lecture d'annonce (ADR-52) : les relancer n'aurait aucun sens.
-        .filter(j => j.status === "applied" && j.applied_at)
-        .map(j => ({ j, age: followupAge(j) }))
-        .filter(x => x.age.days >= 10)
-        // Les plus anciennes d'abord : c'est l'ordre dans lequel on veut agir.
-        .sort((a, b) => b.age.days - a.age.days)
-        // Plafond relevé de 2 à 6. À 2, une liste de 30 candidatures en
-        // souffrance se vidait au rythme de deux par jour au mieux.
-        .slice(0, 6);
-      actions = stale.map(({ j, age }) => ({
-        id: "relance-" + j.id,
-        job_id: j.id,
-        kind: "apply",
-        label: `Relancer ${j.company} — ${j.title} (${age.label})`,
-        cta: "Relancer",
-      }));
-    }
-
-    return {
-      date_label: dLabel.charAt(0).toUpperCase() + dLabel.slice(1),
-      raw_count: Number(todayScan?.raw_count || 0),
-      processed_count: Number(todayScan?.processed_count || activeJobs.length),
-      hot_leads_count: Number(todayScan?.hot_leads_count || activeJobs.filter(j => Number(j.score_total) >= 7).length),
-      tendances: {
-        volumes_7d,
-        ratios_category,
-      },
-      actions,
-    };
-  }
-
-  // Build MUSIC_DATA shape from real Last.fm tables.
-  // Sources: music_scrobbles, music_stats_daily, music_top_weekly,
-  // music_loved_tracks, music_genre_weekly.
-  function transformMusic({ scrobbles, stats, top, loved, genres, newArtists }){
-    const now = new Date(); now.setHours(0,0,0,0);
-    const dayMs = 24 * 3600 * 1000;
-    const today = now.toISOString().slice(0, 10);
-    const inRange = (d, days) => {
-      const t = new Date(d + "T00:00:00").getTime();
-      return t >= (now.getTime() - days * dayMs);
-    };
-
-    // ── totals ─────────────────────────────
-    const statsArr = stats || [];
-    const sumScrobbles = (filter) => statsArr
-      .filter(s => filter(s.stat_date))
-      .reduce((a, s) => a + (Number(s.scrobble_count) || 0), 0);
-    const sumMinutes = (filter) => statsArr
-      .filter(s => filter(s.stat_date))
-      .reduce((a, s) => a + (Number(s.listening_minutes) || 0), 0);
-    const last7 = sumScrobbles(d => inRange(d, 7));
-    const last30 = sumScrobbles(d => inRange(d, 30));
-    const last180 = sumScrobbles(d => inRange(d, 180));
-    const todayStats = statsArr.find(s => s.stat_date === today);
-    const hours_today = Math.round(((todayStats?.listening_minutes || 0) / 60) * 10) / 10;
-    const hours_week = Math.round((sumMinutes(d => inRange(d, 7)) / 60) * 10) / 10;
-    const ytd_start = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
-    const ytd = statsArr
-      .filter(s => s.stat_date >= ytd_start)
-      .reduce((a, s) => a + (Number(s.scrobble_count) || 0), 0);
-
-    // ── streak ─────────────────────────────
-    // Consecutive days with scrobbles ending on today.
-    const dateSet = new Set(statsArr.filter(s => (s.scrobble_count || 0) > 0).map(s => s.stat_date));
-    let streak = 0;
-    for (let i = 0; i < 400; i++) {
-      const d = new Date(now); d.setDate(now.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
-      if (dateSet.has(iso)) streak++;
-      else if (i > 0) break;
-    }
-    // Longest streak across the full series.
-    let longest = 0, run = 0;
-    const sortedDates = statsArr.map(s => s.stat_date).filter(Boolean).sort();
-    for (let i = 0; i < sortedDates.length; i++) {
-      if (i === 0 || (new Date(sortedDates[i]) - new Date(sortedDates[i - 1])) / dayMs === 1) run++;
-      else run = 1;
-      if (run > longest) longest = run;
-    }
-
-    // ── top artists / tracks / albums ──────
-    // music_top_weekly categories: "artist", "track", "album".
-    const byCat = { artist: [], track: [], album: [] };
-    (top || []).forEach(r => {
-      const cat = r.category;
-      if (byCat[cat]) byCat[cat].push(r);
-    });
-    // music_top_weekly columns: week_start, category, item_name,
-    // secondary_name (artist for track/album rows), play_count, rank,
-    // image_url (added in migration 009, may be null on older rows).
-    const aggregateTop = (rows, weeks) => {
-      const cutoff = new Date(now); cutoff.setDate(now.getDate() - weeks * 7);
-      const cutoffIso = cutoff.toISOString().slice(0, 10);
-      const tally = {};
-      const imageByKey = {};
-      rows.filter(r => (r.week_start || "") >= cutoffIso).forEach(r => {
-        const key = r.item_name + "\u0001" + (r.secondary_name || "");
-        tally[key] = (tally[key] || 0) + (Number(r.play_count) || 0);
-        if (r.image_url && !imageByKey[key]) imageByKey[key] = r.image_url;
-      });
-      return Object.entries(tally)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 20)
-        .map(([key, count], i) => {
-          const [name, secondary] = key.split("\u0001");
-          return {
-            name, secondary, scrobbles: count, rank: i + 1, delta: 0,
-            image_url: imageByKey[key] || null,
-          };
-        });
-    };
-
-    // Fallback artists from raw scrobbles when weekly rollup is empty.
-    const scrobbleArtistTally = {};
-    (scrobbles || []).forEach(sc => {
-      const n = sc.artist_name;
-      if (n) scrobbleArtistTally[n] = (scrobbleArtistTally[n] || 0) + 1;
-    });
-    const scrobbleArtistsTop = Object.entries(scrobbleArtistTally)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([name, count], i) => ({ name, scrobbles: count, rank: i + 1, delta: 0 }));
-    const pickArtists = (weeks) => {
-      const fromWeekly = aggregateTop(byCat.artist, weeks);
-      return fromWeekly.length ? fromWeekly : scrobbleArtistsTop;
-    };
-    const artistsAllTime = aggregateTop(byCat.artist, 999);
-    const top_artists = {
-      "7d":  pickArtists(1),
-      "30d": pickArtists(4),
-      "6m":  pickArtists(26),
-      "all": artistsAllTime.length ? artistsAllTime : scrobbleArtistsTop,
-    };
-
-    // ── Deterministic color from a string ──
-    // Same artist/album always maps to the same pleasing dark tone, so
-    // album tiles look distinct even when cover art is missing.
-    const hashStr = (s) => {
-      let h = 0;
-      for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-      return Math.abs(h);
-    };
-    const tintFor = (s) => {
-      const h = hashStr(s || "x") % 360;
-      return `hsl(${h}, 38%, 22%)`;
-    };
-
-    // Build a track→image_url lookup from raw scrobbles (pipeline writes
-    // image_url per scrobble). Key is "track\u0001artist".
-    const scrobbleImages = {};
-    (scrobbles || []).forEach(sc => {
-      if (!sc.image_url) return;
-      const key = (sc.track_name || "") + "\u0001" + (sc.artist_name || "");
-      if (!scrobbleImages[key]) scrobbleImages[key] = sc.image_url;
-      // Also index by album+artist for album cover lookup.
-      if (sc.album_name) {
-        const aKey = "album\u0001" + sc.album_name + "\u0001" + (sc.artist_name || "");
-        if (!scrobbleImages[aKey]) scrobbleImages[aKey] = sc.image_url;
-      }
-    });
-
-    // Tracks — weekly rollup first, fallback on raw scrobbles.
-    const tracksFromWeekly = aggregateTop(byCat.track, 4).map((t, i) => ({
-      rank: i + 1,
-      title: t.name,
-      artist: t.secondary || "—",
-      plays: t.scrobbles,
-      duration: "",
-      image_url: t.image_url || scrobbleImages[(t.name || "") + "\u0001" + (t.secondary || "")] || null,
-    }));
-    const scrobbleTrackTally = {};
-    (scrobbles || []).forEach(sc => {
-      if (!sc.track_name) return;
-      const key = sc.track_name + "\u0001" + (sc.artist_name || "");
-      scrobbleTrackTally[key] = (scrobbleTrackTally[key] || 0) + 1;
-    });
-    const tracksFromScrobbles = Object.entries(scrobbleTrackTally)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([k, count], i) => {
-        const [title, artist] = k.split("\u0001");
-        return {
-          rank: i + 1,
-          title,
-          artist: artist || "—",
-          plays: count,
-          duration: "",
-          image_url: scrobbleImages[k] || null,
-        };
-      });
-    const top_tracks = tracksFromWeekly.length ? tracksFromWeekly : tracksFromScrobbles;
-
-    // Albums — weekly rollup, fallback on raw scrobbles with album_name.
-    const albumsFromWeekly = aggregateTop(byCat.album, 4).map((t, i) => ({
-      rank: i + 1,
-      title: t.name,
-      artist: t.secondary || "—",
-      plays: t.scrobbles,
-      year: "",
-      bg: tintFor((t.name || "") + (t.secondary || "")),
-      image_url: t.image_url || scrobbleImages["album\u0001" + (t.name || "") + "\u0001" + (t.secondary || "")] || null,
-    }));
-    const scrobbleAlbumTally = {};
-    (scrobbles || []).forEach(sc => {
-      if (!sc.album_name) return;
-      const key = sc.album_name + "\u0001" + (sc.artist_name || "");
-      scrobbleAlbumTally[key] = (scrobbleAlbumTally[key] || 0) + 1;
-    });
-    const albumsFromScrobbles = Object.entries(scrobbleAlbumTally)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 20)
-      .map(([k, count], i) => {
-        const [title, artist] = k.split("\u0001");
-        return {
-          rank: i + 1,
-          title,
-          artist: artist || "—",
-          plays: count,
-          year: "",
-          bg: tintFor(title + artist),
-          image_url: scrobbleImages["album\u0001" + k] || null,
-        };
-      });
-    const top_albums = albumsFromWeekly.length ? albumsFromWeekly : albumsFromScrobbles;
-
-    // ── daily_series ───────────────────────
-    // Chart: last 90 days, each day = { date, scrobbles, moving_avg }.
-    const daily90 = [];
-    for (let i = 89; i >= 0; i--) {
-      const d = new Date(now); d.setDate(now.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
-      const s = statsArr.find(x => x.stat_date === iso);
-      daily90.push({ date: iso, scrobbles: s?.scrobble_count || 0 });
-    }
-    for (let i = 0; i < daily90.length; i++) {
-      const from = Math.max(0, i - 6);
-      const slice = daily90.slice(from, i + 1);
-      const avg = slice.reduce((a, x) => a + x.scrobbles, 0) / slice.length;
-      daily90[i].moving_avg = Math.round(avg);
-    }
-
-    // ── heatmap (hour × weekday) ───────────
-    // Panel expects grid[0]=Sunday (it reorders [1..6,0] → Mon first).
-    const grid = Array.from({ length: 7 }, () => Array(24).fill(0));
-    (scrobbles || []).forEach(sc => {
-      if (!sc.scrobbled_at) return;
-      const d = new Date(sc.scrobbled_at);
-      const dow = d.getDay(); // 0=Sunday, 1=Monday…
-      const hr = d.getHours();
-      grid[dow][hr] += 1;
-    });
-
-    // ── genres_30d ─────────────────────────
-    // Panel shape (panel-musique.jsx): { label, share 0..1, color, change }.
-    // We also emit `name` as an alias — the hero line reads g.name.
-    const cutoff30 = new Date(now); cutoff30.setDate(now.getDate() - 30);
-    const cutoff30Iso = cutoff30.toISOString().slice(0, 10);
-    const genreTally = {};
-    (genres || []).filter(g => (g.week_start || "") >= cutoff30Iso).forEach(g => {
-      const key = g.genre || g.top_tag || "autres";
-      genreTally[key] = (genreTally[key] || 0) + (Number(g.scrobble_count) || 0);
-    });
-    const genreTotal = Object.values(genreTally).reduce((a, b) => a + b, 0) || 1;
-    const GENRE_COLORS = ["#3a1e2e","#2a3d2e","#1a2438","#1a2a2a","#3a2e1a","#2a1e38","#2e2a1e","#1e2e3a"];
-    const genres_30d = Object.entries(genreTally)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([name, count], i) => ({
-        name,
-        label: name,
-        scrobbles: count,
-        share: count / genreTotal,
-        pct: Math.round((count / genreTotal) * 100),
-        color: GENRE_COLORS[i % GENRE_COLORS.length],
-        change: 0,
-      }));
-
-    // ── now_playing ────────────────────────
-    // Always emit a safe placeholder so the hero never crashes on
-    // D.now_playing.album_art_hint when the DB is empty.
-    const latest = (scrobbles || [])[0];
-    let now_playing = {
-      track: "—",
-      artist: "—",
-      album: "",
-      ago: "",
-      started_at: "",
-      scrobble_count_track: 0,
-      scrobble_count_artist: 0,
-      loved: false,
-      image_url: null,
-      album_art_hint: "var(--tx)",
-      is_live: false,
-    };
-    if (latest) {
-      // Count total plays of this exact track + total plays of this artist
-      // across the 200-scrobble window we fetched.
-      let trackPlays = 0, artistPlays = 0;
-      (scrobbles || []).forEach(sc => {
-        if (sc.artist_name === latest.artist_name) artistPlays++;
-        if (sc.track_name === latest.track_name && sc.artist_name === latest.artist_name) trackPlays++;
-      });
-      const isLoved = (loved || []).some(l =>
-        (l.track_name || "").toLowerCase() === (latest.track_name || "").toLowerCase() &&
-        (l.artist_name || "").toLowerCase() === (latest.artist_name || "").toLowerCase()
-      );
-      // is_live left false by default — the frontend polling hook
-      // (useLiveNowPlaying) flips it to true when Last.fm reports the
-      // user as actively scrobbling right now.
-      const ageMs = Date.now() - new Date(latest.scrobbled_at).getTime();
-      now_playing = {
-        track: latest.track_name || "—",
-        artist: latest.artist_name || "—",
-        album: latest.album_name || "",
-        ago: relTime(latest.scrobbled_at),
-        started_at: relTime(latest.scrobbled_at),
-        scrobble_count_track: trackPlays,
-        scrobble_count_artist: artistPlays,
-        loved: isLoved,
-        image_url: latest.image_url || null,
-        album_art_hint: tintFor((latest.album_name || "") + (latest.artist_name || "x")),
-        is_live: ageMs < 6 * 60 * 1000, // optimistic — confirmed/overridden by live poll
-      };
-    }
-
-    // ── discoveries (nouveaux artistes 90 derniers jours) ──
-    // Panel shape: { artist, scrobbles, first_scrobble, genre, verdict, note }.
-    // Data source is the `music_discoveries` Supabase RPC which aggregates
-    // music_scrobbles server-side to find artists whose FIRST scrobble
-    // landed in the last 90 days. `newArtists` = RPC rows:
-    // { artist_name, first_scrobble, scrobbles_recent, scrobbles_total, image_url }.
-    const classifyVerdict = (plays) =>
-      plays >= 50 ? "accroché" : plays >= 15 ? "à creuser" : "abandonné";
-    const rpcDiscoveries = Array.isArray(newArtists) ? newArtists : [];
-    const discoveriesFromRpc = rpcDiscoveries.slice(0, 12).map(r => {
-      const first = r.first_scrobble ? new Date(r.first_scrobble) : null;
-      const daysAgo = first ? Math.max(1, Math.round((now.getTime() - first.getTime()) / dayMs)) : null;
-      const plays = Number(r.scrobbles_recent) || 0;
-      return {
-        artist: r.artist_name || "—",
-        scrobbles: plays,
-        first_scrobble: daysAgo != null ? `il y a ${daysAgo}j` : "—",
-        genre: "",
-        verdict: classifyVerdict(plays),
-        note: r.scrobbles_total && r.scrobbles_total > plays
-          ? `${r.scrobbles_total} plays au total`
-          : "",
-      };
-    });
-
-    // Fallback: if the RPC returned nothing (brand new DB, or pre-migration),
-    // use loved tracks so the section is at least meaningful.
-    const discoveriesFinal = discoveriesFromRpc.length ? discoveriesFromRpc : (loved || []).slice(0, 8).map(l => ({
-      artist: l.artist_name || l.artist || "—",
-      scrobbles: 0,
-      first_scrobble: relTime(l.loved_at),
-      genre: "",
-      verdict: "accroché",
-      note: l.track_name ? `Loved : ${l.track_name}` : "",
-    }));
-
-    // ── milestones (2026 YTD) ──
-    // Panel shape: { label, value, sub, progress? }.
-    const yearStart = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
-    const statsYtd = statsArr.filter(s => s.stat_date >= yearStart);
-    const scrobblesYtd = statsYtd.reduce((a, s) => a + (Number(s.scrobble_count) || 0), 0);
-    const minutesYtd = statsYtd.reduce((a, s) => a + (Number(s.listening_minutes) || 0), 0);
-    const hoursYtd = Math.round(minutesYtd / 60);
-    const daysElapsed = Math.max(1, Math.round((now.getTime() - new Date(yearStart + "T00:00:00").getTime()) / dayMs));
-    const avgHoursDay = (minutesYtd / 60 / daysElapsed);
-    // Unique artists YTD — approximated from weekly tops + raw scrobbles union.
-    const ytdArtists = new Set();
-    (byCat.artist || []).filter(r => (r.week_start || "") >= yearStart).forEach(r => r.item_name && ytdArtists.add(r.item_name));
-    (scrobbles || []).forEach(sc => { if (sc.artist_name) ytdArtists.add(sc.artist_name); });
-    // Albums played ≥5× — count distinct album_name in music_top_weekly with max play_count >= 5.
-    const albumMaxPlays = {};
-    (byCat.album || []).filter(r => (r.week_start || "") >= yearStart).forEach(r => {
-      const n = r.item_name;
-      if (!n) return;
-      const p = Number(r.play_count) || 0;
-      if (!(n in albumMaxPlays) || p > albumMaxPlays[n]) albumMaxPlays[n] = p;
-    });
-    const albumsMin5 = Object.values(albumMaxPlays).filter(p => p >= 5).length;
-    const topGenre = genres_30d[0]?.label || null;
-    const topGenrePct = genres_30d[0] ? Math.round(genres_30d[0].share * 100) : null;
-    const YTD_TARGET = 35000;
-    const milestones = [
-      {
-        label: "Scrobbles " + now.getFullYear(),
-        value: scrobblesYtd.toLocaleString("fr-FR"),
-        sub: `objectif ${YTD_TARGET.toLocaleString("fr-FR")}`,
-        progress: Math.min(1, scrobblesYtd / YTD_TARGET),
-      },
-      { label: "Artistes uniques", value: ytdArtists.size.toLocaleString("fr-FR"), sub: "YTD" },
-      { label: "Nouvelles découvertes", value: String(discoveriesFinal.length), sub: "nouveaux artistes" },
-      { label: "Albums écoutés ≥5×", value: String(albumsMin5), sub: "sur l'année" },
-      { label: "Heure d'écoute estimée", value: `${hoursYtd.toLocaleString("fr-FR")} h`, sub: `~${avgHoursDay.toFixed(1)}h / jour` },
-      topGenre
-        ? { label: "Genre dominant", value: topGenre, sub: `${topGenrePct}% du temps` }
-        : { label: "Genre dominant", value: "—", sub: "" },
-    ];
-
-    return {
-      now_playing,
-      totals: { last7, last30, last180: last180, all180: last180, ytd, hours_today, hours_week },
-      streaks: { current_daily: streak, longest_daily: longest, current_top_artist_weeks: 0 },
-      top_artists,
-      top_tracks,
-      top_albums,
-      daily_series: daily90,
-      heatmap: grid,
-      genres_30d,
-      discoveries: discoveriesFinal,
-      milestones,
-    };
+  // Les derniers scans réels, du plus ancien au plus récent, et le dernier à
+  // part. Un compteur absent reste null (« ? » à l'écran) et un zéro reste
+  // zéro : plus de repli sur le stock entier (`||`), qui affichait « 231
+  // triées aujourd'hui » un samedi sans scan. Les actions écrites par la
+  // routine (forme libre, jamais contractuelle) ne sont plus lues : les
+  // relances se calculent dans jobs-view.js.
+  function transformJobScan(scans){
+    const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v))) ? null : Number(v);
+    const rows = (Array.isArray(scans) ? scans : [])
+      .filter(s => s && /^\d{4}-\d{2}-\d{2}/.test(String(s.scan_date || "")))
+      .map(s => ({
+        date: String(s.scan_date).slice(0, 10),
+        raw: num(s.raw_count),
+        retained: num(s.processed_count),
+        hot: num(s.hot_leads_count),
+        quota: num(s.quota_remaining),
+        at: s.created_at || null,
+      }))
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    return { last: rows[0] || null, recent: rows.slice(0, 7).reverse() };
   }
 
   // Categorize a Strava sport_type into one of: "run" | "workout" | "other".
@@ -2786,11 +2829,11 @@
     return appid ? `https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/${appid}/library_600x900.jpg` : null;
   }
 
-  // Build GAMING_PERSO_DATA shape from Steam + TFT tables.
+  // Build GAMING_PERSO_DATA shape from Steam tables.
   // Produces the shape that panel-gaming.jsx reads. Backlog/abandonnés/top
   // all-time n'existent plus comme sections (remplacées par la bibliothèque
   // à statuts, lot 2) : ne pas les recalculer ici, personne ne les lit.
-  function transformGaming({ snapshot, stats, achievements, gameDetails, tftRank, tftMatchCount }){
+  function transformGaming({ snapshot, stats, achievements, gameDetails }){
     const now = Date.now();
     const dayMs = 24 * 3600 * 1000;
     const statsArr = stats || [];
@@ -2808,10 +2851,13 @@
 
     const games_owned = snap.length;
     const games_played = snap.filter(g => (g.playtime_forever_minutes || 0) > 0).length;
-    const completion_rate = games_owned > 0 ? Math.round((games_played / games_owned) * 100) : 0;
+    // Part des jeux possédés déjà lancés au moins une fois. S'appelait
+    // « taux de complétion » jusqu'au 2026-11-24 : il ne mesure aucune fin.
+    const launched_pct = games_owned > 0 ? Math.round((games_played / games_owned) * 100) : 0;
+    // Jour du relevé affiché (le plus récent, pas forcément celui du jour).
+    const snapshot_date = (snap[0] && snap[0].snapshot_date) || null;
 
-    // ── Profils plateformes (Steam réel + Riot réel ; PSN/Xbox marqués non connectés)
-    const tftRow = (tftRank && tftRank[0]) || null;
+    // ── Profils plateformes (Steam réel ; PSN/Xbox marqués non connectés)
     const profiles = [
       {
         platform: "Steam",
@@ -2855,23 +2901,6 @@
         since: "—",
         _placeholder: true,
       },
-      {
-        platform: "Riot (TFT)",
-        id: "riot",
-        handle: "Pipeline TFT",
-        color: "#151921",
-        accent: "#c89b3c",
-        games_owned: 1,
-        games_played: 1,
-        hours_total: 0,
-        rank: tftRow ? `${tftRow.tier} ${tftRow.rank || ""}`.trim() : "—",
-        lp: tftRow ? (tftRow.lp || 0) : 0,
-        games_season: tftMatchCount || 0,
-        top4_rate: tftRow && (tftRow.wins + tftRow.losses) > 0 ? tftRow.wins / (tftRow.wins + tftRow.losses) : 0,
-        win_rate: 0,
-        level: null,
-        since: "2019",
-      },
     ];
 
     // ── En cours : jeux Steam joués les 2 dernières semaines (top 4)
@@ -2904,25 +2933,6 @@
         status: "active",
       };
     });
-
-    // Si TFT a des matchs récents, l'ajouter en pin (utilisateur "ongoing")
-    if (tftRow && (tftMatchCount || 0) > 0) {
-      in_progress.push({
-        title: "Teamfight Tactics",
-        platform: "PC",
-        platform_id: "riot",
-        genre: "Auto-battler",
-        cover: "#151921",
-        cover_accent: "#c89b3c",
-        played_h: null,
-        rank: `${tftRow.tier} ${tftRow.rank || ""} · ${tftRow.lp || 0} LP`,
-        delta_lp_week: 0,
-        last_session: `${tftMatchCount} match${tftMatchCount > 1 ? "s" : ""} trackés`,
-        note: `Pipeline Riot live · W ${tftRow.wins || 0} / L ${tftRow.losses || 0}.`,
-        status: "active",
-        ongoing: true,
-      });
-    }
 
     // ── Daily sessions 90 jours pour la courbe d'activité
     const daily_sessions = [];
@@ -2963,34 +2973,29 @@
       date: relTime(a.unlocked_at),
     }));
 
-    // ── Milestones YTD réelles
-    const completedYTD = 0; // pas de signal "fini" en base
+    // ── Indicateurs de l'année. Sans barre de progression : l'« objectif
+    // 500 h » et le « depuis 2012 » d'avant le 2026-11-24 étaient des
+    // constantes de démonstration, réglées nulle part par l'utilisateur.
     const milestones = [
       {
-        label: "Heures de jeu YTD",
+        label: `Heures de jeu ${ytdStart.slice(0, 4)}`,
         value: `${Math.round(minutes_ytd / 60)}h`,
-        sub: `${statsArr.filter(s => s.stat_date >= ytdStart).length} jours mesurés`,
-        progress: Math.min(1, minutes_ytd / 60 / 500),
+        sub: `${statsArr.filter(s => s.stat_date >= ytdStart).length} jours mesurés cette année`,
       },
       {
         label: "Bibliothèque Steam",
         value: String(games_owned),
-        sub: `${games_played} jamais lancés exclus → ${completion_rate}% lancés`,
+        sub: `${games_owned - games_played} jamais lancé${games_owned - games_played > 1 ? "s" : ""} · ${launched_pct} % lancés`,
       },
       {
         label: "Heures cumulées Steam",
         value: `${Math.round(minutes_total_lib / 60).toLocaleString("fr-FR")}h`,
-        sub: "depuis 2012",
+        sub: "toute la bibliothèque",
       },
       {
         label: "Achievements Steam",
         value: String(ach.length),
         sub: ach.length === 0 ? "table vide — phase D du pipeline" : "débloqués trackés",
-      },
-      {
-        label: "TFT · rang actuel",
-        value: tftRow ? `${tftRow.tier} ${tftRow.rank || ""}`.trim() : "—",
-        sub: tftRow ? `${tftRow.lp || 0} LP · ${tftMatchCount || 0} matchs` : "pipeline pas encore lancé",
       },
       {
         label: "Sessions 30j",
@@ -3009,7 +3014,7 @@
       last7: +(minutes_7d / 60).toFixed(1),
       last30: +(minutes_30d / 60).toFixed(1),
       ytd: +(minutes_ytd / 60).toFixed(1),
-      completion_rate,
+      launched_pct,
     };
 
     return {
@@ -3020,12 +3025,11 @@
       genres_30d,
       recent_achievements,
       milestones,
+      snapshot_date,
       _meta: {
         snapshot_count: snap.length,
         achievements_count: ach.length,
         game_details_count: details.length,
-        tft_rank: tftRow,
-        tft_match_count: tftMatchCount,
       },
     };
   }
@@ -3246,77 +3250,6 @@
     });
   }
 
-  // ─── Jarvis transformers ──────────────────────────────────
-  // Conversations are stored oldest→newest chronologically but the
-  // query returns desc; we reverse and inject day-level "stamp" entries
-  // so the UI's existing stamp component keeps working.
-  function transformJarvisMessages(rows){
-    if (!rows || !rows.length) return [];
-    const chrono = rows.slice().reverse();
-    const out = [];
-    let lastStamp = null;
-    const DAY = 86400000;
-    chrono.forEach(r => {
-      const d = r.created_at ? new Date(r.created_at) : new Date();
-      const dayKey = d.toISOString().slice(0, 10);
-      if (dayKey !== lastStamp) {
-        const daysAgo = Math.floor((Date.now() - d.getTime()) / DAY);
-        const label = daysAgo === 0 ? "Aujourd'hui"
-          : daysAgo === 1 ? "Hier"
-          : daysAgo < 7 ? `Il y a ${daysAgo} jours`
-          : d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-        out.push({ kind: "stamp", label });
-        lastStamp = dayKey;
-      }
-      out.push({
-        kind: r.role === "user" ? "user" : "jarvis",
-        text: r.content || "",
-        ts: d.getTime(),
-        mode: r.mode || null,
-        id: r.id,
-      });
-    });
-    return out;
-  }
-
-  // fact_type → category mapping for the memory column.
-  const FACT_CATEGORY = {
-    context: "profil",
-    profile: "profil",
-    skill: "profil",
-    preference: "préférences",
-    opinion: "positions",
-    position: "positions",
-    goal: "projets",
-    project: "projets",
-    constraint: "contraintes",
-    interest: "intérêts",
-  };
-  function transformJarvisFacts(rows){
-    const pinned = (() => {
-      try { return JSON.parse(localStorage.getItem("jarvis-fact-pinned") || "{}"); }
-      catch { return {}; }
-    })();
-    return (rows || []).map(f => {
-      const category = FACT_CATEGORY[f.fact_type] || "profil";
-      const text = f.fact_text || "";
-      const label = (f.fact_type || "fait").replace(/^\w/, c => c.toUpperCase());
-      const learnedDate = f.created_at ? relTime(f.created_at) : "—";
-      const strength = f.confidence >= 0.85 ? "strong" : f.confidence >= 0.6 ? "medium" : "weak";
-      return {
-        id: f.id,
-        category,
-        label,
-        value: text.length > 240 ? text.slice(0, 240) + "…" : text,
-        source: f.source || "conversation",
-        learned: learnedDate,
-        strength,
-        pinned: !!pinned[f.id],
-        editable: true,
-      };
-    });
-  }
-
   function transformVeilleFeed(articles){
     const readMap = getReadMap();
     return (articles || []).map(a => {
@@ -3340,182 +3273,32 @@
 
   // Build HISTORY_DATA.days + totals from real articles + daily_briefs.
   // Shape: { days: [{ iso, days_ago, day_label, week, articles, signals_rising,
-  // jarvis_calls, intensity, pinned, macro, top, signals }], totals: {...} }
+  // intensity, pinned, macro, top, signals }], totals: {...} }
   // ─────────────────────────────────────────────────────────
   // transformStacks — builds the real STACKS_DATA shape from
-  // weekly_analysis rows (Claude), articles volume (Gemini
-  // proxy), and get_stack_stats() RPC (Supabase DB).
-  // GitHub stays with indicative placeholders (no public API).
+  // articles volume (Gemini proxy) and get_stack_stats() RPC
+  // (Supabase DB). GitHub stays with indicative placeholders
+  // (no public API). Plus de service Claude : aucun pipeline
+  // n'appelle l'API Anthropic depuis le retrait de l'analyse
+  // hebdo (ADR-58).
   // ─────────────────────────────────────────────────────────
-  function transformStacks({ weekly, articles30d, dbStats, todayArts, profileRows, gemUsage }){
-    const USD_TO_EUR = 0.92;
+  function transformStacks({ articles30d, dbStats, todayArts, profileRows, gemUsage }){
     const now = new Date();
     const isoNow = now.toISOString();
-    const dayOfMonth = now.getDate();
-    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const monthKey = isoNow.slice(0, 7);
-    const monthProgress = dayOfMonth / daysInMonth;
 
-    // Read manual balances stored in user_profile (stacks.* namespace).
-    // These let the user anchor real console data (Anthropic balance, credit
-    // granted, expiry) that the API doesn't expose publicly.
+    // Relevés saisis à la main dans user_profile (espace stacks.*) : ce que
+    // la console Google AI Studio montre et que son API n'expose pas.
     const profileKv = {};
     (profileRows || []).forEach(r => { if (r.key) profileKv[r.key] = r.value; });
-    const manual = {
-      balanceUsd: Number(profileKv["stacks.anthropic_balance_usd"] || NaN),
-      creditUsd: Number(profileKv["stacks.anthropic_credit_usd"] || NaN),
-      balanceUpdated: profileKv["stacks.anthropic_balance_updated_at"] || null,
-      creditExpires: profileKv["stacks.anthropic_credit_expires"] || null,
-    };
-    const hasManualBalance = Number.isFinite(manual.balanceUsd);
-    const hasManualCredit = Number.isFinite(manual.creditUsd);
 
-    const parseTokens = (r) => {
-      const t = r && r.tokens_used;
-      if (!t) return { cost_usd: 0, input: 0, output: 0, total: 0, calls: 0, runs: 0 };
-      const obj = typeof t === "string" ? (() => { try { return JSON.parse(t); } catch { return {}; } })() : t;
-      return {
-        cost_usd: Number(obj.cost_usd || 0),
-        input: Number(obj.input_tokens || 0),
-        output: Number(obj.output_tokens || 0),
-        total: Number(obj.total_tokens || 0),
-        calls: Number(obj.calls || 0),
-        runs: Number(obj.runs || 0),
-      };
-    };
-
-    // Build a 30-day series keyed by iso date. Fill zeros where
-    // no run happened (weekly pipeline → 1 datapoint per week).
+    // Axe des 30 derniers jours (clé = date ISO), base des séries Gemini,
+    // Supabase et GitHub.
     const seriesDays = [];
     for (let i = 29; i >= 0; i--) {
       const d = new Date(now); d.setDate(now.getDate() - i);
       seriesDays.push({ date: d.toISOString().slice(0, 10), value: 0 });
     }
-    const dayIndex = Object.fromEntries(seriesDays.map((d, i) => [d.date, i]));
-
-    // ── CLAUDE ────────────────────────────────────────────
-    let monthCostUsd = 0, monthInput = 0, monthOutput = 0, monthCalls = 0, monthRuns = 0;
-    let prevMonthCostUsd = 0;
-    let lastRunAt = null;
-    const prevMonthKey = (() => {
-      const d = new Date(now); d.setDate(1); d.setMonth(d.getMonth() - 1);
-      return d.toISOString().slice(0, 7);
-    })();
-    (weekly || []).forEach(r => {
-      const created = r.created_at || r.week_start || "";
-      const iso = created.slice(0, 10);
-      const tk = parseTokens(r);
-      if (iso && iso in dayIndex) seriesDays[dayIndex[iso]].value += tk.cost_usd * USD_TO_EUR;
-      const ymKey = created.slice(0, 7);
-      if (ymKey === monthKey) {
-        monthCostUsd += tk.cost_usd;
-        monthInput += tk.input;
-        monthOutput += tk.output;
-        monthCalls += tk.calls;
-        monthRuns += tk.runs;
-      } else if (ymKey === prevMonthKey) {
-        prevMonthCostUsd += tk.cost_usd;
-      }
-      if (!lastRunAt || (r.created_at && r.created_at > lastRunAt)) lastRunAt = r.created_at;
-    });
-    const claudeMonthEur = monthCostUsd * USD_TO_EUR;
-    const prevMonthEur = prevMonthCostUsd * USD_TO_EUR;
-    const claudeProjected = monthProgress > 0 ? claudeMonthEur / monthProgress : claudeMonthEur;
-    const claudeBudget = 10; // €/mois — soft cap réaliste vu l'usage actuel pipelines auto
-
-    // If the user entered a real balance from the console, derive an
-    // authoritative status from it (balance low = critical).
-    let claudeStatus;
-    if (hasManualBalance) {
-      claudeStatus = manual.balanceUsd < 1 ? "critical"
-        : manual.balanceUsd < 3 ? "warn"
-        : "safe";
-    } else {
-      claudeStatus = claudeProjected > claudeBudget ? "critical"
-        : claudeProjected > claudeBudget * 0.75 ? "warn"
-        : "safe";
-    }
-    const balanceQuota = hasManualBalance ? [{
-      label: "Solde Anthropic (console)",
-      unit: "$",
-      used: hasManualCredit ? +(manual.creditUsd - manual.balanceUsd).toFixed(2) : +(0).toFixed(2),
-      limit: hasManualCredit ? +manual.creditUsd.toFixed(2) : null,
-      raw_used: hasManualCredit
-        ? `$${(manual.creditUsd - manual.balanceUsd).toFixed(2)} dépensés · $${manual.balanceUsd.toFixed(2)} restants`
-        : `$${manual.balanceUsd.toFixed(2)} restants`,
-      reset: manual.creditExpires ? `expire ${manual.creditExpires}` : null,
-      type: hasManualCredit ? "budget" : "info",
-      critical_above: 0.85,
-    }] : [];
-    const claude = {
-      id: "claude",
-      service: "Claude API",
-      provider: "Anthropic",
-      plan: "Pay-as-you-go",
-      type: "paid",
-      color: "#d97757",
-      status: claudeStatus,
-      console_url: "https://console.anthropic.com/settings/usage",
-      last_used: lastRunAt ? relTime(lastRunAt) : "—",
-      manual_balance: hasManualBalance ? {
-        usd: manual.balanceUsd,
-        updated_at: manual.balanceUpdated,
-        credit_usd: hasManualCredit ? manual.creditUsd : null,
-        credit_expires: manual.creditExpires,
-      } : null,
-      quotas: [
-        ...balanceQuota,
-        {
-          label: "Coût pipelines auto · mois (weekly_analysis.py)",
-          unit: "€",
-          used: +claudeMonthEur.toFixed(3),
-          limit: null,
-          raw_used: `${claudeMonthEur.toFixed(3)} € (projeté ${claudeProjected.toFixed(2)} €)`,
-          type: "usage",
-        },
-        {
-          label: "Input tokens · pipelines auto",
-          unit: "tok",
-          used: monthInput,
-          limit: null,
-          raw_used: monthInput.toLocaleString("fr-FR"),
-          type: "usage",
-        },
-        {
-          label: "Output tokens · pipelines auto",
-          unit: "tok",
-          used: monthOutput,
-          limit: null,
-          raw_used: monthOutput.toLocaleString("fr-FR"),
-          type: "usage",
-        },
-        {
-          label: "Appels API · pipelines auto",
-          unit: "calls",
-          used: monthCalls,
-          limit: null,
-          type: "usage",
-        },
-      ],
-      breakdown: (weekly || []).slice(0, 6).map(r => {
-        const tk = parseTokens(r);
-        return {
-          label: "Semaine " + (r.week_start || "").slice(5),
-          calls: tk.calls,
-          tokens_in_M: +(tk.input / 1e6).toFixed(3),
-          tokens_out_M: +(tk.output / 1e6).toFixed(3),
-          cost: +(tk.cost_usd * USD_TO_EUR).toFixed(2),
-        };
-      }),
-      series_30d: seriesDays.map(d => ({ ...d, value: +d.value.toFixed(3) })),
-      series_unit: "€/jour",
-      rate_limits: {},
-      alerts: claudeStatus === "critical"
-        ? [{ level: "critical", text: "Projection " + claudeProjected.toFixed(2) + "€ > budget " + claudeBudget + "€" }]
-        : claudeStatus === "warn"
-        ? [{ level: "warn", text: "Projection " + claudeProjected.toFixed(2) + "€ approche du budget " + claudeBudget + "€" }]
-        : [],
-    };
 
     // ── GEMINI (real usage from gemini_api_calls if available, proxy fallback) ──
     const artsByDate = {};
@@ -3623,7 +3406,12 @@
       quotas: [
         ...gemManualQuotas,
         {
-          label: "Requêtes/jour · pipeline auto (proxy articles × 2)",
+          // Le libellé dit d'où vient le chiffre : il annonçait « proxy articles
+          // × 2 » même quand le compteur réel répondait, et ne disait rien
+          // quand il ne répondait pas.
+          label: gemReal
+            ? "Requêtes/jour · appels tracés par le pipeline"
+            : "Requêtes/jour · estimation (articles × 2), compteur indisponible",
           unit: "req",
           used: gemCallsToday,
           limit: gemLimit,
@@ -3675,12 +3463,19 @@
     };
 
     // ── SUPABASE (real DB stats from RPC) ─────────────────
-    const dbBytes = (dbStats && dbStats.db_size_bytes) || 0;
+    // Mesure indisponible (RPC en échec, droit retiré, réponse sans taille) :
+    // statut « unknown » et « mesure indisponible », jamais un « 0 MB (sain) »
+    // inventé. Jusqu'au 2026-11-24, un échec de get_stack_stats s'affichait
+    // comme une base saine et vide.
+    const dbBytesRaw = dbStats ? Number(dbStats.db_size_bytes) : NaN;
+    const dbMeasured = Number.isFinite(dbBytesRaw) && dbBytesRaw > 0;
+    const dbBytes = dbMeasured ? dbBytesRaw : 0;
     const dbMB = dbBytes / (1024 * 1024);
     const DB_LIMIT_MB = 500;
-    const topTables = (dbStats && dbStats.top_tables) || [];
-    const rowCounts = (dbStats && dbStats.row_counts) || {};
-    const sbStatus = dbMB > DB_LIMIT_MB * 0.90 ? "critical"
+    const topTables = (dbMeasured && dbStats.top_tables) || [];
+    const rowCounts = (dbMeasured && dbStats.row_counts) || {};
+    const sbStatus = !dbMeasured ? "unknown"
+      : dbMB > DB_LIMIT_MB * 0.90 ? "critical"
       : dbMB > DB_LIMIT_MB * 0.75 ? "warn"
       : "safe";
     const supabase = {
@@ -3692,9 +3487,10 @@
       color: "#3ecf8e",
       status: sbStatus,
       console_url: "https://supabase.com/dashboard/project/mrmgptqpflzyavdfqwwv",
-      last_used: dbStats && dbStats.generated_at ? relTime(dbStats.generated_at) : "à l'instant",
+      last_used: dbMeasured && dbStats.generated_at ? relTime(dbStats.generated_at)
+        : dbMeasured ? "à l'instant" : "–",
       quotas: [
-        {
+        dbMeasured ? {
           label: "Database size",
           unit: "MB",
           used: +dbMB.toFixed(1),
@@ -3702,6 +3498,14 @@
           type: "storage",
           warn_above: 0.75,
           critical_above: 0.90,
+        } : {
+          // Pas de barre (type info) : une jauge à 0 % serait un chiffre faux.
+          label: "Database size",
+          unit: "",
+          used: null,
+          limit: null,
+          raw_used: "mesure indisponible",
+          type: "info",
         },
         {
           label: "Monthly Active Users",
@@ -3711,30 +3515,27 @@
           reset: "1er du mois",
           type: "monthly",
         },
-        {
+        // Sans mesure, « 0 rows » serait un chiffre faux : la ligne disparaît.
+        ...(dbMeasured ? [{
           label: "Articles · rows",
           unit: "rows",
           used: rowCounts.articles || 0,
           limit: null,
           type: "usage",
-        },
-        {
-          label: "Memories vectors · rows",
-          unit: "rows",
-          used: rowCounts.memories_vectors || 0,
-          limit: null,
-          type: "usage",
-        },
+        }] : []),
       ],
       breakdown: topTables.slice(0, 8).map(t => ({
         label: t.table_name,
         size_mb: +(t.size_bytes / (1024 * 1024)).toFixed(2),
         rows: (t.estimated_rows || 0).toLocaleString("fr-FR"),
       })),
-      series_30d: seriesDays.map(d => ({ ...d, value: +(dbMB / 30).toFixed(3) })), // flat proxy
+      // Série vide sans mesure : le panneau masque alors la tendance.
+      series_30d: dbMeasured ? seriesDays.map(d => ({ ...d, value: +(dbMB / 30).toFixed(3) })) : [], // flat proxy
       series_unit: "MB (snapshot)",
       rate_limits: {},
-      alerts: sbStatus === "critical"
+      alerts: !dbMeasured
+        ? [{ level: "info", text: "Taille de la base : mesure indisponible (la lecture des statistiques a échoué). Rien ne permet de dire qu'elle est saine." }]
+        : sbStatus === "critical"
         ? [{ level: "critical", text: "DB à " + Math.round((dbMB / DB_LIMIT_MB) * 100) + "% du free tier. Penser purge ou Pro." }]
         : sbStatus === "warn"
         ? [{ level: "warn", text: "DB à " + Math.round((dbMB / DB_LIMIT_MB) * 100) + "% du free tier." }]
@@ -3765,19 +3566,21 @@
       alerts: [{ level: "info", text: "Pas d'API publique pour lire l'usage Actions — à vérifier dans github.com/settings/billing." }],
     };
 
-    const services = [claude, gemini, supabase, github];
+    const services = [gemini, supabase, github];
     const critical_count = services.filter(s => s.status === "critical").length;
     const warn_count = services.filter(s => s.status === "warn").length;
     const safe_count = services.filter(s => s.status === "safe").length;
+    const unknown_count = services.filter(s => s.status === "unknown").length;
     const paid_count = services.filter(s => s.type === "paid").length;
     const free_count = services.filter(s => s.type === "free").length;
-    const total_alerts = services.reduce((a, s) => a + (s.alerts?.length || 0), 0);
+    // Seules les alertes qui demandent un geste se comptent : l'information
+    // statique du bloc GitHub affichait « 1 alerte active » à vie.
+    const total_alerts = services.reduce((a, s) =>
+      a + ((s.alerts || []).filter(al => al.level === "critical" || al.level === "warn").length), 0);
     const critical_alerts = services.reduce((a, s) => a + (s.alerts?.filter(al => al.level === "critical").length || 0), 0);
 
     return {
       today: isoNow.slice(0, 10),
-      day_of_month: dayOfMonth,
-      days_in_month: daysInMonth,
       services,
       totals: {
         services_count: services.length,
@@ -3786,29 +3589,22 @@
         critical_count,
         warn_count,
         safe_count,
-        cost_mtd: +claudeMonthEur.toFixed(2),
-        cost_projected: +claudeProjected.toFixed(2),
-        cost_prev_month: +prevMonthEur.toFixed(2),
-        cost_delta_pct: prevMonthEur > 0
-          ? +(((claudeProjected - prevMonthEur) / prevMonthEur) * 100).toFixed(0)
-          : null,
-        cost_budget: claudeBudget,
+        unknown_count,
         total_alerts,
         critical_alerts,
       },
-      hero_sub: buildStacksHeroSub({ claude, supabase, gemini, claudeProjected, claudeBudget, dbMB, DB_LIMIT_MB }),
+      hero_sub: buildStacksHeroSub({ supabase, gemini, dbMB, DB_LIMIT_MB }),
     };
   }
 
-  function buildStacksHeroSub({ claude, supabase, gemini, claudeProjected, claudeBudget, dbMB, DB_LIMIT_MB }){
+  function buildStacksHeroSub({ supabase, gemini, dbMB, DB_LIMIT_MB }){
     const bits = [];
-    if (supabase.status === "critical") bits.push("Supabase à " + Math.round((dbMB / DB_LIMIT_MB) * 100) + "% du free tier");
+    if (supabase.status === "unknown") bits.push("Supabase DB : mesure indisponible");
+    else if (supabase.status === "critical") bits.push("Supabase à " + Math.round((dbMB / DB_LIMIT_MB) * 100) + "% du free tier");
     else if (supabase.status === "warn") bits.push("Supabase DB " + dbMB.toFixed(0) + " MB / " + DB_LIMIT_MB);
     else bits.push("Supabase DB " + dbMB.toFixed(0) + " MB / " + DB_LIMIT_MB + " (sain)");
 
     if (gemini.status !== "safe") bits.push("Gemini sous pression");
-    if (claude.status === "critical") bits.push("budget Claude dépassé");
-    else bits.push("Claude à " + Math.round((claudeProjected / claudeBudget) * 100) + "% du budget projeté");
 
     return bits.join(", ") + ".";
   }
@@ -3833,8 +3629,7 @@
       const d = (b.date || b.created_at || "").slice(0, 10);
       if (d) briefByDate[d] = b;
     });
-    // Aggregate usage_events per day (jarvis_calls + actions) if provided
-    const jarvisByDate = {};
+    // Aggregate usage_events per day (actions) if provided
     const actionsByDate = {};
     const ACTION_LABELS = {
       link_clicked: "Article consulté",
@@ -3846,9 +3641,6 @@
     ((extras && extras.usageEvents) || []).forEach(ev => {
       const d = (ev.ts || "").slice(0, 10);
       if (!d) return;
-      if (ev.event_type === "pipeline_triggered" && ev.payload?.pipeline === "jarvis") {
-        jarvisByDate[d] = (jarvisByDate[d] || 0) + 1;
-      }
       const label = ACTION_LABELS[ev.event_type];
       if (label) {
         if (!actionsByDate[d]) actionsByDate[d] = new Set();
@@ -3885,7 +3677,7 @@
     }
     // Last 60 days
     const days = [];
-    let streak = 0, stillStreak = true, totalArticles = 0, totalJarvis = 0, totalActions = 0;
+    let streak = 0, stillStreak = true, totalArticles = 0, totalActions = 0;
     let peakDay = null;
     for (let i = 0; i < 60; i++) {
       const d = new Date(today); d.setDate(today.getDate() - i);
@@ -3911,7 +3703,6 @@
       const dow = d.getDay();
       const isWeekend = dow === 0 || dow === 6;
       const intensity = classify(count);
-      const jarvisCalls = jarvisByDate[iso] || 0;
       const actions = actionsByDate[iso] ? Array.from(actionsByDate[iso]) : [];
       const weekStart = (function(){
         const t = new Date(d);
@@ -3939,7 +3730,6 @@
         week: "S" + String(isoWeek(d)).padStart(2, "0"),
         articles: count,
         signals_rising: risingByWeek[weekStart] || 0,
-        jarvis_calls: jarvisCalls,
         intensity,
         pinned: pinnedSet.has(iso),
         reading_time: intensity === "pic" ? "6 min" : intensity === "calme" ? "1 min" : "4 min",
@@ -3960,7 +3750,6 @@
         signals: daySignals,
         actions,
       };
-      totalJarvis += jarvisCalls;
       totalActions += actions.length;
       if (!peakDay || count > peakDay.articles) peakDay = dayEntry;
       days.push(dayEntry);
@@ -3971,7 +3760,6 @@
       totals: {
         total_days: days.length,
         total_articles: totalArticles,
-        total_jarvis_calls: totalJarvis,
         total_actions: totalActions,
         streak_days: streak,
         peak_day: peakDay,
@@ -4554,44 +4342,6 @@
         }
         return { articles };
       }
-      case "jarvis": {
-        const [rawMessages, rawFacts] = await Promise.all([T2.jarvis_messages(), T2.jarvis_facts()]);
-        if (window.JARVIS_DATA) {
-          if (rawMessages.length) {
-            window.JARVIS_DATA.messages = transformJarvisMessages(rawMessages);
-            const first = rawMessages[rawMessages.length - 1]; // oldest after desc fetch
-            const last = rawMessages[0];
-            const totalMs = first && last ? (new Date(last.created_at) - new Date(first.created_at)) : 0;
-            window.JARVIS_DATA.meta = {
-              ...(window.JARVIS_DATA.meta || {}),
-              first_conversation: first?.created_at?.slice(0, 10) || window.JARVIS_DATA.meta?.first_conversation,
-              total_messages: rawMessages.length,
-              total_hours: Math.max(1, Math.round(totalMs / 3600000)),
-              last_active: last?.created_at ? relTime(last.created_at) : "—",
-            };
-            const today = isoToday();
-            const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
-            const costToday = rawMessages
-              .filter(r => (r.created_at || "").slice(0, 10) === today)
-              .reduce((s, r) => s + (r.mode === "cloud" ? (r.tokens_used || 0) * 0.000004 : 0), 0);
-            window.JARVIS_DATA.stats = {
-              ...(window.JARVIS_DATA.stats || {}),
-              messages_today: rawMessages.filter(r => (r.created_at || "").slice(0, 10) === today).length,
-              messages_week: rawMessages.filter(r => (r.created_at || "") >= weekAgo).length,
-              cost_today_eur: Math.round(costToday * 100) / 100,
-              cost_budget_eur: window.JARVIS_DATA.stats?.cost_budget_eur ?? 3,
-            };
-          }
-          if (rawFacts.length) {
-            window.JARVIS_DATA.memory = transformJarvisFacts(rawFacts);
-            if (window.JARVIS_DATA.stats) {
-              window.JARVIS_DATA.stats.memory_items = rawFacts.length;
-              window.JARVIS_DATA.stats.memory_pinned = window.JARVIS_DATA.memory.filter(m => m.pinned).length;
-            }
-          }
-        }
-        return { messages: rawMessages, facts: rawFacts };
-      }
       case "news": {
         const articles = await T2.news();
         if (window.NEWS_DATA) {
@@ -4719,146 +4469,84 @@
         return { concepts };
       }
       case "signals": {
-        // Fetch full signal_tracking history (Tier 1 ne garde que le top courant)
-        // + wiki_concepts pour résoudre les catégories.
+        // Historique de la fenêtre (le démarrage ne garde qu'un échantillon)
+        // + wiki_concepts pour la catégorie et la date de première apparition.
+        // Base vide : état vide honnête, plus les signaux de démonstration.
         const [sigRows, wikiRows] = await Promise.all([
-          once("signals_full", () => q("signal_tracking", "order=week_start.desc,mention_count.desc&limit=500")),
+          loadSignalsHistory(),
           T2.wiki().catch(() => []),
         ]);
-        if (window.SIGNALS_DATA) {
-          window.SIGNALS_DATA._raw = sigRows;
-          const built = buildSignalsFromDB(sigRows, wikiRows);
-          if (built) Object.assign(window.SIGNALS_DATA, built);
-        }
+        hydrateSignalsData(sigRows, wikiRows);
         return { signals: sigRows, wiki: wikiRows };
       }
-      case "radar":
-      case "recos": {
-        const [recos] = await Promise.all([T2.recos()]);
+      case "radar": {
+        // Aucun fetch : skill_radar est lu en Tier 1. On reconstruit la forme
+        // à l'ouverture pour que le delta 30 j soit calculé au jour courant.
         const axes = raw.radarRows || [];
-        if (window.APPRENTISSAGE_DATA) {
-          if (axes.length) window.APPRENTISSAGE_DATA.radar = buildRadar(axes);
-          if (recos.length) {
-            window.APPRENTISSAGE_DATA.recos = transformRecos(recos, axes);
-          }
+        if (window.APPRENTISSAGE_DATA && axes.length) {
+          window.APPRENTISSAGE_DATA.radar = buildRadar(axes);
         }
-        return { recos, axes };
-      }
-      case "challenges": {
-        const [challenges, attempts] = await Promise.all([
-          T2.challenges(),
-          T2.challengeAttempts().catch(() => []),
-        ]);
-        if (window.CHALLENGES_DATA) {
-          window.CHALLENGES_DATA._raw = challenges;
-          window.CHALLENGES_DATA._attempts = attempts || [];
-          // Si la pipeline a écrit des challenges riches (mode + content),
-          // on remplace la fake data par le contenu réel (mode par mode).
-          // Sinon on garde la fake data comme fallback visuel.
-          const axes = (window.APPRENTISSAGE_DATA && window.APPRENTISSAGE_DATA.radar && window.APPRENTISSAGE_DATA.radar.axes) || [];
-          const theoryDB = (challenges || []).filter(c => c.mode === "theory" && c.content).map(r => mapWeeklyChallengeRow(r, axes));
-          const practiceDB = (challenges || []).filter(c => c.mode === "practice" && c.content).map(r => mapWeeklyChallengeRow(r, axes));
-          if (theoryDB.length)   window.CHALLENGES_DATA.theory   = theoryDB;
-          if (practiceDB.length) window.CHALLENGES_DATA.practice = practiceDB;
-          applyAttemptsToChallenges(window.CHALLENGES_DATA, attempts || []);
-        }
-        return { challenges, attempts };
-      }
-      case "opps": {
-        const opps = await T2.opps();
-        if (window.OPPORTUNITIES_DATA) {
-          window.OPPORTUNITIES_DATA._raw = opps;
-          // Collecte tous les IDs d'articles référencés (pas les URLs) pour
-          // les résoudre en un seul batch contre la table articles.
-          const articleIds = new Set();
-          (opps || []).forEach(o => {
-            (o.source_articles || []).forEach(s => {
-              const v = String(s);
-              if (v && !v.startsWith("http") && /^[0-9a-f-]{8,}/i.test(v)) articleIds.add(v);
-            });
-          });
-          let articleIndex = new Map();
-          if (articleIds.size > 0) {
-            try {
-              const idList = Array.from(articleIds).join(",");
-              const arts = await q("articles", `id=in.(${idList})&select=id,title,source,url,fetch_date&limit=200`);
-              (arts || []).forEach(a => articleIndex.set(String(a.id), a));
-            } catch (e) {
-              console.warn("[opps] article resolve failed", e);
-            }
-          }
-          const signals = window.SIGNALS_DATA?.signals || [];
-          const built = buildOpportunitiesFromDB(opps, signals, articleIndex);
-          if (built) Object.assign(window.OPPORTUNITIES_DATA, built);
-        }
-        return { opportunities: opps };
+        return { axes };
       }
       case "ideas": {
-        const ideas = await T2.ideas();
+        const [ideas, sigRows] = await Promise.all([
+          T2.ideas(),
+          // Suggestions et pastilles de signal lisent les signaux de la
+          // semaine : l'historique de la fenêtre, pas l'échantillon du
+          // démarrage. Jamais bloquant pour le Carnet.
+          window.SIGNALS_DATA && window.SIGNALS_DATA._source === "history"
+            ? Promise.resolve(null)
+            : loadSignalsHistory().catch(() => null),
+        ]);
+        if (sigRows) hydrateSignalsData(sigRows, (window.WIKI_DATA && window.WIKI_DATA._raw) || []);
         if (window.IDEAS_DATA) {
-          window.IDEAS_DATA._raw = ideas;
-          // Remplace la fake data par les vraies lignes DB.
-          // Garde les meta-fixes (categories, stages) qui décrivent le pipeline.
+          // Toujours remplacer, même par une liste vide : c'est l'état réel de
+          // la base. Seuls categories et stages (le cadre du Carnet) restent.
           const built = buildIdeasFromDB(ideas);
-          if (built) {
-            window.IDEAS_DATA.ideas = built.ideas;
-            window.IDEAS_DATA.stats = { ...(window.IDEAS_DATA.stats || {}), ...built.stats };
-          }
+          window.IDEAS_DATA._raw = Array.isArray(ideas) ? ideas : [];
+          window.IDEAS_DATA.ideas = built.ideas;
+          window.IDEAS_DATA.stats = built.stats;
+          window.IDEAS_DATA.updated = built.updated;
+          window.IDEAS_DATA.updated_iso = built.updated_iso;
         }
         return { ideas };
       }
       case "veille-outils": {
-        const [rows, ecoRows, panoRows] = await Promise.all([
-          T2.veille_outils(),
-          T2.claude_ecosystem().catch(() => []),
-          T2.ai_landscape().catch(() => []),
+        // Chaque table a son repli : une lecture en échec ne passe plus pour
+        // une liste vide (le panel l'annonce) et sa promesse rejetée ne reste
+        // pas en cache pour la session. Les trois en échec : erreur du panel.
+        const soft = (p, key) => p.then(
+          rows => ({ rows: Array.isArray(rows) ? rows : [], failed: false }),
+          () => { invalidateCache(key); return { rows: [], failed: true }; });
+        const [veille, eco, pano] = await Promise.all([
+          soft(T2.veille_outils(), "veille_outils"),
+          soft(T2.claude_ecosystem(), "claude_ecosystem"),
+          soft(T2.ai_landscape(), "ai_landscape"),
         ]);
-        if (!window.VEILLE_OUTILS_DATA) window.VEILLE_OUTILS_DATA = {};
-        const all = Array.isArray(rows) ? rows : [];
-        const summaryRow = all.find(r => r.category === "_summary") || null;
-        const items = all.filter(r => r.category !== "_summary");
-        const lastRun = items.reduce((max, r) => {
-          const d = r.run_date || r.created_at?.slice(0, 10) || "";
-          return d > max ? d : max;
-        }, "");
-        const byCategory = items.reduce((acc, r) => {
-          acc[r.category] = (acc[r.category] || 0) + 1;
-          return acc;
-        }, {});
-        window.VEILLE_OUTILS_DATA._raw = all;
-        window.VEILLE_OUTILS_DATA.items = items;
-        window.VEILLE_OUTILS_DATA.summary = summaryRow;
-        window.VEILLE_OUTILS_DATA.last_run = lastRun || null;
-        window.VEILLE_OUTILS_DATA.total = items.length;
-        window.VEILLE_OUTILS_DATA.by_category = byCategory;
-        window.VEILLE_OUTILS_DATA.ecosystem = Array.isArray(ecoRows) ? ecoRows : [];
-        window.VEILLE_OUTILS_DATA.panorama = Array.isArray(panoRows) ? panoRows : [];
-        return { items: rows, ecosystem: ecoRows, panorama: panoRows };
+        if (veille.failed && eco.failed && pano.failed) throw new Error("veille-outils : aucune des trois tables n'a pu être lue");
+        window.VEILLE_OUTILS_DATA = Object.assign(window.VEILLE_OUTILS_DATA || {},
+          buildVeilleOutils(veille.rows, eco.rows, pano.rows),
+          { _raw: veille.rows, failed: { veille: veille.failed, ecosystem: eco.failed, panorama: pano.failed } });
+        return { items: veille.rows, ecosystem: eco.rows, panorama: pano.rows };
       }
       case "profile": {
-        const [rows, facts, entitiesRows, history, commitments, uqs] = await Promise.all([
+        const [rows, history, commitments] = await Promise.all([
           raw.profileRows ? Promise.resolve(raw.profileRows) : q("user_profile", "order=key"),
-          q("profile_facts", "superseded_by=is.null&order=created_at.desc&limit=200").catch(() => []),
-          q("entities", "order=mentions_count.desc.nullslast&limit=80").catch(() => []),
           q("user_profile_history", "order=changed_at.desc&limit=60").catch(() => []),
           q("commitments", "archived_at=is.null&order=last_movement_at.asc").catch(() => []),
-          q("uncomfortable_questions", "order=asked_at.desc&limit=20").catch(() => []),
         ]);
         if (window.PROFILE_DATA) {
           window.PROFILE_DATA._values = transformProfile(rows);
           window.PROFILE_DATA._raw = rows;
-          window.PROFILE_DATA._facts = Array.isArray(facts) ? facts : [];
-          window.PROFILE_DATA._entities = Array.isArray(entitiesRows) ? entitiesRows : [];
           window.PROFILE_DATA._history = Array.isArray(history) ? history : [];
           window.PROFILE_DATA._commitments = Array.isArray(commitments) ? commitments : [];
-          window.PROFILE_DATA._uqs = Array.isArray(uqs) ? uqs : [];
           const maxUpdate = rows.reduce((max, r) => {
             const t = r.updated_at ? new Date(r.updated_at).getTime() : 0;
             return t > max ? t : max;
           }, 0);
           window.PROFILE_DATA._lastUpdated = maxUpdate ? new Date(maxUpdate).toISOString() : null;
         }
-        return { profile: rows, facts, entities: entitiesRows, history, commitments, uqs };
+        return { profile: rows, history, commitments };
       }
       case "perf": {
         const [activities, withings] = await Promise.all([
@@ -4875,34 +4563,13 @@
         }
         return { activities, withings };
       }
-      case "music": {
-        // Fail-hard version: if any of the 7 fetches throws, let the
-        // caller see it so the UI can surface an error instead of
-        // silently keeping the fake data.
-        const [scrobbles, stats, top, loved, genres, insights, newArtists] = await Promise.all([
-          T2.music_scrobbles(), T2.music_stats(), T2.music_top(),
-          T2.music_loved(), T2.music_genres(), T2.music_insights(),
-          T2.music_discoveries(),
-        ]);
-        // Always run the transformer. Even with every source empty, it
-        // produces a complete shape with zeros / empty arrays — that's
-        // the honest state of the DB. Leaving fake in place would lie.
-        const shape = transformMusic({ scrobbles, stats, top, loved, genres, newArtists });
-        if (window.MUSIC_DATA) {
-          replaceShape(window.MUSIC_DATA, shape);
-          window.MUSIC_DATA._raw = { scrobbles, stats, top, loved, genres, insights, newArtists };
-        }
-        return { scrobbles, stats, top, loved, genres, insights, newArtists };
-      }
       case "gaming": {
-        const [snapshot, stats, achievements, gameDetails, tftRank, tftMatchCount,
+        const [snapshot, stats, achievements, gameDetails,
                gTitles, gFranchises, gProgress, gReleases] = await Promise.all([
           T2.steam_snapshot(),
           T2.steam_stats(),
           T2.steam_achievements(),
           T2.steam_game_details().catch(() => []),
-          T2.tft_rank_latest().catch(() => []),
-          T2.tft_match_count().catch(() => 0),
           T2.game_titles().catch(() => []),
           T2.game_franchises().catch(() => []),
           T2.game_progress().catch(() => []),
@@ -4914,18 +4581,17 @@
           // Le tracker s'affiche meme sans snapshot Steam : un utilisateur
           // qui ne joue que sur console a une bibliotheque valide.
           if ((snapshot || []).length) {
-            const shape = transformGaming({ snapshot, stats, achievements, gameDetails, tftRank, tftMatchCount });
+            const shape = transformGaming({ snapshot, stats, achievements, gameDetails });
             replaceShape(window.GAMING_PERSO_DATA, shape);
           }
           window.GAMING_PERSO_DATA.games = games;
-          window.GAMING_PERSO_DATA._raw = { snapshot, stats, achievements, gameDetails, tftRank, tftMatchCount };
+          window.GAMING_PERSO_DATA._raw = { snapshot, stats, achievements, gameDetails };
         }
-        return { snapshot, stats, achievements, gameDetails, tftRank, tftMatchCount, games };
+        return { snapshot, stats, achievements, gameDetails, games };
       }
       case "stacks": {
         const from30 = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
-        const [weekly, articles30d, dbStats, todayArts, gemUsage] = await Promise.all([
-          T2.weekly_analysis(),
+        const [articles30d, dbStats, todayArts, gemUsage] = await Promise.all([
           once("stacks_articles_30d", () => q("articles", `fetch_date=gte.${from30}&select=id,fetch_date&order=fetch_date.desc&limit=5000`)).catch(() => []),
           window.sb.rpc("get_stack_stats").catch(() => null),
           once("articles_today", loadArticlesToday).catch(() => []),
@@ -4933,11 +4599,11 @@
         ]);
         const profileRows = (window.__COCKPIT_RAW && window.__COCKPIT_RAW.profileRows) || [];
         if (window.STACKS_DATA) {
-          const shape = transformStacks({ weekly, articles30d, dbStats, todayArts, profileRows, gemUsage });
+          const shape = transformStacks({ articles30d, dbStats, todayArts, profileRows, gemUsage });
           Object.assign(window.STACKS_DATA, shape);
-          window.STACKS_DATA._raw = { weekly, articles30d, dbStats, gemUsage };
+          window.STACKS_DATA._raw = { articles30d, dbStats, gemUsage };
         }
-        return { weekly, articles30d, dbStats, gemUsage };
+        return { articles30d, dbStats, gemUsage };
       }
       case "history": {
         // 60-day window of articles + daily briefs → rebuild HISTORY_DATA
@@ -4948,7 +4614,7 @@
           q("articles", `fetch_date=gte.${fromDate}&select=id,title,fetch_date,section,source,url,summary&order=fetch_date.desc&limit=2000`).catch(() => []),
           q("daily_briefs", `date=gte.${fromDate}&select=date,brief_html,article_count&order=date.desc&limit=60`).catch(() => []),
           q("usage_events", `ts=gte.${fromTs}&select=event_type,payload,ts&order=ts.desc&limit=5000`).catch(() => []),
-          q("signal_tracking", `week_start=gte.${fromDate}&select=term,week_start,mention_count,trend,delta&order=week_start.desc&limit=500`).catch(() => []),
+          q("signal_tracking", `week_start=gte.${fromDate}&select=term,week_start,mention_count,trend&order=week_start.desc&limit=500`).catch(() => []),
         ]);
         if (window.HISTORY_DATA && arts60.length) {
           const shape = transformHistory(arts60, briefs, { usageEvents, signals: signalsAll });
@@ -4959,70 +4625,83 @@
         }
         return { articles: arts60, briefs, usageEvents, signalsAll };
       }
-      case "signals": {
-        // SIGNALS_DATA may not exist; COCKPIT_DATA.signals holds Tier 1 data
-        return { signals: raw.signals || [] };
-      }
       case "jobs": {
-        const [allJobs, todayScan, last7Scans, skillGap] = await Promise.all([
-          T2.jobs_all().catch(() => []),
-          T2.jobs_scan_today().catch(() => null),
-          T2.jobs_scans_7d().catch(() => []),
+        // Jeton renouvelé avant de lire : après une veille, les en-têtes
+        // peuvent porter un jeton expiré (401), cf. sb.freshHeaders().
+        try { if (window.sb && typeof window.sb.freshHeaders === "function") await window.sb.freshHeaders(); } catch {}
+        const [allJobs, scans, skillGap, verdicts] = await Promise.all([
+          // PAS de catch ici : une lecture ratée doit afficher l'écran
+          // d'erreur avec « Réessayer », pas un onglet blanc et muet.
+          T2.jobs_all(),
+          T2.jobs_scans_recent().catch(() => []),
           // `catch` volontaire : la vue peut ne pas exister sur une base pas
           // encore migrée. Le bloc disparaît, le reste du panel fonctionne.
           T2.market_skill_gap().catch(() => []),
+          T2.jobs_verdicts().catch(() => []),
         ]);
-        // Hydrate JOBS_DATA only when Supabase returned real data. If the table
-        // is empty, leave window.JOBS_DATA undefined — the panel renders its
-        // own empty state (panel-jobs-radar.jsx:565 `if (!jobs) return null`).
-        if (allJobs?.length || todayScan) {
-          const offers = (allJobs || []).map(transformJobRow);
-          window.JOBS_DATA = window.JOBS_DATA || {};
-          window.JOBS_DATA.offers = offers;
-          window.JOBS_DATA.scan = transformJobScan(todayScan, last7Scans, offers);
-          window.JOBS_DATA.skillGap = Array.isArray(skillGap) ? skillGap : [];
-          window.JOBS_DATA._raw = { jobs: allJobs, todayScan, last7Scans };
-        }
-        return { jobs: allJobs, todayScan, last7Scans, skillGap };
+        // Toujours posé, même vide : une table réellement vide a son propre
+        // état à l'écran (« le radar n'a encore rien ramené »).
+        window.JOBS_DATA = {
+          offers: (allJobs || []).map(transformJobRow),
+          scan: transformJobScan(scans),
+          skillGap: Array.isArray(skillGap) ? skillGap : [],
+          verdicts: (Array.isArray(verdicts) ? verdicts : [])
+            .filter(v => v && v.id != null)
+            .map(v => ({
+              id: v.id,
+              title: v.title || "",
+              company: v.company || "",
+              role_category: v.role_category || null,
+              user_verdict_reason: v.user_verdict_reason || "",
+              user_verdict_at: v.user_verdict_at || null,
+            })),
+        };
+        return { jobs: allJobs, scans, skillGap };
       }
       case "mediatheque": {
-        const [franchises, entries, progress, releases, briefRows, jpWords, jpSeen] = await Promise.all([
-          T2.media_franchises().catch(() => []),
-          T2.media_entries().catch(() => []),
-          T2.media_progress().catch(() => []),
+        // Les trois tables cœur ne se replient PAS sur [] : une panne (jeton
+        // expiré au réveil, réseau, 5xx) s'affichait en bibliothèque vide,
+        // « Commence ta collection », sans message ni carte « Réessayer ». Ici,
+        // leur échec fait rejeter loadPanel : l'onglet montre la carte d'erreur
+        // de l'application et les données déjà affichées ne sont pas écrasées.
+        // Sorties et vocabulaire restent facultatifs.
+        // Jeton renouvelé d'abord s'il a expiré (PC ou iPhone sortis de veille) :
+        // sinon la carte « Réessayer » relancerait les mêmes 401.
+        try { if (window.sb && window.sb.freshHeaders) await window.sb.freshHeaders(); } catch (_) { /* on tente avec l'actuel */ }
+        const [franchises, entries, progress, releases, jpWords, jpSeen] = await Promise.all([
+          T2.media_franchises(),
+          T2.media_entries(),
+          T2.media_progress(),
           T2.media_releases().catch(() => []),
-          T2.activity_brief_today().catch(() => []),
           T2.jp_words().catch(() => []),
           T2.jp_seen().catch(() => []),
         ]);
-        // Ne module QUE la phrase d'accroche de « Ce soir », jamais le
-        // classement. Absente (observer éteint), la carte s'affiche à
-        // l'identique avec une formulation neutre.
-        const dayLoad = (briefRows && briefRows[0] && briefRows[0].stats
-          && briefRows[0].stats.meetings) || null;
         if (window.MEDIATHEQUE_DATA) {
           window.MEDIATHEQUE_DATA.franchises = franchises;
           window.MEDIATHEQUE_DATA.entries = entries;
           window.MEDIATHEQUE_DATA.progress = progress;
           window.MEDIATHEQUE_DATA.releases = releases;
-          window.MEDIATHEQUE_DATA.dayLoad = dayLoad;
           window.MEDIATHEQUE_DATA.jpWords = jpWords;
           window.MEDIATHEQUE_DATA.jpSeen = jpSeen;
         }
-        return { franchises, entries, progress, releases, dayLoad, jpWords, jpSeen };
+        return { franchises, entries, progress, releases, jpWords, jpSeen };
       }
       case "creator": {
+        // Jeton renouvelé d'abord s'il a expiré (onglet resté ouvert, PC en veille).
+        try { if (window.sb && typeof window.sb.freshHeaders === "function") await window.sb.freshHeaders(); } catch (_) { /* on tente avec l'actuel */ }
         const [episodes, posts, readings, live, audience] = await Promise.all([
           T2.creator_episodes(), T2.creator_posts(), T2.creator_readings(), T2.creator_live(), T2.creator_audience(),
         ]);
-        // Toujours remplacer la démo, même par des tables vides : c'est l'état réel de la base.
-        if (window.CREATOR_DATA) replaceShape(window.CREATOR_DATA, { episodes, posts, readings, live, audience, _demo: false });
+        // Toujours remplacer la démo, même par des tables vides : c'est l'état réel
+        // de la base. `ideas` n'existe qu'en démo : les vraies idées d'épisodes
+        // sont chargées par l'onglet après son montage (T2.creator_ideas).
+        if (window.CREATOR_DATA) replaceShape(window.CREATOR_DATA, { episodes, posts, readings, live, audience, ideas: null, _demo: false });
         return { episodes, posts, readings, live, audience };
       }
       default:
         // No Tier 2 work for this panel — return null so the App effect
         // can skip the dataVersion bump (avoids a cosmetic re-mount on
-        // Tier 1-only panels like brief/top/week/jarvis/search).
+        // Tier 1-only panels like brief/top/week/search).
         return null;
     }
   }
@@ -5031,9 +4710,9 @@
   // runs. The App-level effect uses this to decide whether to bump
   // dataVersion after loadPanel resolves.
   const TIER2_PANELS = new Set([
-    "updates", "claude", "wiki", "radar", "recos", "challenges", "opps", "ideas",
-    "profile", "perf", "music", "gaming", "stacks", "history", "jobs",
-    "sport", "gaming_news", "anime", "news", "jarvis", "signals",
+    "updates", "claude", "wiki", "radar", "ideas",
+    "profile", "perf", "gaming", "stacks", "history", "jobs",
+    "sport", "gaming_news", "anime", "news", "signals",
     "veille-outils", "mediatheque", "creator",
   ]);
 
@@ -5091,8 +4770,18 @@
     // shape builders re-exported for panels that want to rebuild parts live
     buildSignals, buildSignalsWeek, buildRadar, buildTop, buildMacro, buildWeek, buildStats,
     buildDateShape, buildUser, buildMorningCard,
-    applyAttemptsToChallenges, mapWeeklyChallengeRow, buildWikiFromConcepts, buildSignalsFromDB,
-    buildOpportunitiesFromDB, buildIdeasFromDB, transformProfile,
+    // Brief : sélection datée, liste du brief, poste de pilotage (home.jsx + tests)
+    loadArticlesToday, loadDailyPicks, loadSignals, isBriefError, extractBriefPoints, buildSelection,
+    loadPilotChannel, loadPilotJobs, loadPilotMedia, loadPilotReleases, loadPilotMirror,
+    buildPilotChannel, buildPilotJobs, buildPilotTonight, buildPilotAgenda, buildPilotMirror,
+    pilotSeries, pilotViewsAt, pilotDayPrecise, pilotIsEvening, parseContentRange,
+    localDayIso, localDayDiff, frWhen, firstSentence,
+    buildWikiFromConcepts, buildSignalsFromDB,
+    buildIdeasFromDB, transformProfile,
+    // Signaux, Carnet d'idées, Veille outils (panels + tests)
+    signalWeekAxis, signalSourceView, signalSourceTitles,
+    ideaFromRow, ideasUpdatedLabel,
+    buildVeilleOutils, veilleFreshness,
     // helpers
     isoWeek, dayOfYear, relTime, stripHtml, getReadMap, computeStreak,
     staleDays, frDay, mondayIso,

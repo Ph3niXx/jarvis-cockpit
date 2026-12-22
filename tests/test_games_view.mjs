@@ -237,5 +237,157 @@ check("mergeById fusionne au lieu de remplacer",
 check("mergeById tolere un etat local nul", V.mergeById(null, [{ id: "a" }]).map(r => r.id), ["a"]);
 check("mergeById ignore une ligne sans id", V.mergeById([], [{ n: 1 }]), []);
 
+// ── dates de sortie : la precision IGDB, en francais ─────────────────
+// Encodages releves en base le 2026-11-24 : « Mar 2016 » = 2016-03-01,
+// « Q1 2023 » = 2023-03-31, « 2026 » = 2026-12-31 (ou 1995-01-01 quand seule
+// first_release_date est connue). Le libelle anglais d'IGDB ne s'affiche plus.
+check("date au jour", V.formatRelease("2026-09-17", "day"), "17 sept. 2026");
+check("le premier du mois prend l'ordinal", V.formatRelease("2026-11-01", "day"), "1er nov. 2026");
+check("date au mois", V.formatRelease("2016-03-01", "month"), "mars 2016");
+check("date au trimestre (fin de trimestre)", V.formatRelease("2023-03-31", "quarter"), "T1 2023");
+check("date au trimestre (debut de trimestre)", V.formatRelease("2027-04-01", "quarter"), "T2 2027");
+check("date a l'annee (31 decembre)", V.formatRelease("2026-12-31", "year"), "2026");
+check("date a l'annee (1er janvier)", V.formatRelease("1995-01-01", "year"), "1995");
+check("tbd => pas de date inventee", V.formatRelease("2026-12-31", "tbd"), null);
+check("sans date => null", V.formatRelease(null, "day"), null);
+check("precision inconnue => lue au jour", V.formatRelease("2026-09-04", null), "4 sept. 2026");
+
+check("fin de periode : jour", V.releasePeriodEnd("2026-11-05", "day"), "2026-11-05");
+check("fin de periode : mois", V.releasePeriodEnd("2016-03-01", "month"), "2016-03-31");
+check("fin de periode : fevrier bissextile", V.releasePeriodEnd("2028-02-01", "month"), "2028-02-29");
+check("fin de periode : trimestre encode en fin", V.releasePeriodEnd("2023-03-31", "quarter"), "2023-03-31");
+check("fin de periode : trimestre encode en debut", V.releasePeriodEnd("2023-01-01", "quarter"), "2023-03-31");
+check("fin de periode : annee encodee au 1er janvier", V.releasePeriodEnd("1995-01-01", "year"), "1995-12-31");
+check("fin de periode : tbd", V.releasePeriodEnd("2026-12-31", "tbd"), null);
+check("fin de periode : sans date", V.releasePeriodEnd(null, "day"), null);
+
+const AUJ = "2026-11-24";
+check("compte a rebours : jour J", V.releaseCountdown("2026-11-24", "day", AUJ), "aujourd'hui");
+check("compte a rebours : demain", V.releaseCountdown("2026-11-25", "day", AUJ), "demain");
+check("compte a rebours : dans N jours", V.releaseCountdown("2026-12-06", "day", AUJ), "dans 12 jours");
+check("compte a rebours : passage de mois", V.releaseCountdown("2026-12-01", "day", AUJ), "dans 7 jours");
+check("compte a rebours : passe => rien", V.releaseCountdown("2026-11-05", "day", AUJ), null);
+check("compte a rebours : trop loin => rien", V.releaseCountdown("2027-02-16", "day", AUJ), null);
+// « mars 2027 » n'a pas de jour : pas de compte a rebours invente.
+check("compte a rebours : date approximative => rien", V.releaseCountdown("2026-12-31", "year", AUJ), null);
+check("jours entre deux dates", V.daysBetween("2026-11-23", "2026-11-24"), 1);
+check("jours entre deux dates : annee bissextile", V.daysBetween("2028-02-28", "2028-03-01"), 2);
+check("jours entre deux dates : manquante", V.daysBetween(null, AUJ), null);
+
+// ── releve Steam : le plus recent, pas celui du jour ─────────────────
+// Le cron de 05:30 UTC passe entre 13 h et 16 h UTC en novembre 2026 : le
+// matin, le releve du jour n'existe pas encore.
+const SNAPS = [
+  { appid: 1, snapshot_date: "2026-11-22", playtime_forever_minutes: 10 },
+  { appid: 1, snapshot_date: "2026-11-23", playtime_forever_minutes: 70 },
+  { appid: 2, snapshot_date: "2026-11-23", playtime_forever_minutes: 5 },
+];
+check("releve le plus recent : sa date", V.latestSnapshot(SNAPS).date, "2026-11-23");
+check("releve le plus recent : ses seules lignes",
+      V.latestSnapshot(SNAPS).rows.map(r => r.playtime_forever_minutes), [70, 5]);
+check("releve le plus recent : rien en base", V.latestSnapshot([]), { date: null, rows: [] });
+check("releve le plus recent : lignes sans date gardees telles quelles",
+      V.latestSnapshot([{ appid: 3 }]).rows.length, 1);
+check("age du releve : du jour", V.snapshotLabel("2026-11-24", AUJ), "relevé du jour");
+check("age du releve : d'hier", V.snapshotLabel("2026-11-23", AUJ), "relevé d'hier");
+check("age du releve : plus ancien", V.snapshotLabel("2026-11-20", AUJ), "relevé du 20 nov.");
+check("age du releve : premier du mois", V.snapshotLabel("2026-11-01", AUJ), "relevé du 1er nov.");
+check("age du releve : autre annee", V.snapshotLabel("2025-12-30", "2026-01-02"), "relevé du 30 déc. 2025");
+check("age du releve : inconnu", V.snapshotLabel(null, AUJ), null);
+
+// ── fenetre des stats quotidiennes : tout le cumul annuel ────────────
+// 222 jours en base au 2026-11-24 : l'ancienne limite de 180 lignes perdait
+// avril et mai dans « Heures de jeu ».
+check("fenetre des stats : depuis le 1er janvier en fin d'annee", V.statsWindowStart(AUJ), "2026-01-01");
+check("fenetre des stats : 90 jours du graphique en debut d'annee",
+      V.statsWindowStart("2026-02-10", 90), "2025-11-13");
+check("fenetre des stats : fenetre plus longue que l'annee", V.statsWindowStart(AUJ, 400), "2025-10-21");
+check("fenetre des stats : date illisible", V.statsWindowStart("hier"), null);
+
+// ── rail « A venir » date du jour ────────────────────────────────────
+const UT = {
+  u1: { id: "u1", name: "Sorti le 5", first_release_date: "2026-11-05", release_precision: "day", igdb_status: "released" },
+  u2: { id: "u2", name: "Jour J", first_release_date: "2026-11-24", release_precision: "day", igdb_status: "released" },
+  u3: { id: "u3", name: "Cette annee", first_release_date: "2026-12-31", release_precision: "year", igdb_status: "released" },
+  u4: { id: "u4", name: "Ce mois-ci", first_release_date: "2026-11-01", release_precision: "month", igdb_status: "released" },
+  u5: { id: "u5", name: "T3 passe", first_release_date: "2026-09-30", release_precision: "quarter", igdb_status: "released" },
+  u6: { id: "u6", name: "Annule", first_release_date: "2027-03-01", release_precision: "day", igdb_status: "cancelled" },
+  u7: { id: "u7", name: "Sans date", first_release_date: null, release_precision: "tbd", igdb_status: "released", hypes: 64 },
+  u8: { id: "u8", name: "Licence lachee", first_release_date: "2027-01-10", release_precision: "day", igdb_status: "released" },
+  u9: { id: "u9", name: "Bientot", first_release_date: "2026-12-06", release_precision: "day", igdb_status: "released" },
+};
+const UF = {
+  suivie: { id: "suivie", name: "Licence suivie", watched: true },
+  lachee: { id: "lachee", name: "Licence lachee", watched: false },
+};
+const UR = [
+  { id: "e1", title_id: "u1", franchise_id: "suivie", event_type: "announced", event_date: "2026-11-05", acknowledged: false },
+  { id: "e2", title_id: "u2", franchise_id: "suivie", event_type: "released", event_date: "2026-11-24", acknowledged: false },
+  { id: "e3", title_id: "u3", franchise_id: "suivie", event_type: "announced", event_date: "2026-12-31", acknowledged: false },
+  { id: "e4", title_id: "u4", franchise_id: "suivie", event_type: "announced", event_date: "2026-11-01", acknowledged: false },
+  { id: "e5", title_id: "u5", franchise_id: "suivie", event_type: "announced", event_date: "2026-09-30", acknowledged: false },
+  { id: "e6", title_id: "u6", franchise_id: "suivie", event_type: "announced", event_date: "2027-03-01", acknowledged: false },
+  { id: "e7", title_id: "u7", franchise_id: "suivie", event_type: "announced", event_date: null, acknowledged: false },
+  { id: "e8", title_id: "u8", franchise_id: "lachee", event_type: "announced", event_date: "2027-01-10", acknowledged: false },
+  { id: "e9", title_id: "u9", franchise_id: "suivie", event_type: "date_announced", event_date: "2026-12-06", acknowledged: false },
+  { id: "e9b", title_id: "u9", franchise_id: "suivie", event_type: "announced", event_date: null, acknowledged: false },
+  { id: "e10", title_id: "u3", franchise_id: "suivie", event_type: "cancelled", event_date: null, acknowledged: false },
+  { id: "e11", title_id: "inconnu", franchise_id: "suivie", event_type: "announced", event_date: "2026-01-01", acknowledged: false },
+];
+const rail = V.buildUpcoming(UR, UT, UF, AUJ);
+check("rail date : ordre et contenu (passes, annules, licences lachees exclus)",
+      rail.map(i => i.titleId), ["u2", "u4", "u9", "u3", "u7"]);
+check("rail date : un titre a deux evenements n'apparait qu'une fois",
+      rail.find(i => i.titleId === "u9").eventIds, ["e9", "e9b"]);
+// Une annulation est une nouvelle (le Brief la porte), pas une sortie a venir.
+check("rail date : un evenement d'annulation n'entre pas dans le rail",
+      rail.find(i => i.titleId === "u3").eventIds, ["e3"]);
+check("rail date : jour J", rail.find(i => i.titleId === "u2").countdown, "aujourd'hui");
+check("rail date : compte a rebours", rail.find(i => i.titleId === "u9").countdown, "dans 12 jours");
+check("rail date : libelle au mois", rail.find(i => i.titleId === "u4").when, "novembre 2026");
+check("rail date : libelle a l'annee", rail.find(i => i.titleId === "u3").when, "2026");
+check("rail date : pas de compte a rebours sur une annee", rail.find(i => i.titleId === "u3").countdown, null);
+check("rail date : sans date => pas de libelle", rail.find(i => i.titleId === "u7").when, null);
+// Sans `today`, les appels d'avant le 2026-11-24 gardent leur comportement
+// sur les dates ; les statuts terminaux et les licences lachees sortent quand meme.
+const railSansDate = V.buildUpcoming(UR, UT, UF);
+check("rail sans date du jour : les dates passees restent",
+      railSansDate.some(i => i.titleId === "u1") && railSansDate.some(i => i.titleId === "inconnu"), true);
+check("rail sans date du jour : statut terminal et licence lachee sortent quand meme",
+      railSansDate.some(i => i.titleId === "u6" || i.titleId === "u8"), false);
+check("rail sans date du jour : pas de compte a rebours", railSansDate.every(i => i.countdown === null), true);
+
+// ── suggestions de tri ───────────────────────────────────────────────
+const card = (id, over, prog) => Object.assign(
+  { t: { id, name: id, steam_appid: 1, time_to_beat_minutes: null }, prog: prog || null, minutes: 0, minutes2w: 0 },
+  over || {});
+const withTtb = (c, ttb) => { c.t.time_to_beat_minutes = ttb; return c; };
+const SUG = [
+  withTtb(card("presque", { minutes: 800 }), 1000),                          // 80 % => presque fini
+  withTtb(card("lache", { minutes: 300 }), 1000),                            // 30 %, 5 h, pas relance
+  withTtb(card("court-fini", { minutes: 300 }), 400),                        // 75 % d'un jeu court
+  card("sans-duree", { minutes: 120 }),                                      // 2 h, duree inconnue
+  card("relance", { minutes: 120, minutes2w: 30 }),                          // joue ces 14 jours
+  withTtb(card("deja-fini", { minutes: 900 }, { status: "finished" }), 1000),
+  withTtb(card("aberrant", { minutes: 70000 }), 90395),                      // duree IGDB absurde
+  card("effleure", { minutes: 30 }),                                         // moins d'une heure
+  card("long", { minutes: 700 }),                                            // plus de 10 h
+];
+check("presque fini : 70 % de la duree, sans statut",
+      V.suggestAlmostDone(SUG).map(c => c.t.id), ["presque", "court-fini"]);
+check("lache : 1 a 10 h, pas relance, pas presque fini",
+      V.suggestDropped(SUG).map(c => c.t.id), ["lache", "sans-duree"]);
+check("en cours : joue ces 14 jours", V.suggestionCards(SUG, "playing").map(c => c.t.id), ["relance"]);
+check("suggestion inconnue => rien", V.suggestionCards(SUG, "autre"), []);
+check("ordre des suggestions", V.SUGGESTIONS.map(s => s.key), ["playing", "almost", "dropped"]);
+check("duree aberrante ignoree", V.ttbOf(SUG.find(c => c.t.id === "aberrant")), null);
+check("duree nulle ignoree", V.ttbOf(card("zero", {}, null)), null);
+check("progression vers la fin", V.ttbProgressLabel(SUG[0]), "13 h sur ≈ 17 h");
+check("progression sans duree", V.ttbProgressLabel(SUG[3]), null);
+check("heures d'un jeu Steam jamais lance", V.cardHoursLabel(card("neuf", { minutes: 0 })), "jamais lancé");
+// Le temps de jeu console est inconnu, pas nul.
+check("pas d'heures inventees pour un jeu console",
+      V.cardHoursLabel({ t: { id: "sw", steam_appid: null }, prog: { status: "finished" }, minutes: 0 }), null);
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

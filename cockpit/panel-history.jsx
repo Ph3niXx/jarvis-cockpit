@@ -195,7 +195,7 @@ function HiDrawer({ day, onClose, onTogglePin, isPinned }) {
             <div className="hi-drawer-kicker">Brief archivé · il y a {day.days_ago}j</div>
             <h2 className="hi-drawer-date">{day.long}</h2>
             <div className="hi-drawer-sub">
-              {day.week} · {day.articles} articles · {day.signals_rising} signaux · {day.jarvis_calls} requêtes Jarvis
+              {day.week} · {day.articles} articles · {day.signals_rising} signaux
             </div>
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "start" }}>
@@ -310,9 +310,14 @@ function HiDrawer({ day, onClose, onTogglePin, isPinned }) {
                 cockpitToast("Pas de brief Gemini pour ce jour-là.", { kind: "info" });
                 return;
               }
-              const w = window.open("", "_blank", "noopener,width=900,height=900");
+              // Pas de « noopener » ici : avec lui, window.open renvoie null et
+              // rien ne s'écrit. On coupe le lien vers l'opener juste après.
+              const w = window.open("", "_blank", "width=900,height=900");
               if (!w) return;
-              const safe = window.DOMPurify ? window.DOMPurify.sanitize(briefHtml) : briefHtml;
+              try { w.opener = null; } catch {}
+              const safe = window.DOMPurify
+                ? window.DOMPurify.sanitize(briefHtml)
+                : String(briefHtml).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
               w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Brief du ${day.long}</title><style>body{font-family:Georgia,serif;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.6;color:#2b2118}h1,h2,h3{font-weight:500;letter-spacing:-.01em}a{color:#8b4513}</style></head><body><p style="font-family:monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#7a6a5a;margin-bottom:8px">Brief du ${day.long}</p>${safe}</body></html>`);
               w.document.close();
             }}
@@ -327,7 +332,7 @@ function HiDrawer({ day, onClose, onTogglePin, isPinned }) {
 
 // ── CSV export ──────────────────────────────────
 function hiExportCsv(days) {
-  const header = ["iso","jour","semaine","intensite","articles","signaux_rising","jarvis_calls","pinned","macro_titre","top1","top2","top3"];
+  const header = ["iso","jour","semaine","intensite","articles","signaux_rising","pinned","macro_titre","top1","top2","top3"];
   const rows = days.map(d => [
     d.iso,
     d.long,
@@ -335,7 +340,6 @@ function hiExportCsv(days) {
     d.intensity,
     d.articles,
     d.signals_rising,
-    d.jarvis_calls,
     d.pinned ? "oui" : "",
     `"${(d.macro?.title || "").replace(/"/g, '""')}"`,
     `"${(d.top[0]?.title || "").replace(/"/g, '""')}"`,
@@ -446,9 +450,9 @@ function PanelHistory({ data, onNavigate, onLoadDay, historicalDay }) {
             <div className="hi-kpi-sub">{((t.total_articles ?? 0) / Math.max(1, hist?.days?.length || 1)).toFixed(0)}/jour en moyenne</div>
           </div>
           <div className="hi-kpi">
-            <div className="hi-kpi-label">Requêtes Jarvis</div>
-            <div className="hi-kpi-val">{(t.total_jarvis_calls ?? 0).toLocaleString("fr-FR")}</div>
-            <div className="hi-kpi-sub">streak en cours · {t.streak_days ?? 0}j</div>
+            <div className="hi-kpi-label">Série en cours</div>
+            <div className="hi-kpi-val">{t.streak_days ?? 0}j</div>
+            <div className="hi-kpi-sub">jours d'affilée avec des articles</div>
           </div>
           <div className="hi-kpi">
             <div className="hi-kpi-label">Jour le plus chargé</div>
@@ -570,7 +574,6 @@ function PanelHistory({ data, onNavigate, onLoadDay, historicalDay }) {
                     <div className="hi-day-stats">
                       <div className="hi-day-stats-line"><strong>{d.articles}</strong>articles</div>
                       <div className="hi-day-stats-line"><strong>{d.signals_rising}</strong>signaux</div>
-                      <div className="hi-day-stats-line"><strong>{d.jarvis_calls}</strong>req Jarvis</div>
                       <div>{d.reading_time} de lecture</div>
                     </div>
                   </div>

@@ -2,14 +2,13 @@
 // PANEL PROFIL v4 — full Supabase + nouvelles features
 // ─────────────────────────────────────────────
 // Zones (toutes branchées sur tables réelles) :
-//  0. Toolbar : recherche globale + export JSON + copier payload Claude + score complétude
+//  0. Toolbar : recherche des commitments + export JSON + copier payload Claude + score complétude
 //  1. Contexte Claude — vrai user_profile (mission_keys exclues en mode mission)
-//  2. Faits appris — profile_facts avec "marquer comme faux" (superseded_by)
-//  3. Entités détectées — entities avec filtres
-//  4. Commitments — table commitments (CRUD)
-//  5. Triangulation réelle — matching user_profile ↔ profile_facts
-//  6. Uncomfortable Questions — table uncomfortable_questions (répondre)
-//  7. Éditeur + Historique append-only — user_profile_history
+//  2. Commitments : table commitments (CRUD)
+//  3. Éditeur + Historique append-only : user_profile_history
+//  4. Préférences UI : aide clavier flottante (localStorage)
+// Les zones Faits, Entités, Triangulation et Questions inconfortables, nourries
+// par le nightly learner de l'assistant local, sont parties avec lui (ADR-57).
 // ═══════════════════════════════════════════════════════════════
 
 const { useState: usePfState, useMemo: usePfMemo, useEffect: usePfEffect } = React;
@@ -17,7 +16,6 @@ const { useState: usePfState, useMemo: usePfMemo, useEffect: usePfEffect } = Rea
 const PF_MISSION_EXCLUDED = window.PROFILE_MISSION_EXCLUDED || [];
 const PF_HIDDEN_KEYS = new Set(window.PROFILE_HIDDEN_KEYS || []);
 const PF_FIELD_LABELS = window.PROFILE_FIELD_LABELS || {};
-const PF_FACT_TYPE_LABELS = window.PROFILE_FACT_TYPE_LABELS || {};
 const PF_COMMIT_STATUS_LABELS = window.PROFILE_COMMITMENT_STATUS_LABELS || {};
 
 // Champs considérés "utiles" pour le score de complétude.
@@ -70,16 +68,6 @@ function pfDaysUntil(dateStr) {
   return Math.round((target - today.getTime()) / 86400000);
 }
 
-function pfNormalize(s) {
-  return String(s || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter(w => w.length > 3);
-}
-
 async function pfUpsertField(key, value) {
   const url = window.SUPABASE_URL + "/rest/v1/user_profile?on_conflict=key";
   const body = [{ key, value, updated_at: new Date().toISOString() }];
@@ -90,17 +78,6 @@ async function pfUpsertField(key, value) {
   });
   if (!res.ok) throw new Error("upsert " + res.status);
   return res.json();
-}
-
-async function pfSupersedeFact(id) {
-  const url = window.SUPABASE_URL + "/rest/v1/profile_facts?id=eq." + encodeURIComponent(id);
-  const res = await fetch(url, {
-    method: "PATCH",
-    headers: { ...window.sb.headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ superseded_by: id }),
-  });
-  if (!res.ok) throw new Error("supersede " + res.status);
-  return res;
 }
 
 async function pfUpsertCommitment(payload, id) {
@@ -122,22 +99,6 @@ async function pfDeleteCommitment(id) {
   return res;
 }
 
-async function pfAnswerUQ(id, answer, resolution) {
-  const url = window.SUPABASE_URL + "/rest/v1/uncomfortable_questions?id=eq." + encodeURIComponent(id);
-  const res = await fetch(url, {
-    method: "PATCH",
-    headers: { ...window.sb.headers, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      answer,
-      resolution: resolution || null,
-      answered_at: new Date().toISOString(),
-      resolved: true,
-    }),
-  });
-  if (!res.ok) throw new Error("answer " + res.status);
-  return res;
-}
-
 function pfBuildClaudePayload(rows, missionMode) {
   const excluded = new Set(PF_MISSION_EXCLUDED);
   const active = rows.filter(r => r.value && String(r.value).trim() && !PF_HIDDEN_KEYS.has(r.key));
@@ -148,11 +109,8 @@ function pfBuildClaudePayload(rows, missionMode) {
 function PanelProfile({ data, onNavigate }) {
   const PF = window.PROFILE_DATA || {};
   const rows = Array.isArray(PF._raw) ? PF._raw : [];
-  const facts = Array.isArray(PF._facts) ? PF._facts : [];
-  const entities = Array.isArray(PF._entities) ? PF._entities : [];
   const history = Array.isArray(PF._history) ? PF._history : [];
   const commitments = Array.isArray(PF._commitments) ? PF._commitments : [];
-  const uqs = Array.isArray(PF._uqs) ? PF._uqs : [];
 
   const [mission, setMission] = usePfState("general");
   const [drawerOpen, setDrawerOpen] = usePfState(true);
@@ -164,17 +122,12 @@ function PanelProfile({ data, onNavigate }) {
     try { return localStorage.getItem("cockpit-show-kbd-fab") === "1"; } catch { return false; }
   });
   const [localRows, setLocalRows] = usePfState(rows);
-  const [localFacts, setLocalFacts] = usePfState(facts);
   const [localCommits, setLocalCommits] = usePfState(commitments);
-  const [localUqs, setLocalUqs] = usePfState(uqs);
-  const [entityFilter, setEntityFilter] = usePfState("all");
   const [commitSort, setCommitSort] = usePfState("stale");
   const [openHist, setOpenHist] = usePfState(null);
 
   usePfEffect(() => { setLocalRows(rows); }, [rows.length, PF._lastUpdated]);
-  usePfEffect(() => { setLocalFacts(facts); }, [facts.length]);
   usePfEffect(() => { setLocalCommits(commitments); }, [commitments.length]);
-  usePfEffect(() => { setLocalUqs(uqs); }, [uqs.length]);
 
   const visibleRows = localRows.filter(r => !PF_HIDDEN_KEYS.has(r.key));
   const contractRows = visibleRows.filter(r => r.value && String(r.value).trim());
@@ -203,54 +156,6 @@ function PanelProfile({ data, onNavigate }) {
   // Recherche globale filtrage
   const searchLower = search.trim().toLowerCase();
   const matchesSearch = (text) => !searchLower || String(text || "").toLowerCase().includes(searchLower);
-
-  // Facts groupés + filtrés
-  const factsByType = usePfMemo(() => {
-    const groups = {};
-    localFacts.forEach(f => {
-      if (searchLower && !matchesSearch(f.fact_text) && !matchesSearch(f.fact_type)) return;
-      const t = f.fact_type || "other";
-      if (!groups[t]) groups[t] = [];
-      groups[t].push(f);
-    });
-    return groups;
-  }, [localFacts.length, searchLower]);
-
-  // Entities filtrés
-  const entityTypes = usePfMemo(() => {
-    const types = new Set(entities.map(e => e.entity_type).filter(Boolean));
-    return ["all", ...Array.from(types)];
-  }, [entities.length]);
-
-  const filteredEntities = entities.filter(e => {
-    if (entityFilter !== "all" && e.entity_type !== entityFilter) return false;
-    if (searchLower && !matchesSearch(e.name) && !matchesSearch(e.description)) return false;
-    return true;
-  });
-
-  // Triangulation : pour chaque champ user_profile actif, chercher des facts reliés
-  const triangulation = usePfMemo(() => {
-    return contractRows.map(row => {
-      const valueWords = new Set(pfNormalize(row.value));
-      const relatedFacts = localFacts.filter(f => {
-        const factWords = pfNormalize(f.fact_text);
-        return factWords.some(w => valueWords.has(w));
-      });
-      const daysSinceUpdate = pfDaysSince(row.updated_at) || 0;
-      let level = "aligned";
-      if (relatedFacts.length === 0 && daysSinceUpdate > 60) level = "drift";
-      if (relatedFacts.length === 0 && daysSinceUpdate > 150) level = "stale-critical";
-      return {
-        field: row.key,
-        label: PF_FIELD_LABELS[row.key] || row.key,
-        declared: row.value,
-        declared_age_days: daysSinceUpdate,
-        facts: relatedFacts.slice(0, 3),
-        facts_count: relatedFacts.length,
-        level,
-      };
-    });
-  }, [contractRows.length, localFacts.length]);
 
   // Commitments filtrés + triés
   const sortedCommits = usePfMemo(() => {
@@ -323,19 +228,6 @@ function PanelProfile({ data, onNavigate }) {
     }
   }
 
-  async function handleMarkFactFalse(factId) {
-    if (!(await cockpitConfirm("Marquer ce fait comme incorrect ? Il sera supprimé de la vue active.", { danger: true, confirmLabel: "Marquer incorrect" }))) return;
-    try {
-      await pfSupersedeFact(factId);
-      setLocalFacts(fs => fs.filter(f => f.id !== factId));
-      if (window.PROFILE_DATA) {
-        window.PROFILE_DATA._facts = window.PROFILE_DATA._facts.filter(f => f.id !== factId);
-      }
-    } catch (err) {
-      cockpitToast("Échec : " + err.message, { kind: "error" });
-    }
-  }
-
   async function handleSaveCommit(payload, id) {
     try {
       const result = await pfUpsertCommitment(payload, id);
@@ -359,23 +251,11 @@ function PanelProfile({ data, onNavigate }) {
     }
   }
 
-  async function handleAnswerUQ(id, answer, resolution) {
-    try {
-      await pfAnswerUQ(id, answer, resolution);
-      setLocalUqs(us => us.map(u => u.id === id ? { ...u, answer, resolution, resolved: true, answered_at: new Date().toISOString() } : u));
-    } catch (err) {
-      cockpitToast("Échec : " + err.message, { kind: "error" });
-    }
-  }
-
   function handleExportJSON() {
     const payload = {
       exported_at: new Date().toISOString(),
       user_profile: localRows,
-      profile_facts: localFacts,
-      entities,
       commitments: localCommits,
-      uncomfortable_questions: localUqs,
       history,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -400,8 +280,6 @@ function PanelProfile({ data, onNavigate }) {
     }
   }
 
-  const openUq = localUqs.find(u => !u.resolved);
-
   return (
     <div className="pf2-wrap" data-screen-label="Profil">
       {/* ══ HEADER ══ */}
@@ -412,10 +290,7 @@ function PanelProfile({ data, onNavigate }) {
           <div className="pf2-head-role">{role || "—"}</div>
           <div className="pf2-head-stats">
             <span>dernière maj · <strong>{pfRelTime(PF._lastUpdated)}</strong></span>
-            <span>faits · <strong>{localFacts.length}</strong></span>
-            <span>entités · <strong>{entities.length}</strong></span>
             <span>commits · <strong>{localCommits.length}</strong></span>
-            <span>UQ · <strong>{localUqs.length}</strong></span>
           </div>
         </div>
         <div className="pf2-head-energy">
@@ -430,7 +305,7 @@ function PanelProfile({ data, onNavigate }) {
         <input
           className="pf2-toolbar-search"
           type="search"
-          placeholder="Rechercher (faits, entités, commitments…)"
+          placeholder="Rechercher dans les commitments…"
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -465,12 +340,7 @@ function PanelProfile({ data, onNavigate }) {
         </div>
       )}
 
-      {/* Uncomfortable question ouverte */}
-      {openUq && (
-        <UqBlock uq={openUq} onAnswer={handleAnswerUQ} />
-      )}
-
-      {identityStr && !openUq && (
+      {identityStr && (
         <div className="pf2-last-uq pf2-editable" onClick={() => startEditField("identity")} title="Cliquer pour éditer">
           <div>
             <div className="pf2-last-uq-label">Identité déclarée</div>
@@ -490,17 +360,17 @@ function PanelProfile({ data, onNavigate }) {
           <span className="pf2-zone-meta">{contractRows.length} champs actifs</span>
         </div>
         <p className="pf2-zone-intro">
-          Payload injecté par <code>get_user_context()</code> dans les prompts Claude.
+          Payload que copie le bouton <em>Copier le payload Claude</em>, à coller dans une conversation.
           Le mode <em>mission</em> exclut les champs opérationnels.
         </p>
         <div className="pf2-toggle">
-          <button className={`pf2-toggle-btn ${mission === "general" ? "is-active" : ""}`} onClick={() => setMission("general")}>general_context</button>
-          <button className={`pf2-toggle-btn ${mission === "mission" ? "is-active" : ""}`} onClick={() => setMission("mission")}>mission · weekly_reflection</button>
+          <button className={`pf2-toggle-btn ${mission === "general" ? "is-active" : ""}`} onClick={() => setMission("general")}>Général</button>
+          <button className={`pf2-toggle-btn ${mission === "mission" ? "is-active" : ""}`} onClick={() => setMission("mission")}>Mission</button>
         </div>
         <div className="pf2-terminal">
-          <div className="pf2-term-divider">// get_user_context({mission === "mission" ? 'mission_specific=True' : ""}) · tokens estimés · fraîcheur</div>
+          <div className="pf2-term-divider">// payload{mission === "mission" ? " · mode mission" : ""} · tokens estimés · fraîcheur</div>
           {contractRows.length === 0 && (
-            <div className="pf2-term-line" style={{ color: "#e0a05a" }}>Aucun champ user_profile. Remplis le drawer en zone 07.</div>
+            <div className="pf2-term-line" style={{ color: "#e0a05a" }}>Aucun champ user_profile. Remplis le drawer en zone 03.</div>
           )}
           {contractRows.map(row => {
             const isExcluded = mission === "mission" && excluded.has(row.key);
@@ -534,96 +404,10 @@ function PanelProfile({ data, onNavigate }) {
         </div>
       </section>
 
-      {/* ══ ZONE 2 — FAITS APPRIS ══ */}
+      {/* ══ ZONE 2 · COMMITMENTS ══ */}
       <section className="pf2-zone">
         <div className="pf2-zone-head">
           <span className="pf2-zone-num">02</span>
-          <h2 className="pf2-zone-title">Ce que <em>Jarvis</em> a appris de toi</h2>
-          <span className="pf2-zone-meta">nightly_learner · {localFacts.length} faits actifs</span>
-        </div>
-        <p className="pf2-zone-intro">
-          Extraction nocturne depuis tes conversations Jarvis. Clique sur <strong>Faux</strong> pour
-          marquer un fait incorrect : il sera supersédé et exclu des prompts.
-        </p>
-        {localFacts.length === 0 ? (
-          <div className="pf2-empty">Aucun fait extrait. Lance <code>python jarvis/nightly_learner.py</code>.</div>
-        ) : Object.keys(factsByType).length === 0 ? (
-          <div className="pf2-empty">Aucun fait ne correspond à la recherche.</div>
-        ) : (
-          <div className="pf2-facts">
-            {Object.entries(factsByType).sort(([, a], [, b]) => b.length - a.length).map(([type, items]) => (
-              <div key={type} className="pf2-fact-group">
-                <div className="pf2-fact-group-head">
-                  <span className="pf2-fact-type" data-t={type}>{PF_FACT_TYPE_LABELS[type] || type}</span>
-                  <span className="pf2-fact-count">{items.length}</span>
-                </div>
-                <div className="pf2-fact-items">
-                  {items.slice(0, 15).map(f => (
-                    <div key={f.id} className="pf2-fact-item">
-                      <div className="pf2-fact-text">{f.fact_text}</div>
-                      <div className="pf2-fact-meta">
-                        <span>conf · {Math.round((f.confidence || 0) * 100)}%</span>
-                        <span>{pfRelTime(f.created_at)}</span>
-                        {f.source && <span className="pf2-fact-source">{f.source}</span>}
-                        <button className="pf2-fact-false" onClick={() => handleMarkFactFalse(f.id)}>Faux</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ══ ZONE 3 — ENTITÉS ══ */}
-      <section className="pf2-zone">
-        <div className="pf2-zone-head">
-          <span className="pf2-zone-num">03</span>
-          <h2 className="pf2-zone-title">Entités · <em>gens, outils, projets</em></h2>
-          <span className="pf2-zone-meta">{filteredEntities.length}/{entities.length} entités</span>
-        </div>
-        <p className="pf2-zone-intro">
-          Personnes, outils, projets et concepts mentionnés dans tes conversations.
-        </p>
-        {entities.length === 0 ? (
-          <div className="pf2-empty">Aucune entité détectée.</div>
-        ) : (
-          <>
-            <div className="pf2-ent-filters">
-              {entityTypes.map(t => (
-                <button key={t} className={`pf2-ent-filter ${entityFilter === t ? "is-active" : ""}`} onClick={() => setEntityFilter(t)}>
-                  {t === "all" ? "Tous" : t} {t !== "all" && <span className="pf2-ent-filter-count">{entities.filter(e => e.entity_type === t).length}</span>}
-                </button>
-              ))}
-            </div>
-            {filteredEntities.length === 0 ? (
-              <div className="pf2-empty">Aucune entité ne correspond aux filtres.</div>
-            ) : (
-              <div className="pf2-ent-grid">
-                {filteredEntities.map(e => (
-                  <div key={e.id} className="pf2-ent-card" data-type={e.entity_type}>
-                    <div className="pf2-ent-head">
-                      <span className="pf2-ent-type">{e.entity_type}</span>
-                      <span className="pf2-ent-mentions">{e.mentions_count || 0}×</span>
-                    </div>
-                    <div className="pf2-ent-name">{e.name}</div>
-                    {e.description && <div className="pf2-ent-desc">{e.description}</div>}
-                    <div className="pf2-ent-foot">
-                      {e.last_mentioned && <span>dernière mention · {pfRelTime(e.last_mentioned)}</span>}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* ══ ZONE 4 — COMMITMENTS ══ */}
-      <section className="pf2-zone">
-        <div className="pf2-zone-head">
-          <span className="pf2-zone-num">04</span>
           <h2 className="pf2-zone-title">Commitments · <em>ce qui doit bouger</em></h2>
           <span className="pf2-zone-meta">
             tri ·
@@ -637,86 +421,15 @@ function PanelProfile({ data, onNavigate }) {
         <CommitmentTable commits={sortedCommits} onSave={handleSaveCommit} onDelete={handleDeleteCommit} />
       </section>
 
-      {/* ══ ZONE 5 — TRIANGULATION ══ */}
+      {/* ══ ZONE 3 · ÉDITEUR + HISTORIQUE ══ */}
       <section className="pf2-zone">
         <div className="pf2-zone-head">
-          <span className="pf2-zone-num">05</span>
-          <h2 className="pf2-zone-title">Triangulation · <em>déclaré vs observé</em></h2>
-          <span className="pf2-zone-meta">cross-check user_profile ↔ profile_facts</span>
-        </div>
-        <p className="pf2-zone-intro">
-          Pour chaque champ déclaré, matching automatique avec les faits extraits par Jarvis.
-          Un champ sans écho dans les conversations = signal de drift.
-        </p>
-        <div className="pf2-tri-head">
-          <span>champ</span>
-          <span>déclaré (user_profile)</span>
-          <span>observé (facts)</span>
-          <span>statut</span>
-        </div>
-        <div className="pf2-tri">
-          {triangulation.map(t => (
-            <div key={t.field} className="pf2-tri-row">
-              <div>
-                <div className="pf2-tri-field">{t.label}</div>
-                <span className="pf2-tri-field-age">màj {t.declared_age_days}j</span>
-                <span className="pf2-tri-level" data-l={t.level === "aligned" ? "aligned" : t.level === "stale-critical" ? "critical" : "drift"}>
-                  {t.level === "aligned" ? "ALIGNED" : t.level === "stale-critical" ? "CRITICAL" : "DRIFT"}
-                </span>
-              </div>
-              <div className="pf2-tri-col">{String(t.declared).slice(0, 100)}{String(t.declared).length > 100 ? "…" : ""}</div>
-              <div className={`pf2-tri-col ${t.facts.length === 0 ? "is-muted" : ""}`}>
-                {t.facts.length === 0
-                  ? <em>aucun fait relié</em>
-                  : t.facts.map((f, i) => (
-                    <div key={i} style={{ marginBottom: 4, fontSize: 11 }}>• {f.fact_text.slice(0, 90)}{f.fact_text.length > 90 ? "…" : ""}</div>
-                  ))
-                }
-              </div>
-              <div className="pf2-tri-col">
-                <strong>{t.facts_count}</strong> fait{t.facts_count > 1 ? "s" : ""} relié{t.facts_count > 1 ? "s" : ""}
-              </div>
-            </div>
-          ))}
-          <div className="pf2-tri-foot">
-            <span>
-              <strong>{triangulation.length}</strong> champs ·
-              <span className="drift-c"> {triangulation.filter(t => t.level === "drift").length} drift</span> ·
-              <span className="crit"> {triangulation.filter(t => t.level === "stale-critical").length} critical</span>
-            </span>
-            <span>source · profile_facts</span>
-          </div>
-        </div>
-      </section>
-
-      {/* ══ ZONE 6 — UNCOMFORTABLE QUESTIONS ══ */}
-      <section className="pf2-zone">
-        <div className="pf2-zone-head">
-          <span className="pf2-zone-num">06</span>
-          <h2 className="pf2-zone-title">Questions <em>inconfortables</em></h2>
-          <span className="pf2-zone-meta">{localUqs.length} questions · {localUqs.filter(u => u.resolved).length} résolues</span>
-        </div>
-        <p className="pf2-zone-intro">
-          Générées par le pipeline hebdo quand un drift de triangulation est détecté.
-        </p>
-        {localUqs.length === 0 ? (
-          <div className="pf2-empty">Aucune question pour l'instant. Le pipeline hebdo en générera une par semaine.</div>
-        ) : (
-          <div className="pf2-uq-list">
-            {localUqs.map(u => <UqItem key={u.id} uq={u} onAnswer={handleAnswerUQ} />)}
-          </div>
-        )}
-      </section>
-
-      {/* ══ ZONE 7 — ÉDITEUR + HISTORIQUE ══ */}
-      <section className="pf2-zone">
-        <div className="pf2-zone-head">
-          <span className="pf2-zone-num">07</span>
+          <span className="pf2-zone-num">03</span>
           <h2 className="pf2-zone-title">Éditer mon profil · <em>&amp; historique</em></h2>
           <span className="pf2-zone-meta">sauvegardé en direct dans user_profile</span>
         </div>
         <p className="pf2-zone-intro">
-          Tout ce qui est édité ici est immédiatement disponible pour Claude au prochain run.
+          Tout ce qui est édité ici est sauvegardé immédiatement dans <code>user_profile</code>.
           Chaque changement est enregistré dans <code>user_profile_history</code>.
         </p>
         <div className="pf2-z4">
@@ -795,10 +508,10 @@ function PanelProfile({ data, onNavigate }) {
         </div>
       </section>
 
-      {/* ══ ZONE 8 — PRÉFÉRENCES UI ══ */}
+      {/* ══ ZONE 4 · PRÉFÉRENCES UI ══ */}
       <section className="pf2-zone">
         <div className="pf2-zone-head">
-          <span className="pf2-zone-num">08</span>
+          <span className="pf2-zone-num">04</span>
           <h2 className="pf2-zone-title">Préférences UI</h2>
           <span className="pf2-zone-meta">stockées localement (cette machine)</span>
         </div>
@@ -818,85 +531,6 @@ function PanelProfile({ data, onNavigate }) {
           Afficher l'aide clavier flottante (?) — la touche <kbd>?</kbd> ouvre toujours l'aide
         </label>
       </section>
-    </div>
-  );
-}
-
-function UqBlock({ uq, onAnswer }) {
-  const [answer, setAnswer] = usePfState("");
-  const [resolution, setResolution] = usePfState("");
-  return (
-    <div className="pf2-uq-open">
-      <div className="pf2-uq-label">Question inconfortable · en attente</div>
-      <div className="pf2-uq-date">{pfRelTime(uq.asked_at)} · cible <code>{uq.field_target || "—"}</code></div>
-      <div className="pf2-uq-question">« {uq.question} »</div>
-      <textarea
-        className="pf2-field-input"
-        placeholder="Ta réponse…"
-        value={answer}
-        onChange={e => setAnswer(e.target.value)}
-        rows={3}
-      />
-      <input
-        className="pf2-field-input"
-        style={{ marginTop: 8 }}
-        placeholder="Résolution (ex: champ X mis à jour, Y archivé…)"
-        value={resolution}
-        onChange={e => setResolution(e.target.value)}
-      />
-      <div className="pf2-field-actions">
-        <button
-          className="pf2-btn pf2-btn-primary"
-          disabled={!answer.trim()}
-          onClick={() => onAnswer(uq.id, answer.trim(), resolution.trim())}
-        >
-          Répondre &amp; résoudre
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function UqItem({ uq, onAnswer }) {
-  const [open, setOpen] = usePfState(false);
-  const [answer, setAnswer] = usePfState(uq.answer || "");
-  const [resolution, setResolution] = usePfState(uq.resolution || "");
-
-  if (uq.resolved) {
-    return (
-      <div className="pf2-uq-item is-resolved">
-        <div className="pf2-uq-meta">
-          <span>{pfRelTime(uq.asked_at)}</span>
-          <span className="pf2-uq-pill pf2-uq-pill-ok">✓ résolu</span>
-          {uq.field_target && <code>{uq.field_target}</code>}
-        </div>
-        <div className="pf2-uq-q">« {uq.question} »</div>
-        <div className="pf2-uq-a">→ {uq.answer}</div>
-        {uq.resolution && <div className="pf2-uq-res">✓ {uq.resolution}</div>}
-      </div>
-    );
-  }
-
-  return (
-    <div className="pf2-uq-item">
-      <div className="pf2-uq-meta">
-        <span>{pfRelTime(uq.asked_at)}</span>
-        <span className="pf2-uq-pill">en attente</span>
-        {uq.field_target && <code>{uq.field_target}</code>}
-      </div>
-      <div className="pf2-uq-q">« {uq.question} »</div>
-      {!open ? (
-        <button className="pf2-btn pf2-btn-ghost" onClick={() => setOpen(true)} style={{ marginTop: 8 }}>Répondre</button>
-      ) : (
-        <>
-          <textarea className="pf2-field-input" placeholder="Ta réponse…" value={answer} onChange={e => setAnswer(e.target.value)} rows={3} style={{ marginTop: 8 }} />
-          <input className="pf2-field-input" placeholder="Résolution (optionnel)" value={resolution} onChange={e => setResolution(e.target.value)} style={{ marginTop: 6 }} />
-          <div className="pf2-field-actions">
-            <button className="pf2-btn pf2-btn-primary" disabled={!answer.trim()} onClick={() => onAnswer(uq.id, answer.trim(), resolution.trim())}>Résoudre</button>
-            <button className="pf2-btn" onClick={() => setOpen(false)}>Annuler</button>
-          </div>
-        </>
-      )}
     </div>
   );
 }

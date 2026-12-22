@@ -1,17 +1,18 @@
-// Home — Brief du jour. Three theme variants share this component
-// but the theme's vibe tokens (dividerStyle, accentShape, etc.)
-// meaningfully reshape the layout feel.
+// Home : Brief du jour. Écran d'atterrissage du cockpit.
+//
+// Ordre de la page : le poste de pilotage (chaîne, Jobs, ce soir, agenda,
+// miroir de la veille), chargé APRÈS le montage, puis la synthèse IA, la
+// dernière sélection et les signaux de la semaine. Toute formulation
+// temporelle (« d'hier », « cette semaine », une heure) vient de la donnée
+// (cockpit/lib/data-loader.js), jamais d'une chaîne écrite ici.
 
 // ── Sélection de la veille ───────────────────────────────────────────
-// Confiance réelle de la sélection du jour (pipelines/veille_picks.py),
-// affichée uniquement quand elle existe. Remplace un « score de pertinence »
-// qui valait `94 - i * 6` : trois chiffres décroissants collés aux trois
-// derniers articles crawlés, barre de progression à l'appui.
+// Confiance réelle de la sélection (pipelines/veille_picks.py), affichée
+// uniquement quand elle existe.
 const TOP_CONF_LABEL = { high: "sûr", medium: "probable", low: "à voir" };
 
-// Raisons proposées sur un 👎. Miroir de Jobs Radar : on demande POURQUOI,
-// parce qu'un pouce nu n'apprend presque rien — c'est le motif qui permet de
-// réécrire les règles de sélection.
+// Raisons proposées sur un pouce bas. Miroir de Jobs Radar : on demande
+// POURQUOI, un pouce nu n'apprend presque rien.
 const TOP_DOWN_REASONS = [
   { key: "seen", label: "déjà vu" },
   { key: "off_topic", label: "pas mon sujet" },
@@ -19,26 +20,29 @@ const TOP_DOWN_REASONS = [
   { key: "not_actionable", label: "rien d'actionnable" },
 ];
 
-// Audio brief — reads the macro title + body via Web Speech API.
-// No external provider: uses the browser's built-in French voice.
+// Lecture audio : titre, synthèse et liste du brief, par la voix française
+// du navigateur (Web Speech API, aucun service tiers).
 function AudioBriefChip({ macro }) {
   const [state, setState] = React.useState("idle"); // idle | speaking
-  const est = Math.max(1, Math.round((macro.body || "").length / 280));
+  const text = [
+    macro.title ? macro.title + "." : "",
+    macro.body || "",
+    ...(macro.points || []).map((p) => (p.lead ? p.lead + ". " : "") + p.text),
+  ].join(" ").trim();
+  const words = text ? text.split(/\s+/).length : 0;
+  const est = Math.max(1, Math.round(words / 150));
   const label = state === "speaking" ? "Arrêter" : `Lecture audio · ${est} min`;
   const iconName = state === "speaking" ? "check" : "play";
 
   function speak(){
-    if (!("speechSynthesis" in window)) return;
+    if (!("speechSynthesis" in window) || !text) return;
     const synth = window.speechSynthesis;
     synth.cancel();
-    const text = (macro.title ? macro.title + ". " : "") + (macro.body || "");
-    if (!text.trim()) return;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "fr-FR";
     u.rate = 1.02;
     u.pitch = 1;
-    const voices = synth.getVoices();
-    const fr = voices.find(v => /^fr/i.test(v.lang));
+    const fr = synth.getVoices().find((v) => /^fr/i.test(v.lang));
     if (fr) u.voice = fr;
     u.onend = () => setState("idle");
     u.onerror = () => setState("idle");
@@ -50,9 +54,11 @@ function AudioBriefChip({ macro }) {
     setState("idle");
   }
   React.useEffect(() => () => stop(), []);
+  // Rien à écouter sans synthèse (brief absent ou en échec).
+  if (!text || macro.brief_date === null) return null;
 
   return (
-    <button className="ph-chip" onClick={state === "speaking" ? stop : speak}>
+    <button type="button" className="ph-chip" onClick={state === "speaking" ? stop : speak}>
       <Icon name={iconName} size={10} stroke={2} /> {label}
     </button>
   );
@@ -65,146 +71,83 @@ function estimateReadingTime(text) {
 }
 window.estimateReadingTime = estimateReadingTime;
 
-function TrendArrow({ trend, delta }) {
-  if (trend === "new") return <span className="pill-badge pill-badge--new">NEW</span>;
-  if (trend === "rising") return (
-    <span className="delta delta--up">
-      <Icon name="arrow_up" size={12} stroke={2.5} />+{delta}
-    </span>
-  );
-  if (trend === "declining") return (
-    <span className="delta delta--down">
-      <Icon name="arrow_down" size={12} stroke={2.5} />{delta}
-    </span>
-  );
-  return <span className="delta delta--flat">—</span>;
-}
-
-function RadarSVG({ axes, size = 260 }) {
-  const cx = size / 2, cy = size / 2;
-  const radius = size / 2 - 30;
-  const n = axes.length;
-  const angle = (i) => (Math.PI * 2 * i) / n - Math.PI / 2;
-  const points = axes.map((a, i) => {
-    const r = (a.score / 100) * radius;
-    return [cx + Math.cos(angle(i)) * r, cy + Math.sin(angle(i)) * r];
-  });
-  const rings = [0.25, 0.5, 0.75, 1];
-  return (
-    <svg viewBox={`0 0 ${size} ${size}`} width="100%" style={{ maxWidth: size }}>
-      {rings.map((r, i) => {
-        const pts = axes.map((_, j) => {
-          const rr = r * radius;
-          return `${cx + Math.cos(angle(j)) * rr},${cy + Math.sin(angle(j)) * rr}`;
-        }).join(" ");
-        return <polygon key={i} points={pts} className="radar-ring" />;
-      })}
-      {axes.map((_, i) => (
-        <line key={i} x1={cx} y1={cy}
-          x2={cx + Math.cos(angle(i)) * radius}
-          y2={cy + Math.sin(angle(i)) * radius}
-          className="radar-spoke" />
-      ))}
-      <polygon points={points.map(p => p.join(",")).join(" ")} className="radar-shape" />
-      {points.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={axes[i].gap ? 5 : 3.5}
-          className={axes[i].gap ? "radar-pt radar-pt--gap" : "radar-pt"} />
-      ))}
-      {axes.map((a, i) => {
-        const r = radius + 16;
-        const x = cx + Math.cos(angle(i)) * r;
-        const y = cy + Math.sin(angle(i)) * r;
-        return <text key={i} x={x} y={y} className="radar-label"
-          textAnchor={Math.abs(Math.cos(angle(i))) < 0.2 ? "middle" : (Math.cos(angle(i)) > 0 ? "start" : "end")}
-          dominantBaseline="middle">{a.name}</text>;
-      })}
-    </svg>
-  );
-}
-
-function Sparkbar({ values, max }) {
-  const m = max || Math.max(...values);
-  return (
-    <div className="sparkbar">
-      {values.map((v, i) => (
-        <span key={i} className="sparkbar-tick" style={{ height: `${(v / m) * 100}%` }} />
-      ))}
-    </div>
-  );
-}
-
-function Sparkline({ values, trend }) {
-  const max = Math.max(...values, 1);
-  const min = Math.min(...values);
+// Courbe hebdomadaire d'un signal. Une courbe demande deux points au moins :
+// avec un seul, le pas valait Infinity et chaque point « NaN,30 ».
+// Nom propre au Brief : tous les scripts Babel partagent la portée globale, et
+// un second « Sparkline » (onglet Forme) écrasait celui-ci sans bruit.
+function BriefSparkline({ values, trend, partial }) {
+  const vals = (values || []).map((v) => Number(v) || 0);
+  if (vals.length < 2) return null;
+  const max = Math.max(...vals, 1);
+  const min = Math.min(...vals);
   const w = 100, h = 32;
-  const step = w / (values.length - 1);
-  const pts = values.map((v, i) => `${i * step},${h - ((v - min) / Math.max(max - min, 1)) * (h - 4) - 2}`).join(" ");
+  const step = w / (vals.length - 1);
+  const y = (v) => h - ((v - min) / Math.max(max - min, 1)) * (h - 4) - 2;
+  const pts = vals.map((v, i) => `${(i * step).toFixed(2)},${y(v).toFixed(2)}`).join(" ");
   const cls = trend === "rising" ? "sl-rising" : trend === "declining" ? "sl-declining" : trend === "new" ? "sl-new" : "sl-stable";
   return (
-    <svg className={`sparkline ${cls}`} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none">
+    <svg className={`sparkline ${cls}${partial ? " is-partial" : ""}`} viewBox={`0 0 ${w} ${h}`}
+      preserveAspectRatio="none" role="img"
+      aria-label={`Mentions sur ${vals.length} semaines : ${vals.join(", ")}${partial ? " (semaine en cours)" : ""}`}>
       <polyline points={pts} fill="none" strokeWidth="1.5" />
-      <circle cx={(values.length - 1) * step} cy={h - ((values[values.length-1] - min) / Math.max(max - min, 1)) * (h - 4) - 2} r="2.5" />
+      <circle cx={(vals.length - 1) * step} cy={y(vals[vals.length - 1])} r="2.5" />
     </svg>
   );
 }
 
-function SignalCard({ signal, rank, onNavigate }) {
-  const trendLabel = { rising: "EN HAUSSE", new: "NOUVEAU", declining: "EN BAISSE", stable: "STABLE" }[signal.trend];
-  const isRecent = signal.trend === "new";
+function SignalCard({ signal, rank }) {
+  const trendLabel = { rising: "EN HAUSSE", new: "NOUVEAU", declining: "EN BAISSE", stable: "STABLE" }[signal.trend] || "STABLE";
+  // Le filtre « Récent · 24h » ne masque plus les signaux de la semaine en
+  // cours : leur maille est la semaine, pas la journée.
+  const isRecent = !!signal.current || signal.trend === "new";
+  const history = Array.isArray(signal.history) ? signal.history : [];
   return (
     <article className={`sig-card sig-card--${signal.trend}`} data-recent={isRecent ? "1" : "0"}>
       <div className="sig-card-head">
         <span className="sig-card-rank">#{String(rank + 1).padStart(2, "0")}</span>
         <span className={`sig-card-badge sig-card-badge--${signal.trend}`}>{trendLabel}</span>
-        <span className="sig-card-cat">{signal.category}</span>
+        {signal.category ? <span className="sig-card-cat">{signal.category}</span> : null}
       </div>
       <h3 className="sig-card-term">{signal.name}</h3>
-      <p className="sig-card-context">{signal.context}</p>
+      {signal.context ? <p className="sig-card-context">{signal.context}</p> : null}
       <div className="sig-card-foot">
         <div className="sig-card-stats">
           <span className="sig-card-count">{signal.count}</span>
           {/* La fenêtre de comptage vient de signal.week_start, jamais d'un
-              adverbe : signal_tracking gèle dès que le weekly ne tourne plus. */}
+              adverbe : signal_tracking gèle dès que le pipeline s'arrête. */}
           <span className="sig-card-count-label">
             mentions{signal.week_label ? <><br/>{signal.week_label}</> : null}
           </span>
         </div>
         <div className="sig-card-spark">
-          <Sparkline values={signal.history} trend={signal.trend} />
+          <BriefSparkline values={history} trend={signal.trend} partial={signal.partial} />
           <div className="sig-card-delta">
             {signal.trend === "new" ? <span className="sig-card-delta-new">nouveau signal</span>
-              : signal.delta > 0 ? <span className="sig-card-delta-up"><Icon name="arrow_up" size={10} stroke={2.5} />+{signal.delta}</span>
-              : signal.delta < 0 ? <span className="sig-card-delta-down"><Icon name="arrow_down" size={10} stroke={2.5} />{signal.delta}</span>
-              : <span className="sig-card-delta-flat">stable</span>}
-            <span className="sig-card-delta-window">8 sem.</span>
+              : signal.delta > 0 ? <span className="sig-card-delta-up"><Icon name="arrow_up" size={10} stroke={2.5} />+{signal.delta} vs S-1</span>
+              : signal.delta < 0 ? <span className="sig-card-delta-down"><Icon name="arrow_down" size={10} stroke={2.5} />{signal.delta} vs S-1</span>
+              : signal.delta === 0 ? <span className="sig-card-delta-flat">stable vs S-1</span>
+              : null}
+            {signal.partial
+              ? <span className="sig-card-delta-window">semaine en cours</span>
+              : history.length > 1 ? <span className="sig-card-delta-window">{history.length} sem.</span> : null}
           </div>
         </div>
-        <button
-          className="card-action card-action--ask sig-card-ask"
-          aria-label="Demander à Jarvis à propos de ce signal"
-          onClick={(e) => {
-            e.stopPropagation();
-            const countPhrase = signal.week_label
-              ? `${signal.count} mentions, ${signal.week_label}`
-              : `${signal.count} mentions`;
-            const prompt = `À propos du signal "${signal.name}" (${signal.category}, ${trendLabel}) : ${signal.context || countPhrase}\nMa question : `;
-            try { localStorage.setItem("jarvis-prefill", prompt); } catch {}
-            if (typeof onNavigate === "function") onNavigate("jarvis");
-          }}
-        >
-          <Icon name="message_circle" size={12} stroke={2} />
-        </button>
       </div>
     </article>
   );
 }
 
+// Le nombre annoncé suit les cartes reçues (buildMorningCard : l'article et
+// un signal, au plus), jamais un compte écrit en dur.
+const MORNING_COUNT_LABEL = ["", "Une chose", "Deux choses"];
+
 function MorningCard({ items = [], onNavigate }) {
   if (!items.length) return null;
+  const countLabel = MORNING_COUNT_LABEL[items.length] || `${items.length} choses`;
   return (
     <section className="morning">
       <div className="morning-head">
-        <div className="morning-eyebrow">Trois choses aujourd'hui</div>
+        <div className="morning-eyebrow">{countLabel} à voir</div>
         <h2 className="morning-title">Commence par ça.</h2>
       </div>
       <ol className="morning-list">
@@ -217,9 +160,10 @@ function MorningCard({ items = [], onNavigate }) {
               <p className="morning-reason">{it.reason}</p>
             </div>
             <button
+              type="button"
               className="morning-cta"
               onClick={() => {
-                if (it.href) window.open(it.href, "_blank", "noopener");
+                if (it.href && /^https?:\/\//i.test(it.href)) window.open(it.href, "_blank", "noopener,noreferrer");
                 else if (it.navigate) onNavigate(it.navigate);
               }}
             >
@@ -232,143 +176,326 @@ function MorningCard({ items = [], onNavigate }) {
   );
 }
 
-function MdtBriefCard({ releases = [], onNavigate }) {
-  if (!releases.length) return null;
+// ── Poste de pilotage ────────────────────────────────────────────────
+// Ce que le propriétaire ouvre après avoir atterri sur le Brief (sur 30
+// jours : 53 départs vers la chaîne, 8 vers Jobs, 2 vers la Médiathèque),
+// résumé en tête de page. Chargé après le montage : il ne retarde jamais
+// l'affichage. Une carte dont la source est vide ou en erreur ne s'affiche
+// pas ; chacune ouvre son onglet.
+
+// Dernière visite de l'onglet Jobs, posée par cet onglet : millisecondes ou
+// date ISO, les deux sont lues. Sans elle, la carte compte sur 7 jours.
+function briefJobsLastVisit(){
+  try {
+    const raw = localStorage.getItem("jobs-last-visit");
+    if (!raw) return null;
+    const n = Number(raw);
+    const t = Number.isFinite(n) && n > 0 ? n : Date.parse(raw);
+    return Number.isFinite(t) ? t : null;
+  } catch { return null; }
+}
+// Temps disponible choisi dans la Médiathèque pour la soirée en cours : même
+// clé et même règle que l'onglet (avant 2 h, c'est encore la veille au soir).
+function briefTonightBudget(nowMs){
+  try {
+    const raw = JSON.parse(localStorage.getItem("mdt.tonightBudget") || "null");
+    const d = new Date(nowMs);
+    if (d.getHours() < 2) d.setDate(d.getDate() - 1);
+    const p2 = (n) => String(n).padStart(2, "0");
+    const day = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    if (raw && raw.d === day && (raw.b === null || raw.b === 30 || raw.b === 60)) return raw.b;
+  } catch {}
+  return 60;
+}
+
+function useBriefPilot(){
+  const [state, setState] = React.useState({});
+  React.useEffect(() => {
+    const DL = window.cockpitDataLoader;
+    if (!DL || !DL.loadPilotChannel) return undefined;
+    let alive = true;
+    const put = (key, build) => {
+      if (!alive) return;
+      let value = null;
+      try { value = build(); } catch (e) { value = null; }
+      setState((s) => ({ ...s, [key]: value }));
+    };
+    DL.loadPilotChannel()
+      .then((rows) => put("channel", () => DL.buildPilotChannel(rows, Date.now())))
+      .catch(() => put("channel", () => null));
+    DL.loadPilotJobs(briefJobsLastVisit())
+      .then((raw) => put("jobs", () => DL.buildPilotJobs(raw, Date.now())))
+      .catch(() => put("jobs", () => null));
+    const media = DL.loadPilotMedia().catch(() => null);
+    const releases = DL.loadPilotReleases().catch(() => null);
+    media.then((m) => put("tonight", () => (m ? DL.buildPilotTonight(m, Date.now(), briefTonightBudget(Date.now())) : null)));
+    Promise.all([media, releases]).then(([m, r]) => put("agenda", () => DL.buildPilotAgenda({
+      franchises: m ? m.franchises : [], entries: m ? m.entries : [],
+      mediaReleases: r ? r.media : [], gameReleases: r ? r.games : [],
+    }, Date.now())));
+    DL.loadPilotMirror()
+      .then((row) => put("mirror", () => DL.buildPilotMirror(row, Date.now())))
+      .catch(() => put("mirror", () => null));
+    return () => { alive = false; };
+  }, []);
+  return state;
+}
+
+const BRIEF_NF = new Intl.NumberFormat("fr-FR");
+const briefPlural = (n, one, many) => `${BRIEF_NF.format(n)} ${n > 1 ? many : one}`;
+
+// Coquille commune : un clic n'importe où sur la carte ouvre l'onglet ; le
+// bouton « Ouvrir » porte le même geste au clavier.
+function BriefPilotCard({ kind, icon, kicker, openLabel, onOpen, tone, children }) {
+  const onCard = onOpen ? (e) => {
+    if (e.target && e.target.closest && e.target.closest("button, a, summary, details")) return;
+    onOpen();
+  } : undefined;
   return (
-    <section className="mdt-brief" aria-label="Sorties médiathèque">
-      <div className="mdt-brief-head">📺 Médiathèque — {releases.length} nouveauté{releases.length > 1 ? "s" : ""}</div>
-      <ul className="mdt-brief-list">
-        {releases.slice(0, 3).map((r) => (
-          <li key={r.id}>{r.title}{r.event_date ? ` · ${r.event_date}` : ""}</li>
+    <article className={`pilot-card pilot-card--${kind}${tone ? " is-" + tone : ""}${onOpen ? " is-clickable" : ""}`} onClick={onCard}>
+      <header className="pilot-card-head">
+        <span className="pilot-card-kicker"><Icon name={icon} size={12} stroke={2} /> {kicker}</span>
+        {onOpen && (
+          <button type="button" className="pilot-card-open" onClick={onOpen} aria-label={openLabel}>
+            Ouvrir <Icon name="arrow_right" size={11} stroke={2} />
+          </button>
+        )}
+      </header>
+      <div className="pilot-card-body">{children}</div>
+    </article>
+  );
+}
+
+const PILOT_TREND_TEXT = { up: "au-dessus", down: "en dessous", flat: "dans la norme" };
+
+function BriefPilotChannel({ view, onOpen }) {
+  const v = view.verdict;
+  const alerts = view.alerts || [];
+  const tone = alerts.some((a) => a.sev === "alert") ? "alert" : alerts.length ? "warn" : null;
+  const q = view.queue;
+  return (
+    <BriefPilotCard kind="channel" icon="play" kicker="Chaîne" openLabel="Ouvrir Once Upon a Nerd" onOpen={onOpen} tone={tone}>
+      {v && (
+        <div className="pilot-ep">
+          <p className="pilot-ep-title">
+            <strong>{v.label}</strong>{v.title ? <span className="pilot-ep-name"> · {v.title}</span> : null}
+            <span className="pilot-ep-when">publié {v.when}</span>
+          </p>
+          <ul className="pilot-nets">
+            {v.nets.map((n) => (
+              <li key={n.id} className={`pilot-net${n.zero ? " is-zero" : ""}`}>
+                <span className="pilot-net-name">{n.label}</span>
+                {n.status === "sent" ? (
+                  <span className="pilot-net-views">
+                    {n.views == null ? n.window : (
+                      <><strong>{BRIEF_NF.format(n.views)}</strong> {n.views >= 2 ? "vues" : "vue"} <small>{n.window}</small></>
+                    )}
+                  </span>
+                ) : (
+                  <span className={`pilot-net-status is-${n.status}`}>{n.status_label}</span>
+                )}
+                {n.trend && (
+                  <span className={`pilot-net-trend is-${n.trend}`}
+                    title={`J+1 médian des épisodes précédents : ${BRIEF_NF.format(Math.round(n.median))} vues`}>
+                    {PILOT_TREND_TEXT[n.trend]}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {alerts.length > 0 && (
+        <ul className="pilot-alerts">
+          {alerts.slice(0, 4).map((a, i) => (
+            <li key={i} className={`pilot-alert is-${a.sev}`}>{a.text}</li>
+          ))}
+          {alerts.length > 4 && <li className="pilot-alert is-more">+{alerts.length - 4} autres dans l'onglet</li>}
+        </ul>
+      )}
+      {q && (
+        <p className="pilot-foot">
+          {briefPlural(q.episodes, "épisode programmé", "épisodes programmés")}, jusqu'à {q.last_label}
+        </p>
+      )}
+    </BriefPilotCard>
+  );
+}
+
+function BriefPilotJobs({ view, onOpen }) {
+  return (
+    <BriefPilotCard kind="jobs" icon="target" kicker="Jobs Radar" openLabel="Ouvrir Jobs Radar" onOpen={onOpen}>
+      {view.decide > 0 ? (
+        <p className="pilot-big">
+          <strong>{BRIEF_NF.format(view.decide)}</strong> {view.decide > 1 ? "offres à trancher" : "offre à trancher"}
+          <span className="pilot-big-sub">{view.since_label}</span>
+        </p>
+      ) : view.decide === 0 ? (
+        <p className="pilot-line">Rien de nouveau à trancher {view.since_label}.</p>
+      ) : null}
+      {view.stale > 0 && (
+        <p className="pilot-line">
+          {briefPlural(view.stale, "candidature", "candidatures")} sans nouvelle depuis plus de 30 jours
+        </p>
+      )}
+      {view.scan_label && <p className="pilot-foot">{view.scan_label}</p>}
+    </BriefPilotCard>
+  );
+}
+
+function BriefPilotTonight({ view, onOpen }) {
+  // tonightHeadline() vient de l'onglet Médiathèque (« Ce soir », ou un
+  // conseil passé 23 h) ; ses tirets d'incise deviennent une virgule ici.
+  const hint = String(view.headline || "").replace(/\s+\p{Pd}\s+/u, ", ");
+  return (
+    <BriefPilotCard kind="tonight" icon="tv" kicker="Ce soir" openLabel="Ouvrir la Médiathèque" onOpen={onOpen}>
+      {hint && hint !== "Ce soir" ? <p className="pilot-line pilot-tonight-hint">{hint}</p> : null}
+      <ul className="pilot-picks">
+        {view.picks.map((p) => (
+          <li key={p.role} className="pilot-pick">
+            <span className="pilot-pick-role">{p.role_label}</span>
+            <span className="pilot-pick-title">{p.title}</span>
+            {p.sub ? <span className="pilot-pick-sub">{p.sub}</span> : null}
+          </li>
         ))}
       </ul>
-      <button className="mdt-brief-cta" onClick={() => onNavigate && onNavigate("mediatheque")}>Ouvrir la médiathèque →</button>
-    </section>
+    </BriefPilotCard>
   );
 }
 
-// Encart Jeux du Brief. C'est le SEUL point de contact du lot 1 : la boucle
-// entiere (voir -> decider -> ecrire) tient ici, sans ouvrir d'onglet.
-// Deux actions, toutes deux ecrivent : acquitter l'evenement, ou cesser de
-// suivre la licence. Rien ne s'accumule : un evenement acquitte ne revient pas.
-function GamesBriefCard({ releases = [], onNavigate }) {
-  const [hidden, setHidden] = React.useState({});
-  const visible = releases.filter((r) => !hidden[r.id]);
-  if (!visible.length) return null;
+const PILOT_KIND_LABEL = { anime: "Anime", tv: "Série", movie: "Film", manga: "Manga", game: "Jeu" };
 
-  const LABEL = {
-    announced: "annoncé",
-    date_announced: "daté",
-    released: "sorti",
-    cancelled: "annulé",
-  };
-
-  // window.sb.patchJSON renvoie la Response BRUTE et ne leve jamais sur un
-  // 4xx/5xx (cockpit/lib/supabase.js:35-42, contrairement a postJSON). Sans
-  // ce controle explicite de r.ok, un refus RLS passerait pour un succes et
-  // la ligne disparaitrait de l'ecran sans avoir ete acquittee en base.
-  async function patchOrThrow(path, body) {
-    const r = await window.sb.patchJSON(window.SUPABASE_URL + path, body);
-    if (!r.ok) throw new Error(String(r.status));
-    return r;
-  }
-
-  // Les track() partent APRES le PATCH reussi, jamais avant : ces compteurs
-  // sont le go/no-go du lot 2, un compteur qui monte sur une ecriture refusee
-  // fausse la decision (convention du fichier : voir veille_feedback).
-  async function ack(r) {
-    setHidden((h) => ({ ...h, [r.id]: true }));   // optimiste
-    try {
-      await patchOrThrow("/rest/v1/game_releases?id=eq." + r.id, { acknowledged: true });
-      window.track && window.track("games_release_ack", { event_type: r.event_type, surface: "brief" });
-    } catch (e) {
-      setHidden((h) => ({ ...h, [r.id]: false })); // rollback
-      window.track && window.track("error_shown", { context: "games_ack", message: e.message });
-    }
-  }
-
-  // Acquitte d'abord les evenements de la licence, PUIS la passe en non
-  // suivie — jamais l'inverse. Dans cet ordre, une defaillance partielle
-  // (premiere ecriture OK, seconde en echec) laisse des evenements acquittes
-  // sans plus d'effet qu'un clic "vu", et une licence toujours suivie que
-  // l'utilisateur peut re-cliquer. Dans l'ordre inverse, une defaillance
-  // partielle laisserait la licence non suivie en base alors que ses
-  // evenements, jamais acquittes, continueraient de reapparaitre dans le
-  // rail — un etat coince dont l'utilisateur ne peut ni sortir ni comprendre
-  // l'origine.
-  async function unwatch(r) {
-    setHidden((h) => ({ ...h, [r.id]: true }));
-    try {
-      await patchOrThrow("/rest/v1/game_releases?id=eq." + r.id, { acknowledged: true });
-      await patchOrThrow("/rest/v1/game_franchises?id=eq." + r.franchise_id, { watched: false });
-      window.track && window.track("games_unwatch_franchise", { franchise: r.franchise_id, surface: "brief" });
-    } catch (e) {
-      setHidden((h) => ({ ...h, [r.id]: false }));
-      window.track && window.track("error_shown", { context: "games_unwatch", message: e.message });
-    }
-  }
-
-  // L'encart montre 3 lignes au plus mais le titre annonce le total : sans le
-  // report « +N autres », le compteur mentait (« 4 nouveautés » pour 3 lignes)
-  // et la 4e n'avait aucun chemin d'accès depuis le Brief.
-  const shown = visible.slice(0, 3);
-  const rest = visible.length - shown.length;
-
-  // Même filet que le rail Gaming (games-view.js::stripEventLabel) : depuis le
-  // 2026-08-19 `title` est le nom nu, mais un client au JS périmé peut encore
-  // écrire une ligne préfixée. Les deux surfaces doivent afficher la même
-  // chose — le tag à côté dit déjà « annoncé ».
-  const cleanTitle = (t) => (window.gamesView && window.gamesView.stripEventLabel)
-    ? window.gamesView.stripEventLabel(t)
-    : String(t == null ? "" : t);
-
-  const fmtDate = (d) => {
-    if (!d) return null;
-    const t = new Date(d);
-    if (isNaN(t.getTime())) return String(d);
-    return t.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
-  };
-
+function BriefPilotAgenda({ view, onOpen }) {
+  const rest = (view.total || 0) - view.items.length;
   return (
-    <section className="gmb-brief" aria-label="Sorties jeux">
-      <div className="gmb-brief-head">
-        <span aria-hidden="true">🎮</span> Jeux · {visible.length} nouveauté{visible.length > 1 ? "s" : ""}
-      </div>
-      <ul className="gmb-brief-list">
-        {shown.map((r) => {
-          const when = fmtDate(r.event_date);
-          return (
-            <li key={r.id} className="gmb-brief-item">
-              <span className="gmb-brief-text">
-                <span className="gmb-brief-title">{cleanTitle(r.title)}</span>
-                <span className={`gmb-brief-tag is-${r.event_type}`}>
-                  {LABEL[r.event_type] || r.event_type}
+    <BriefPilotCard kind="agenda" icon="calendar" kicker="Agenda des sorties">
+      <ol className="pilot-agenda">
+        {view.items.map((it) => (
+          <li key={it.key}>
+            <button type="button" className="pilot-agenda-item" onClick={() => onOpen(it.target)}
+              aria-label={`${it.title}, ${it.detail}, ${it.label} (${it.date_label}). Ouvrir ${it.target === "gaming" ? "Gaming" : "la Médiathèque"}`}>
+              <span className={`pilot-agenda-when${it.days === 0 ? " is-today" : it.days === 1 ? " is-soon" : ""}`}>{it.label}</span>
+              <span className="pilot-agenda-main">
+                <span className="pilot-agenda-title">{it.title}</span>
+                <span className="pilot-agenda-detail">
+                  {PILOT_KIND_LABEL[it.kind] || it.kind} · {it.detail} · {it.date_label}
                 </span>
-                {when && <span className="gmb-brief-date">{when}</span>}
               </span>
-              <span className="gmb-brief-actions">
-                <button className="gmb-brief-btn" onClick={() => ack(r)}
-                        title={`Marquer vu — ${cleanTitle(r.title)}`}>Vu</button>
-                <button className="gmb-brief-btn is-dismiss" onClick={() => unwatch(r)}
-                        title="Ne plus suivre cette licence : ses futurs événements ne remonteront plus">Ne plus suivre</button>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <button className="gmb-brief-cta" onClick={() => onNavigate && onNavigate("gaming")}>
-        {rest > 0 ? `+${rest} autre${rest > 1 ? "s" : ""} dans Gaming` : "Ouvrir Gaming"} →
-      </button>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {rest > 0 && <p className="pilot-foot">+{rest} plus loin dans l'année</p>}
+    </BriefPilotCard>
+  );
+}
+
+// Le résumé du miroir est du HTML écrit par une routine distante : filtré par
+// DOMPurify (paragraphes et emphases seulement), et rendu en texte si le
+// filtre n'est pas chargé. Jamais de HTML brut.
+function BriefPilotMirror({ view, onOpen }) {
+  const clean = window.DOMPurify && window.DOMPurify.sanitize
+    ? window.DOMPurify.sanitize(view.html || "", { ALLOWED_TAGS: ["p", "strong", "em", "br"], ALLOWED_ATTR: [] })
+    : null;
+  return (
+    <article className="pilot-card pilot-card--mirror">
+      <details className="pilot-mirror">
+        <summary className="pilot-mirror-sum">
+          <span className="pilot-card-kicker"><Icon name="moon" size={12} stroke={2} /> {view.label}</span>
+          <span className="pilot-mirror-teaser">{view.teaser}</span>
+          <Icon name="chevron_down" size={12} stroke={2} />
+        </summary>
+        <div className="pilot-mirror-body">
+          {clean != null
+            ? <div className="pilot-mirror-html" dangerouslySetInnerHTML={{ __html: clean }} />
+            : <p>{view.text}</p>}
+          <div className="pilot-mirror-foot">
+            {view.written ? <span className="pilot-mirror-written">Écrit {view.written}</span> : <span />}
+            <button type="button" className="pilot-mirror-open" onClick={onOpen}>
+              Ouvrir le Miroir du soir <Icon name="arrow_right" size={11} stroke={2} />
+            </button>
+          </div>
+        </div>
+      </details>
+    </article>
+  );
+}
+
+function BriefPilot({ onNavigate }) {
+  const p = useBriefPilot();
+  const open = (card, target) => {
+    try { window.track && window.track("pilot_card_opened", { card, target }); } catch {}
+    onNavigate(target);
+  };
+  const cards = [];
+  if (p.channel) cards.push(<BriefPilotChannel key="channel" view={p.channel} onOpen={() => open("channel", "creator")} />);
+  if (p.jobs) cards.push(<BriefPilotJobs key="jobs" view={p.jobs} onOpen={() => open("jobs", "jobs")} />);
+  if (p.tonight) cards.push(<BriefPilotTonight key="tonight" view={p.tonight} onOpen={() => open("tonight", "mediatheque")} />);
+  if (p.agenda) cards.push(<BriefPilotAgenda key="agenda" view={p.agenda} onOpen={(target) => open("agenda", target)} />);
+  if (p.mirror) cards.push(<BriefPilotMirror key="mirror" view={p.mirror} onOpen={() => open("mirror", "evening")} />);
+  if (!cards.length) return null;
+  return (
+    <section className="pilot" aria-labelledby="pilot-title">
+      {/* Pas un titre : le premier titre de la page reste celui du hero. */}
+      <p id="pilot-title" className="pilot-title">Poste de pilotage</p>
+      <div className="pilot-grid">{cards}</div>
     </section>
   );
 }
+
+// ── Synthèse du brief ────────────────────────────────────────────────
+// Le paragraphe entier, puis la liste « Ce qui change pour toi », rendue en
+// texte (aucune balise du brief n'atteint le DOM). Sur mobile et en hero
+// compact, la synthèse se replie derrière « Lire toute la synthèse ».
+function BriefSynthesis({ macro, open, onToggle, collapsible = true }) {
+  const points = macro.points || [];
+  const long = collapsible && (String(macro.body || "").length > 420 || points.length > 0);
+  return (
+    <div className={`brief-synth${open ? " is-open" : ""}${long ? " is-long" : ""}`}>
+      <p className="hero-body brief-synth-body">{macro.body}</p>
+      {points.length > 0 && (
+        <section className="brief-points" aria-label={macro.points_title || "Ce qui change pour toi"}>
+          {macro.points_title && <h2 className="brief-points-title">{macro.points_title}</h2>}
+          <ul className="brief-points-list">
+            {points.map((p, i) => (
+              <li key={i} className="brief-point">
+                {p.lead ? <strong className="brief-point-lead">{p.lead}</strong> : null}
+                {p.lead && p.text ? " " : null}
+                {p.text ? <span className="brief-point-text">{p.text}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {long && (
+        <button type="button" className="brief-synth-more" aria-expanded={open} onClick={onToggle}>
+          {open ? "Réduire la synthèse" : `Lire toute la synthèse${points.length ? ` · ${points.length} points` : ""}`}
+          <Icon name={open ? "chevron_up" : "chevron_down"} size={12} stroke={2} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Préfixés : tous les scripts Babel partagent la portée globale.
+const briefLowerFirst = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+const briefUpperFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 
 function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
-  const { macro, top, signals, stats, date, user, radar, week } = data;
+  const macro = data.macro || {};
+  const top = data.top || [];
+  const signals = data.signals || [];
+  const stats = data.stats || {};
+  const date = data.date || {};
+  // Corpus de démonstration (file://) : pas de bloc `selection`, on le déduit.
+  const selection = data.selection || {
+    picked: top.some((t) => t.picked), label: "Sélection", note: null, age: null,
+  };
   const morningItems = data.morning_card || [];
   // Semaine réellement mesurée par signal_tracking. Repli sur le présent
-  // uniquement quand le corpus de secours (cockpit/data.js) ne la fournit pas.
+  // uniquement quand le corpus de démonstration ne la fournit pas.
   const signalsWeek = data.signals_week || { week: null, when: null, verb: "Ce qui émerge", current: true };
+
   const [readTop, setReadTop] = React.useState({});
   const toggleRead = (rank) => {
     const wasRead = !!readTop[rank];
@@ -378,22 +505,20 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
     }
   };
   // ── Vote sur la sélection ──────────────────────────────────
-  // Boucle d'apprentissage : le verdict remonte dans article_feedback, que
-  // veille_picks.py relit pour réécrire user_profile.veille_pref_rules. Copie
-  // conforme de Jobs Radar, la seule boucle du cockpit dont on ait la preuve
-  // qu'elle change quelque chose (42 votes, règles réellement ajustées).
+  // Le verdict remonte dans article_feedback, que veille_picks.py relit pour
+  // réécrire user_profile.veille_pref_rules.
   const [votes, setVotes] = React.useState(() => {
     const m = {};
-    (data.article_feedback || []).forEach(f => { m[f.article_id] = f.verdict; });
+    (data.article_feedback || []).forEach((f) => { m[f.article_id] = f.verdict; });
     return m;
   });
-  // Quel article attend qu'on précise son motif de rejet.
   const [askReason, setAskReason] = React.useState(null);
 
-  async function sendVote(articleId, verdict, reason) {
+  async function sendVote(card, verdict, reason) {
+    const articleId = card && card._id;
     if (!articleId) return;
     const prev = votes[articleId];
-    setVotes(v => ({ ...v, [articleId]: verdict }));
+    setVotes((v) => ({ ...v, [articleId]: verdict }));
     setAskReason(null);
     try {
       const res = await fetch(window.SUPABASE_URL + "/rest/v1/article_feedback?on_conflict=article_id", {
@@ -402,7 +527,9 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
                    "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify([{
           article_id: articleId, verdict, reason: reason || null,
-          pick_date: new Date().toISOString().slice(0, 10),
+          // Date de la sélection votée, pas du jour du vote : le matin, c'est
+          // celle d'hier qui est à l'écran.
+          pick_date: card.pick_date || new Date().toISOString().slice(0, 10),
         }]),
       });
       if (!res.ok) throw new Error("feedback " + res.status);
@@ -410,17 +537,11 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
     } catch (e) {
       // Rollback : un vote qu'on croit enregistré et qui ne l'est pas fausse
       // silencieusement le recalibrage.
-      setVotes(v => { const n = { ...v }; if (prev) n[articleId] = prev; else delete n[articleId]; return n; });
-      window.cockpitToast && window.cockpitToast("Vote non enregistré — réessaie.", { kind: "error" });
+      setVotes((v) => { const n = { ...v }; if (prev) n[articleId] = prev; else delete n[articleId]; return n; });
+      window.cockpitToast && window.cockpitToast("Vote non enregistré, réessaie.", { kind: "error" });
     }
   }
 
-  const [snoozedTop, setSnoozedTop] = React.useState({});
-  const snoozeCard = (id, rank) => {
-    if (!id || !window.snooze) return;
-    window.snooze.add(id, 3);
-    setSnoozedTop((prev) => ({ ...prev, [rank]: true }));
-  };
   const [undoState, setUndoState] = React.useState(null);
   // undoState = { previousMap, count, timer } | null
   React.useEffect(() => () => {
@@ -430,10 +551,10 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
     try {
       const previousMap = JSON.parse(localStorage.getItem("read-articles") || "{}");
       const newMap = { ...previousMap };
-      const ids = (top || []).map(t => t._id || t.id).filter(Boolean);
-      ids.forEach(id => { newMap[id] = { ts: Date.now() }; });
+      const ids = top.map((t) => t._id || t.id).filter(Boolean);
+      ids.forEach((id) => { newMap[id] = { ts: Date.now() }; });
       localStorage.setItem("read-articles", JSON.stringify(newMap));
-      setReadTop(Object.fromEntries((top || []).map(t => [t.rank, true])));
+      setReadTop(Object.fromEntries(top.map((t) => [t.rank, true])));
       if (undoState && undoState.timer) clearTimeout(undoState.timer);
       const timer = setTimeout(() => setUndoState(null), 6000);
       setUndoState({ previousMap, count: ids.length, timer });
@@ -460,13 +581,14 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
     catch { return false; }
   });
   const toggleHeroCompact = () => {
-    setHeroCompact(v => {
+    setHeroCompact((v) => {
       const next = !v;
       try { localStorage.setItem("cockpit-hero-compact", next ? "1" : "0"); } catch {}
       try { window.track && window.track("hero_compact_toggled", { state: next ? "compact" : "full" }); } catch {}
       return next;
     });
   };
+  const [synthOpen, setSynthOpen] = React.useState(false);
 
   const lastVisitTs = React.useMemo(() => {
     try {
@@ -479,82 +601,86 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
   }, []);
   const visitDelta = React.useMemo(() => {
     if (!lastVisitTs) return null;
-    const now = Date.now();
-    const diffH = (now - lastVisitTs) / 3600000;
+    const diffH = (Date.now() - lastVisitTs) / 3600000;
     if (diffH < 0.5) return null;
     if (diffH < 18) return { h: Math.round(diffH), kind: "today" };
     return { h: Math.round(diffH), kind: "yesterday" };
   }, [lastVisitTs]);
-  const newSinceVisit = React.useMemo(() => {
-    if (!lastVisitTs) return null;
-    let n = 0;
-    (data.top || []).forEach(t => {
-      const ts = t.fetch_iso ? new Date(t.fetch_iso).getTime() : null;
-      if (ts && ts > lastVisitTs) n++;
-    });
-    return n;
-  }, [lastVisitTs, data.top]);
-
-  const useDeltaHero = !!(visitDelta && visitDelta.h < 18 && newSinceVisit && newSinceVisit > 0);
   const newTopItems = React.useMemo(() => {
-    if (!useDeltaHero || !lastVisitTs) return [];
-    return (data.top || []).filter(t => {
+    if (!lastVisitTs) return [];
+    return top.filter((t) => {
       const ts = t.fetch_iso ? new Date(t.fetch_iso).getTime() : null;
       return ts && ts > lastVisitTs;
     });
-  }, [useDeltaHero, lastVisitTs, data.top]);
-  const truncate60 = (s) => {
-    if (!s) return "";
-    return s.length > 60 ? s.slice(0, 60).trimEnd() + "…" : s;
-  };
+  }, [lastVisitTs, top]);
+  const newSinceVisit = lastVisitTs ? newTopItems.length : null;
+  const useDeltaHero = !!(visitDelta && visitDelta.h < 18 && newSinceVisit > 0);
+  const truncate60 = (s) => (!s ? "" : s.length > 60 ? s.slice(0, 60).trimEnd() + "…" : s);
   React.useEffect(() => {
     if (!useDeltaHero) return;
     try { window.track && window.track("hero_delta_shown", { newSinceVisit, hours: visitDelta.h }); } catch {}
   }, [useDeltaHero]);
 
-  const ageOf = (iso) => {
-    if (!iso) return "";
-    const captured = new Date(iso);
-    if (isNaN(captured.getTime())) return "";
-    const days = Math.max(0, Math.floor((Date.now() - captured.getTime()) / 86400000));
-    if (days < 2) return "aujourd'hui";
-    if (days < 8) return `${days}j`;
-    if (days < 60) return `${Math.round(days / 7)} sem.`;
-    return `${Math.round(days / 30)} mois`;
-  };
-  const allRead = (data.top || []).every(t => readTop[t.rank] || snoozedTop[t.rank]);
-  const noUnreadGlobal = (stats.unread_total ?? stats.articles_today ?? 0) === 0;
-  const isZeroState = allRead && noUnreadGlobal;
-  const shownIdeas = React.useMemo(() => {
-    if (!isZeroState) return [];
-    const all = (window.IDEAS_DATA && window.IDEAS_DATA.ideas) || [];
-    return all
-      .filter(i => i.status === "incubating" || i.status === "maturing")
-      .sort((a, b) => new Date(a.last_touched) - new Date(b.last_touched))
-      .slice(0, 2);
-  }, [isZeroState]);
+  // État « à jour » : seulement si une sélection existe ET qu'elle est
+  // entièrement lue. Avant, il s'affichait aussi sur une sélection vide (28
+  // atterrissages sur 68 en 30 jours), avec deux idées du corpus de démo.
+  const isRead = (t) => !!readTop[t.rank] || t.unread === false;
+  const isZeroState = top.length > 0 && top.every((t) => t.picked) && top.every(isRead);
+  const [showSelection, setShowSelection] = React.useState(false);
   React.useEffect(() => {
     if (!isZeroState) return;
-    try { window.track && window.track("zero_state_shown", { ideas_count: shownIdeas.length }); } catch {}
+    try { window.track && window.track("zero_state_shown", { pick_age_days: selection.age == null ? null : selection.age }); } catch {}
   }, [isZeroState]);
 
-  React.useEffect(() => {
-    const n = (data.game_releases || []).length;
-    if (n) window.track && window.track("games_brief_shown", { count: n });
-  }, [data.game_releases]);
+  // Les anciens boutons menaient à l'onglet « Top du jour », qui affiche la
+  // même sélection : on descend désormais sur le bloc du Brief.
+  const goToSelection = () => {
+    const el = document.getElementById("brief-selection");
+    if (!el) return;
+    const det = el.querySelector("details");
+    if (det) det.open = true;
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
-  // Extraites pour être passées à la fois à `head` (desktop) et `actions`
-  // (repli mobile, cf. components-mobile.jsx) : même élément, pas de JSX
-  // dupliqué qui pourrait diverger.
-  const topAction = (
-    <button className="link-more" onClick={() => onNavigate("top")}>
-      Tous les incontournables <Icon name="arrow_right" size={12} stroke={2} />
+  const veilleAction = (
+    <button type="button" className="link-more" onClick={() => onNavigate("updates")}>
+      Toute la veille <Icon name="arrow_right" size={12} stroke={2} />
     </button>
   );
-  const weekAction = (
-    <button className="link-more" onClick={() => onNavigate("week")}>
-      Ouvrir ma semaine <Icon name="arrow_right" size={12} stroke={2} />
+  const signalsAction = (
+    <button type="button" className="link-more" onClick={() => onNavigate("signals")}>
+      Voir tous <Icon name="arrow_right" size={12} stroke={2} />
     </button>
+  );
+  // La note « voici les derniers articles arrivés » n'a de sens que s'il y en a.
+  const selectionKicker = selection.label
+    + (selection.note && (selection.picked || top.length > 0) ? ` · ${selection.note}` : "");
+  const selectionTitle = selection.picked
+    ? `${top.length} incontournable${top.length > 1 ? "s" : ""}, choisi${top.length > 1 ? "s" : ""} pour toi`
+    : top.length ? "Les derniers articles arrivés" : "Aucun article récent";
+  // Résumé du repli mobile : la date de la sélection, en court (le titre du
+  // bloc, qui la porte en entier, n'est pas rendu sous 760 px).
+  const selectionShort = !selection.picked || selection.age == null ? null
+    : selection.age <= 0 ? "du jour"
+    : selection.age === 1 ? "d'hier"
+    : selection.date ? "du " + (() => {
+        const [y, m, d] = String(selection.date).split("-").map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+      })()
+    : null;
+  const selectionHint = (selectionShort ? selectionShort + " · " : "") + `${top.length} article${top.length > 1 ? "s" : ""}`;
+  const articlesCount = macro.articles_summarized || stats.articles_today || 0;
+  const browseLabel = articlesCount > 0 ? `Parcourir les ${articlesCount} articles` : "Ouvrir la Veille IA";
+
+  const heroKickerMeta = (
+    <>
+      {articlesCount > 0 && (
+        <span className="hero-kicker-meta">
+          {articlesCount} articles synthétisés{macro.reading_time ? ` · lecture ${macro.reading_time}` : ""}
+        </span>
+      )}
+      {macro.failed_note && <span className="hero-kicker-meta hero-kicker-warn"> · {macro.failed_note}</span>}
+    </>
   );
 
   return (
@@ -570,50 +696,38 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
         </div>
         <div className="ph-right">
           <AudioBriefChip macro={macro} />
-          <button
-            className="ph-chip ph-chip--primary"
-            onClick={markAllRead}
-          ><Icon name="check" size={13} stroke={2.5} /> Tout marqué lu</button>
+          {top.length > 0 && (
+            <button type="button" className="ph-chip ph-chip--primary" onClick={markAllRead}>
+              <Icon name="check" size={13} stroke={2.5} /> Tout marqué lu
+            </button>
+          )}
         </div>
       </header>
 
+      <BriefPilot onNavigate={onNavigate} />
+
       {morningItems.length > 0 && (
         <div className="home-toggle" role="tablist" aria-label="Vue d'accueil">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "morning"}
+          <button type="button" role="tab" aria-selected={viewMode === "morning"}
             className={`home-toggle-btn ${viewMode === "morning" ? "is-active" : ""}`}
-            onClick={() => setViewMode("morning")}
-          >Morning Card</button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === "full"}
+            onClick={() => setViewMode("morning")}>Morning Card</button>
+          <button type="button" role="tab" aria-selected={viewMode === "full"}
             className={`home-toggle-btn ${viewMode === "full" ? "is-active" : ""}`}
-            onClick={() => setViewMode("full")}
-          >Brief complet</button>
+            onClick={() => setViewMode("full")}>Brief complet</button>
         </div>
       )}
-
-      <MdtBriefCard releases={data.media_releases || []} onNavigate={onNavigate} />
-
-      <GamesBriefCard releases={data.game_releases || []} onNavigate={onNavigate} />
 
       {viewMode === "morning" && morningItems.length > 0 ? (
         <MorningCard items={morningItems} onNavigate={onNavigate} />
       ) : (<>
 
-      {/* ── HERO : the macro synthesis ─────────────────────────── */}
+      {/* ── HERO : la synthèse du brief ─────────────────────────── */}
       <section className={`hero ${heroCompact ? "is-compact" : ""}`}>
         <div className="hero-frame">
-          <button
-            className="hero-compact-toggle"
-            onClick={toggleHeroCompact}
+          <button type="button" className="hero-compact-toggle" onClick={toggleHeroCompact}
             title={heroCompact ? "Hero plein format" : "Hero compact"}
             aria-label={heroCompact ? "Étendre le hero" : "Réduire le hero"}
-            aria-pressed={heroCompact}
-          >
+            aria-pressed={heroCompact}>
             <Icon name={heroCompact ? "chevron_down" : "chevron_up"} size={12} stroke={2} />
             {heroCompact ? "Plein" : "Compact"}
           </button>
@@ -622,79 +736,72 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
               <span className="kicker-dot" />
               {visitDelta ? (
                 <>
-                  DEPUIS TA DERNIÈRE VISITE — {visitDelta.h}H
+                  Depuis ta dernière visite · {visitDelta.h} h
                   {newSinceVisit != null && (
-                    <>{' '}<span className="hero-kicker-meta">
-                      · {newSinceVisit} nouveaux articles · {macro.articles_summarized} au total
-                    </span></>
+                    <span className="hero-kicker-meta">
+                      {" "}· {newSinceVisit} {newSinceVisit > 1 ? "nouveaux articles" : "nouvel article"} · {articlesCount} au total
+                    </span>
                   )}
-                  {/* Le compteur de nouveautés porte sur les articles ; la
-                      synthèse affichée dessous peut, elle, dater d'avant-hier. */}
-                  {macro.dateline && (
-                    <>{' '}<span className="hero-kicker-meta">· {macro.dateline}</span></>
-                  )}
+                  {/* Le compteur porte sur les articles ; la synthèse affichée
+                      dessous peut, elle, dater d'hier. */}
+                  {macro.dateline && <span className="hero-kicker-meta"> · {macro.dateline}</span>}
+                  {macro.failed_note && <span className="hero-kicker-meta hero-kicker-warn"> · {macro.failed_note}</span>}
                 </>
               ) : (
                 <>
-                  {/* macro.kicker vaut déjà « Brief du lundi 17 août » quand la
-                      dernière ligne daily_briefs n'est pas celle du jour. */}
+                  {/* macro.kicker vaut « Brief d'hier » ou « Brief du lundi
+                      17 août » quand le dernier brief valide n'est pas du jour. */}
                   {macro.kicker}
-                  <span className="hero-kicker-sep">—</span>
-                  <span className="hero-kicker-meta">{macro.articles_summarized} articles synthétisés · lecture {macro.reading_time}</span>
-                  {macro.stale_days > 0 && (
-                    <span className="hero-kicker-meta">
-                      {' '}· pas de nouveau brief depuis {macro.stale_days} jour{macro.stale_days > 1 ? "s" : ""}
-                    </span>
-                  )}
+                  {(articlesCount > 0 || macro.failed_note) && <span className="hero-kicker-sep">·</span>}
+                  {heroKickerMeta}
                 </>
               )}
             </div>
             {useDeltaHero ? (
               <>
                 <h1 className="hero-title">
-                  {newSinceVisit} {newSinceVisit === 1 ? "nouveauté" : "nouveautés"} depuis {visitDelta.h}h.
+                  {newSinceVisit} {newSinceVisit === 1 ? "nouveauté" : "nouveautés"} depuis {visitDelta.h} h.
                 </h1>
                 <ul className="hero-delta-list">
                   {newTopItems.slice(0, 4).map((t, i) => (
                     <li key={t._id || t.id || `delta-${i}`}>
                       <span className="src">{t.source}</span>
                       <span className="ttl">{truncate60(t.title)}</span>
-                      {/* Affichait `t.score` — un `94 - i*6` sans référent.
-                          La section est au moins une information vraie. */}
                       <span className="score">{t.section}</span>
                     </li>
                   ))}
                   {newTopItems.length > 4 && (
-                    <li className="hero-delta-more">+ {newTopItems.length - 4} plus</li>
+                    <li className="hero-delta-more">+ {newTopItems.length - 4} autres</li>
                   )}
                 </ul>
-                <p className="hero-body">{macro.body}</p>
                 <div className="hero-actions">
-                  <button className="btn btn--primary" onClick={() => onNavigate("top")}>
-                    {newSinceVisit === 1
-                      ? "Lire la nouveauté"
-                      : `Lire les ${Math.min(newSinceVisit, 4)} nouveautés`} <Icon name="arrow_right" size={14} stroke={2} />
+                  <button type="button" className="btn btn--primary" onClick={goToSelection}>
+                    {newSinceVisit === 1 ? "Lire la nouveauté" : `Lire les ${Math.min(newSinceVisit, 4)} nouveautés`}
+                    <Icon name="arrow_right" size={14} stroke={2} />
                   </button>
-                  <button className="btn btn--ghost" onClick={() => onNavigate("updates")}>
-                    Parcourir les {macro.articles_summarized || 0} articles
+                  <button type="button" className="btn btn--ghost" onClick={() => onNavigate("updates")}>
+                    {browseLabel}
                   </button>
                 </div>
                 <details className="hero-macro-collapse">
-                  <summary>Voir le brief macro complet</summary>
-                  <h1 className="hero-title">{macro.title}</h1>
-                  <p className="hero-body">{macro.body}</p>
+                  <summary>Voir la synthèse complète</summary>
+                  <h2 className="hero-title">{macro.title}</h2>
+                  <BriefSynthesis macro={macro} open={true} collapsible={false} />
                 </details>
               </>
             ) : (
               <>
                 <h1 className="hero-title">{macro.title}</h1>
-                <p className="hero-body">{macro.body}</p>
+                <BriefSynthesis macro={macro} open={synthOpen} onToggle={() => setSynthOpen((v) => !v)} />
                 <div className="hero-actions">
-                  <button className="btn btn--primary" onClick={() => onNavigate("top")}>
-                    Lire les 3 incontournables <Icon name="arrow_right" size={14} stroke={2} />
-                  </button>
-                  <button className="btn btn--ghost" onClick={() => onNavigate("updates")}>
-                    Parcourir les {macro.articles_summarized || 0} articles
+                  {top.length > 0 && (
+                    <button type="button" className="btn btn--primary" onClick={goToSelection}>
+                      {selection.picked ? `Lire la sélection (${top.length})` : "Voir les derniers articles"}
+                      <Icon name="arrow_right" size={14} stroke={2} />
+                    </button>
+                  )}
+                  <button type="button" className="btn btn--ghost" onClick={() => onNavigate("updates")}>
+                    {browseLabel}
                   </button>
                 </div>
               </>
@@ -703,25 +810,26 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
 
           <div className="hero-col-side">
             <div className="hero-todo">
-              <div className="hero-todo-label">À traiter depuis hier</div>
-              <div className="hero-todo-num">{stats.unread_total ?? stats.articles_today}</div>
-              {/* Le compte de signaux vient de signal_tracking : il faut dire
-                  de quelle semaine, sinon il se lit comme un compte du jour. */}
+              <div className="hero-todo-label">À lire</div>
+              <div className="hero-todo-num">{stats.unread_total ?? stats.articles_today ?? 0}</div>
+              {/* De quel jour sont ces articles, et de quelle semaine ces
+                  signaux : sinon le chiffre se lit comme un compte du jour. */}
               <div className="hero-todo-unit">
-                articles · {stats.signals_rising ?? 0} signaux à regarder
+                {stats.articles_label || "articles non lus"} · {stats.signals_rising ?? 0} signaux à regarder
                 {signalsWeek.when ? ` (${signalsWeek.when})` : ""}
               </div>
-              <button className="btn btn--primary btn--sm hero-todo-cta" onClick={() => onNavigate("top")}>
-                Commencer la revue <Icon name="arrow_right" size={12} stroke={2} />
-              </button>
+              {top.length > 0 && (
+                <button type="button" className="btn btn--primary btn--sm hero-todo-cta" onClick={goToSelection}>
+                  Voir la sélection <Icon name="arrow_right" size={12} stroke={2} />
+                </button>
+              )}
             </div>
             <div className="hero-meta">
               <div className="hero-meta-item">
-                {/* Le libellé bascule en constat dès qu'un passage a été
-                    manqué : annoncer « demain 06:00 » quand le pipeline est
-                    arrêté depuis quatre jours, c'est une promesse, pas un état. */}
-                <span className="hero-meta-label">{stats.next_brief_label || "Prochain brief"}</span>
-                <span className="hero-meta-val">{stats.next_brief}</span>
+                {/* Plus de « Prochain brief : demain 06:00 » : le brief arrive
+                    l'après-midi. On dit quand il est réellement arrivé. */}
+                <span className="hero-meta-label">{stats.brief_label || "Dernier brief reçu"}</span>
+                <span className="hero-meta-val">{stats.brief_received || "aucun"}</span>
               </div>
             </div>
           </div>
@@ -730,42 +838,28 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
 
       {recentOnly && !useDeltaHero && (
         <div className="hero-recent-microcopy" role="note">
-          <span>Mode récent · seuls les articles &lt; 24h sont visibles.</span>
-          <button
-            type="button"
-            className="hero-recent-link"
-            onClick={() => { if (typeof setRecentOnly === "function") setRecentOnly(false); }}
-          >Voir tout</button>
+          <span>Mode récent · seuls les articles de moins de 24 h et les signaux de la semaine sont visibles.</span>
+          <button type="button" className="hero-recent-link"
+            onClick={() => { if (typeof setRecentOnly === "function") setRecentOnly(false); }}>Voir tout</button>
         </div>
       )}
 
-      {/* ── TOP 3 INCONTOURNABLES ───────────────────────────── */}
-      {isZeroState ? (
+      {/* ── DERNIÈRE SÉLECTION ──────────────────────────────────── */}
+      <div id="brief-selection" className="brief-anchor">
+      {isZeroState && !showSelection ? (
         <section className="block block--zero">
           <div className="zero-state">
             <div className="zero-state-eyebrow">À jour</div>
-            <h2 className="zero-state-title">Tu as fait le tour. Bravo.</h2>
-            {/* Même défaut que le hero : on n'annonce le passage du lendemain
-                que si le dernier brief est récent. Sinon on dit ce qu'on sait. */}
+            <h2 className="zero-state-title">Tu as lu toute la {briefLowerFirst(selection.label)}.</h2>
             <p className="zero-state-body">
-              {macro.stale_days > 1
-                ? `Le brief n'a pas tourné depuis ${macro.stale_days} jours. En attendant, voilà 2 idées qui dorment dans ton carnet — peut-être le bon moment pour les creuser.`
-                : "Pendant que tu attends le prochain passage du brief, voilà 2 idées qui dorment dans ton carnet — peut-être le bon moment pour les creuser."}
+              {selection.note ? briefUpperFirst(selection.note) + "." : "Le reste de la veille attend dans l'onglet Veille IA."}
             </p>
-            {shownIdeas.length > 0 && (
-              <div className="zero-state-ideas">
-                {shownIdeas.map(i => (
-                  <button key={i.id} type="button" className="zero-idea" onClick={() => onNavigate("ideas")}>
-                    <span className="zero-idea-kicker">{i.kicker || "Idée"}</span>
-                    <span className="zero-idea-title">{i.title}</span>
-                    <span className="zero-idea-age">en incubation depuis {ageOf(i.captured_at)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
             <div className="zero-state-actions">
-              <button className="btn btn--ghost btn--sm" onClick={() => onNavigate("ideas")}>
-                Ouvrir le carnet <Icon name="arrow_right" size={12} stroke={2} />
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setShowSelection(true)}>
+                Revoir la sélection
+              </button>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => onNavigate("updates")}>
+                Parcourir la veille <Icon name="arrow_right" size={12} stroke={2} />
               </button>
             </div>
           </div>
@@ -773,24 +867,27 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
       ) : (
       <PanelSection
         sectionClass="block"
-        summary="Top du jour"
-        hint={`${top.length} incontournable${top.length > 1 ? "s" : ""}`}
+        summary={selection.picked ? "Sélection" : "Derniers articles"}
+        hint={selectionHint}
         head={
           <div className="block-head">
             <div>
-              <div className="section-kicker">Top du jour</div>
-              <h2 className="section-title">3 incontournables, classés par l'agent</h2>
+              <div className="section-kicker">{selectionKicker}</div>
+              <h2 className="section-title">{selectionTitle}</h2>
             </div>
-            {topAction}
+            {veilleAction}
           </div>
         }
-        actions={topAction}
+        actions={veilleAction}
       >
+        {top.length === 0 ? (
+          <p className="brief-empty">Aucun article arrivé ces deux dernières semaines.</p>
+        ) : (
         <div className="top-grid">
           {top.map((t) => {
-            const openArticle = () => {
-              const url = t._url || t.url;
-              if (!url) return;
+            const url = t._url || t.url;
+            const hasUrl = !!(url && /^https?:\/\//i.test(url));
+            const markRead = () => {
               try {
                 const id = t._id || t.id;
                 if (id) {
@@ -799,28 +896,29 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
                   localStorage.setItem("read-articles", JSON.stringify(rm));
                 }
               } catch {}
-              toggleRead(t.rank);
-              window.open(url, "_blank", "noopener");
+              if (!readTop[t.rank]) toggleRead(t.rank);
             };
-            const hasUrl = !!(t._url || t.url);
+            const openArticle = () => {
+              if (!hasUrl) return;
+              markRead();
+              window.open(url, "_blank", "noopener,noreferrer");
+            };
             const ts = t.fetch_iso ? new Date(t.fetch_iso).getTime() : null;
-            const isRecent = !!(ts && Date.now() - ts < 86400000);
+            // Récent : arrivé il y a moins de 24 h, ou dernière sélection pas
+            // encore lue (le matin, c'est celle d'hier qui est la plus neuve).
+            const isRecent = !!(ts && Date.now() - ts < 86400000) || (t.picked && t.unread && !readTop[t.rank]);
             return (
             <article
               key={t.rank}
-              className={`top-card ${readTop[t.rank] ? "is-read" : t.unread ? "is-unread" : ""} ${snoozedTop[t.rank] ? "is-snoozed" : ""} top-card--rank${t.rank}`}
+              className={`top-card ${readTop[t.rank] ? "is-read" : t.unread ? "is-unread" : ""} top-card--rank${t.rank}`}
               data-recent={isRecent ? "1" : "0"}
               onClick={openArticle}
               onContextMenu={(e) => { e.preventDefault(); toggleRead(t.rank); }}
-              title={readTop[t.rank] ? "clic-droit pour marquer comme non-lu" : null}
+              title={readTop[t.rank] ? "clic droit pour marquer comme non lu" : null}
               style={hasUrl ? { cursor: "pointer" } : null}
             >
               <div className="top-card-rail">
                 <span className="top-rank">{String(t.rank).padStart(2, "0")}</span>
-                {/* Il y avait ici une barre « Score de pertinence » remplie à
-                    `94 - i*6` %. Trois derniers articles crawlés, notés 94/88/82
-                    par pure arithmétique. Remplacé par la confiance réelle de la
-                    sélection, affichée seulement quand elle existe. */}
                 {t.picked && t.confidence && (
                   <span className={`top-conf top-conf--${t.confidence}`}
                     title={`Confiance de la sélection : ${TOP_CONF_LABEL[t.confidence]}`}>
@@ -836,27 +934,34 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
                   <span className="top-date">{t.date}</span>
                   {t.unread && !readTop[t.rank] && <span className="top-unread-dot" />}
                 </div>
-                <h3 className="top-title">{t.title}</h3>
-                {/* Le « pourquoi toi » passe avant le résumé : c'est la seule
-                    chose qui justifie que cet article soit là plutôt qu'un autre. */}
+                <h3 className="top-title">
+                  {/* Le titre est un vrai lien : atteignable au clavier, ouvert
+                      par le navigateur, et compté par la télémétrie des liens. */}
+                  {hasUrl ? (
+                    <a className="top-title-link" href={url} target="_blank" rel="noopener noreferrer"
+                      onClick={(e) => { e.stopPropagation(); markRead(); }}>{t.title}</a>
+                  ) : t.title}
+                </h3>
+                {/* Le « pourquoi toi » passe avant le résumé : c'est ce qui
+                    justifie que cet article soit là plutôt qu'un autre. */}
                 {t.why && <p className="top-why">{t.why}</p>}
                 <p className="top-summary">{t.summary}</p>
                 <div className="top-card-foot" onClick={(e) => e.stopPropagation()}>
                   <div className="top-tags">
-                    {t.tags.map(tag => <span key={tag} className="top-tag">{tag}</span>)}
+                    {(t.tags || []).map((tag) => <span key={tag} className="top-tag">{tag}</span>)}
                   </div>
                   <div className="top-actions">
                     {t.picked && (
                       <span className="top-vote" role="group" aria-label="Cette sélection était-elle bonne ?">
-                        <button
+                        <button type="button"
                           className={`card-action card-action--up${votes[t._id] === "up" ? " is-on" : ""}`}
                           aria-pressed={votes[t._id] === "up"}
                           aria-label="Bonne sélection"
                           title="Bonne sélection"
-                          onClick={() => sendVote(t._id, "up")}>
+                          onClick={() => sendVote(t, "up")}>
                           <Icon name="thumbs_up" size={12} stroke={2} />
                         </button>
-                        <button
+                        <button type="button"
                           className={`card-action card-action--down${votes[t._id] === "down" ? " is-on" : ""}`}
                           aria-pressed={votes[t._id] === "down"}
                           aria-expanded={askReason === t._id}
@@ -867,43 +972,16 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
                         </button>
                       </span>
                     )}
-                    <button className="card-action card-action--bookmark" aria-label="Garder cet article (bientôt disponible)" title="Sauvegarde — bientôt disponible" disabled>
-                      <Icon name="bookmark" size={12} stroke={2} />
-                    </button>
-                    <button
-                      className="card-action card-action--ask"
-                      aria-label="Demander à Jarvis à propos de cet article"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const prompt = `À propos de "${t.title}" (${t.source}) : ${t.summary}\nMa question : `;
-                        try { localStorage.setItem("jarvis-prefill", prompt); } catch {}
-                        if (typeof onNavigate === "function") onNavigate("jarvis");
-                      }}
-                    >
-                      <Icon name="message_circle" size={12} stroke={2} />
-                    </button>
-                    <button
-                      className="card-action card-action--snooze"
-                      aria-label="Reporter à plus tard"
-                      title="Reporter (3 jours)"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        snoozeCard(t._id || t.id, t.rank);
-                      }}
-                    >
-                      <Icon name="clock" size={12} stroke={2} />
-                    </button>
                   </div>
                 </div>
                 {/* Le motif du rejet, pas seulement le rejet : c'est lui qui
-                    permet de réécrire les règles de sélection. Un pouce nu
-                    n'apprend presque rien. */}
+                    permet de réécrire les règles de sélection. */}
                 {askReason === t._id && (
                   <div className="top-reasons" onClick={(e) => e.stopPropagation()}>
                     <span className="top-reasons-label">Pourquoi&nbsp;?</span>
-                    {TOP_DOWN_REASONS.map(r => (
-                      <button key={r.key} className="top-reason"
-                        onClick={() => sendVote(t._id, "down", r.key)}>
+                    {TOP_DOWN_REASONS.map((r) => (
+                      <button type="button" key={r.key} className="top-reason"
+                        onClick={() => sendVote(t, "down", r.key)}>
                         {r.label}
                       </button>
                     ))}
@@ -914,20 +992,20 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
             );
           })}
         </div>
+        )}
       </PanelSection>
       )}
+      </div>
 
-      {/* ── 2-COL : Signaux + Radar gap ─────────────────────── */}
+      {/* ── SIGNAUX DE LA SEMAINE ───────────────────────────────── */}
       <PanelSection
-        sectionClass="block block--two"
-        summary="Signaux faibles · Radar"
-        hint={`${signals.length} signal${signals.length > 1 ? "s" : ""}`}
-      >
-        <div className="col col--signals">
+        sectionClass="block"
+        summary="Signaux faibles"
+        hint={`${signals.length} signal${signals.length > 1 ? "s" : ""}${signalsWeek.week ? " · " + signalsWeek.week : ""}`}
+        head={
           <div className="block-head">
             <div>
-              {/* « · S17 » et « cette semaine » étaient écrits en dur : ils ne
-                  bougeaient plus quand le weekly cessait d'écrire. */}
+              {/* Numéro et formule de semaine dérivés de signal_tracking. */}
               <div className="section-kicker">
                 Signaux faibles{signalsWeek.week ? ` · ${signalsWeek.week}` : ""}
               </div>
@@ -935,117 +1013,30 @@ function Home({ theme, data, onNavigate, recentOnly, setRecentOnly }) {
                 {signalsWeek.verb}{signalsWeek.when ? <><br/>{signalsWeek.when}</> : null}
               </h2>
             </div>
-            <button className="link-more" onClick={() => onNavigate("signals")}>
-              Voir tous <Icon name="arrow_right" size={12} stroke={2} />
-            </button>
-          </div>
-          <div className="sig-grid">
-            {signals.slice(0, 4).map((s, i) => <SignalCard key={s.name} signal={s} rank={i} onNavigate={onNavigate} />)}
-          </div>
-        </div>
-
-        <div className="col col--radar">
-          <div className="block-head">
-            <div>
-              <div className="section-kicker">Radar compétences</div>
-              <h2 className="section-title">Ton prochain gap à combler</h2>
-            </div>
-          </div>
-          <div className="radar-box">
-            <div className="radar-svg-wrap">
-              <RadarSVG axes={radar.axes} size={230} />
-            </div>
-            <div className="radar-next">
-              <div className="radar-next-tag">
-                <span className="radar-next-dot" />
-                Gap prioritaire
-              </div>
-              <div className="radar-next-axis">{radar.next_gap.axis}</div>
-              <p className="radar-next-reason">{radar.next_gap.reason}</p>
-              <button className="btn btn--primary btn--sm" onClick={() => onNavigate("challenges")}>
-                {radar.next_gap.action} <Icon name="arrow_right" size={12} stroke={2} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </PanelSection>
-
-      {/* ── Ma semaine strip ─────────────────────────────────── */}
-      <PanelSection
-        sectionClass="block"
-        summary="Ma semaine"
-        hint={`${week.total_read} article${week.total_read > 1 ? "s" : ""} lu${week.total_read > 1 ? "s" : ""}`}
-        head={
-          <div className="block-head">
-            <div>
-              <div className="section-kicker">Ma semaine</div>
-              <h2 className="section-title">{week.total_read} articles lus, {week.streak} jours d'affilée</h2>
-            </div>
-            {weekAction}
+            {signalsAction}
           </div>
         }
-        actions={weekAction}
+        actions={signalsAction}
       >
-        <div className="hwk-wrap">
-          <div className="hwk">
-            <div className="hwk-head">
-              <span className="hwk-head-label">Articles lus</span>
-              <span className="hwk-head-avg">moy. {(week.total_read / 7).toFixed(1)}/jour</span>
-            </div>
-            <div className="hwk-grid">
-              {[0, 5, 10, 15].map(tick => (
-                <div key={tick} className="hwk-tick" style={{ bottom: `${(tick / 16) * 100}%` }}>
-                  <span className="hwk-tick-label">{tick}</span>
-                  <span className="hwk-tick-line" />
-                </div>
-              ))}
-              <div className="hwk-bars">
-                {week.days.map((d, i) => {
-                  const max = 16;
-                  return (
-                    <div key={d.day} className={`hwk-col ${i === 1 ? "is-today" : ""} ${d.read === Math.max(...week.days.map(x=>x.read)) ? "is-peak" : ""}`}>
-                      <div className="hwk-bar-wrap">
-                        <div className="hwk-val">{d.read}</div>
-                        <div className="hwk-bar" style={{ height: `${(d.read / max) * 100}%` }} />
-                      </div>
-                      <div className="hwk-label">{d.day}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+        {signals.length ? (
+          <div className="sig-grid sig-grid--wide">
+            {signals.slice(0, 4).map((s, i) => <SignalCard key={s.name} signal={s} rank={i} />)}
           </div>
-          <div className="hwk-kpi">
-            <div className="hwk-kpi-card">
-              <div className="hwk-kpi-card-label">Articles lus</div>
-              <div className="hwk-kpi-card-val">{week.total_read}</div>
-              <div className="hwk-kpi-card-delta is-up">+{week.compare_last.read.this - week.compare_last.read.last} vs S-1</div>
-            </div>
-            <div className="hwk-kpi-card">
-              <div className="hwk-kpi-card-label">Gardés</div>
-              <div className="hwk-kpi-card-val">{week.total_marked}</div>
-              <div className="hwk-kpi-card-delta">{Math.round((week.total_marked / week.total_read) * 100)}% du flux</div>
-            </div>
-            <div className="hwk-kpi-card">
-              <div className="hwk-kpi-card-label">Streak veille</div>
-              <div className="hwk-kpi-card-val hwk-kpi-card-val--flame"><Icon name="flame" size={20} stroke={1.8} /> {week.streak}<span className="hwk-kpi-card-unit">j</span></div>
-              <div className="hwk-kpi-card-delta">record depuis janvier</div>
-            </div>
-          </div>
-        </div>
+        ) : (
+          <p className="brief-empty">Aucun signal relevé sur les huit dernières semaines.</p>
+        )}
       </PanelSection>
 
       </>)}
 
       <footer className="home-foot">
-        <span>Brief généré par Gemini Flash-Lite · synthèse hebdo par Claude Haiku</span>
-        <span>{stats.cost_month} / {stats.cost_budget} ce mois</span>
+        <span>Brief généré par Gemini Flash-Lite</span>
       </footer>
 
       {undoState && (
         <div className="ph-undo-toast" role="status">
           <span>{undoState.count} articles marqués lus</span>
-          <button className="ph-undo-btn" onClick={undoMarkAll}>Annuler</button>
+          <button type="button" className="ph-undo-btn" onClick={undoMarkAll}>Annuler</button>
         </div>
       )}
     </div>

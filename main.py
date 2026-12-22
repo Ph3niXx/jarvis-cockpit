@@ -1,43 +1,68 @@
 """
-Jarvis Cockpit — v2 Cockpit Edition
-=====================================
-Pipeline quotidien (lun-ven, 6h UTC via GitHub Actions) :
-1. Ping Supabase (anti-pause)
-2. Fetch RSS (50+ sources, 10 sections dont claude)
-3. Recherche web temps réel via Gemini grounding
-4. Extraction de concepts IA → wiki_concepts
-5. Tracking signaux faibles → signal_tracking
-6. Génération du brief quotidien
-7. Sauvegarde articles + brief en Supabase
-8. Envoi email de notification
+Jarvis Cockpit : pipeline quotidien de la veille IA
+=====================================================
+Tourne chaque jour sur GitHub Actions (.github/workflows/daily_digest.yml).
 
-Stack : Gemini 2.5 Flash-Lite (gratuit) + Supabase + GitHub Actions + Gmail SMTP
+Dix étapes, dans un ordre qui met la récolte à l'abri avant tout appel à Gemini :
+ 1. Ping Supabase (anti-pause)
+ 2. Collecte RSS (43 flux, 10 sections dont claude)
+ 3. Sauvegarde des articles en base
+ 4. Compteurs du wiki : concepts cités par les articles NOUVEAUX du jour
+ 5. Signaux de la semaine, recalculés depuis les articles de la semaine en base
+ 6. Recherche web temps réel (Gemini + Google Search)
+ 7. Brief du jour (Gemini), enregistré seulement s'il est valide
+ 8. Articles RTE (Gemini + Google Search)
+ 9. Fiches du wiki : au plus 3 concepts sans fiche par jour (Gemini)
+10. Mail de notification, facultatif
+
+Le verdict tombe tout à la fin, une fois tout écrit (`pipeline_verdict`).
+Rouge : collecte sous le plancher, articles non sauvegardés, flux réellement mort
+et nouveau, étape interne en échec. Simple avertissement : flux indisponible
+aujourd'hui, étape Gemini en échec, mail absent ou refusé.
+
+Stack : Gemini 2.5 Flash-Lite (gratuit) + Supabase + GitHub Actions + Gmail SMTP (facultatif)
 """
 
+import http.client
+import json
 import os
 import re
-import sys
-import json
 import smtplib
-import feedparser
-import requests
+import socket
+import sys
+import time as _time
+import unicodedata
+from collections import namedtuple
 from datetime import datetime, timezone, timedelta
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html.parser import HTMLParser
+
+import feedparser
+import requests
 from google import genai
 from google.genai import types as genai_types
 
 # ─── CONFIG ───────────────────────────────────────────────────────────────────
 
 GEMINI_API_KEY   = os.environ["GEMINI_API_KEY"]
-GMAIL_ADDRESS    = os.environ["GMAIL_ADDRESS"]
-GMAIL_APP_PWD    = os.environ["GMAIL_APP_PASSWORD"]
-RECIPIENT_EMAIL  = os.environ["RECIPIENT_EMAIL"]
 SUPABASE_URL     = os.environ["SUPABASE_URL"]
 SUPABASE_KEY     = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ["SUPABASE_KEY"]
 
+# Mail de notification : FACULTATIF. Ces trois variables étaient lues par
+# os.environ[...] : un secret absent levait KeyError à l'import et tuait tout le
+# run, et un login Gmail refusé (depuis le 2026-10-02) faisait sortir le process
+# en erreur avant le verdict. Absentes ou vides, l'étape est sautée ; refusé,
+# l'envoi devient un avertissement.
+GMAIL_ADDRESS    = os.environ.get("GMAIL_ADDRESS", "").strip()
+GMAIL_APP_PWD    = os.environ.get("GMAIL_APP_PASSWORD", "").strip()
+RECIPIENT_EMAIL  = os.environ.get("RECIPIENT_EMAIL", "").strip()
+
 SITE_URL = "https://ph3nixx.github.io/jarvis-cockpit"
+
+# Sur le runner, une ligne `::warning::…` ou `::error::…` devient une annotation
+# affichée sur la page du run : la cause se lit sans ouvrir le journal.
+ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
 
 # ─── RSS FEEDS (source_name, url, section) ────────────────────────────────────
 
@@ -122,29 +147,57 @@ RSS_FEEDS = [
 MAX_ARTICLES_PER_FEED = 4
 LOOKBACK_HOURS = 36  # 36h pour couvrir le week-end
 
-# Socle connu de flux muets, en clés "section/nom". Vide : les 17 flux morts du
-# socle précédent ont été remplacés le 2026-08-21 et répondent tous 200.
+# feedparser.parse() n'a pas de délai : un serveur qui n'envoie jamais de
+# réponse suspendait le job jusqu'au plafond du workflow (15 min), récolte
+# comprise. Le délai par défaut des sockets est posé le temps de la collecte.
+FEED_TIMEOUT_S = 30
+
+# Socle connu de flux réellement morts, en clés "section/nom". Vide : aucun des
+# 43 flux n'est mort au 2026-11-24 (30 derniers runs du runner relus).
 #
-# PROCÉDURE DE CALIBRATION — à lire avant d'ajouter la moindre clé ici.
+# PROCÉDURE DE CALIBRATION, à lire avant d'ajouter la moindre clé ici.
 # Ce socle se remplit UNIQUEMENT en recopiant les lignes `[DEAD]` du log d'un
 # run réel sur le runner GitHub. JAMAIS depuis une mesure locale : plusieurs
 # éditeurs (Substack en tête) répondent 200 depuis une IP résidentielle et 403
 # depuis une IP datacenter. C'est exactement l'erreur qui a coûté quatre jours
-# de veille : le prédécesseur de cette constante était un compteur (16) mesuré
-# à la maison, alors que le runner en voyait 17 — le garde-fou n'est donc
-# jamais passé au vert en production, et il jetait chaque matin une récolte
-# complète d'articles déjà collectés.
+# de veille en août : le prédécesseur de cette constante était un compteur (16)
+# mesuré à la maison, alors que le runner en voyait 17.
+#
+# Depuis le 2026-11-24, `[DEAD]` ne désigne plus qu'un flux réellement mort
+# (404, 410, autre 4xx, XML invalide). Une indisponibilité passagère s'écrit
+# `[INDISPO]` et ne rougit pas le run (cf. `classify_feed`). Une clé du socle
+# fait taire les deux : c'est la manière d'assumer une source perdue.
 #
 # Un ensemble plutôt qu'un compteur, parce qu'un compteur ne distingue pas
-# « 17 morts dont les 17 connus » de « 17 morts dont 3 nouveaux » : il autorise
-# une régression silencieuse tant que le total ne bouge pas. L'ensemble nomme
-# le coupable, et signale aussi le cas inverse — une clé ressuscitée, à retirer.
+# « 17 morts dont les 17 connus » de « 17 morts dont 3 nouveaux ». L'ensemble
+# nomme le coupable, et signale aussi le cas inverse : une clé ressuscitée.
 KNOWN_DEAD_FEEDS: set[str] = set()
 
-# Plancher de collecte. Les jours verts d'août ramenaient 25 à 56 articles ;
-# sous 5, ce n'est plus une journée creuse, c'est une panne de collecte (panne
-# réseau du runner, blocage massif d'IP, RSS_FEEDS cassé).
+# Plancher de collecte. Les jours verts ramènent 19 à 70 articles ; sous 5, ce
+# n'est plus une journée creuse, c'est une panne de collecte (panne réseau du
+# runner, blocage massif d'IP, RSS_FEEDS cassé).
 MIN_ARTICLES = 5
+
+# Indisponible n'est pas mort. Relevé sur les 30 runs du 2026-10-26 au
+# 2026-11-24 (lignes [DEAD] du runner) : VentureBeat AI répond 429 chaque jour,
+# Arxiv CS.AI et CS.LG rendent 0 entrée le week-end, W&B Fully Connected 0
+# entrée un jour sur trois, Finextra AI a répondu 403 du 15 au 17 novembre puis
+# est revenu, Anthropic Skills 504 une fois. Aucun 404, aucun 410, aucun XML
+# invalide. L'ancien garde-fou traitait tout cela en régression : les 30 runs
+# sont sortis rouges, et le rouge ne voulait plus rien dire.
+#
+# 401 et 403 sont rangés ici parce que, vus du runner, c'est presque toujours un
+# blocage d'IP ou un pare-feu applicatif (cas Finextra), pas une adresse perdue.
+TRANSIENT_HTTP = frozenset({401, 403, 408, 425, 429})  # plus tout code 5xx
+
+# Au-delà, un flux indisponible depuis longtemps est signalé comme tel dans
+# l'avertissement (date du dernier article reçu), sans rougir le run.
+SILENT_FEED_DAYS = 14
+
+KIND_DEAD = "mort"
+KIND_TRANSIENT = "indispo"
+
+FeedIssue = namedtuple("FeedIssue", "section name why kind")
 
 HEADERS = {
     "apikey": SUPABASE_KEY,
@@ -159,12 +212,78 @@ HEADERS_UPSERT = {
 }
 
 
-# ─── GEMINI USAGE LOGGING ────────────────────────────────────────────────────
-# Google AI Studio doesn't expose usage via public API. We log each call
-# here so the cockpit Stacks panel can show real usage (table gemini_api_calls).
+def today_utc():
+    return datetime.now(timezone.utc).date()
 
-import time as _time  # alias to avoid collision with potential `time` import in caller scope
 
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def emit(level, message):
+    """Imprime une ligne de verdict ; sur le runner, en fait aussi une annotation."""
+    if ANNOTATE and level in ("warning", "error"):
+        safe = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::{level}::{safe}")
+    else:
+        print(message)
+
+
+def short_text(value, limit=80):
+    text = " ".join(str(value).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def short_error(exc, limit=160):
+    """Cause lisible d'une exception, bornée : assez pour la nommer dans le journal."""
+    code = getattr(exc, "code", None)
+    message = getattr(exc, "message", None)
+    if isinstance(code, int) and isinstance(message, str) and message:
+        status = getattr(exc, "status", None) or ""
+        text = f"{code} {status} : {message}"
+    else:
+        text = str(exc) or type(exc).__name__
+    return short_text(text, limit)
+
+
+# ─── GEMINI ───────────────────────────────────────────────────────────────────
+
+GEMINI_MODEL = "gemini-2.5-flash-lite"
+
+# google-genai 3.x vise l'API v1 par défaut, où l'outil Google Search n'existe
+# pas : depuis le passage de 2.34.0 à 3.0.0 (run du 2026-11-06), chaque appel
+# ancré répondait « 400 INVALID_ARGUMENT. Search as tool is not enabled for api
+# version v1. Use api version v1beta instead » (102 erreurs en novembre dans
+# gemini_api_calls). La version est désormais choisie ici, et bornée dans
+# requirements.txt.
+GEMINI_API_VERSION = "v1beta"
+GEMINI_TIMEOUT_MS = 120_000  # par requête : un appel pendu ne bloque plus le job
+
+# Nouvelles tentatives sur 429 et 5xx, attente croissante. Le 503 « model is
+# currently experiencing high demand » a fait enregistrer 17 briefs en erreur
+# en 90 jours, faute de second essai.
+GEMINI_RETRY_DELAYS_S = (5, 15, 45)
+GEMINI_MAX_WAIT_S = 60        # plafond d'une attente, même si Gemini demande plus
+RETRYABLE_GEMINI_CODES = frozenset({429, 500, 502, 503, 504})
+
+# Le job est borné à 15 min (daily_digest.yml). Passé 9 min de run, plus aucun
+# appel Gemini ne démarre et plus aucune attente n'est consentie : le verdict
+# doit toujours avoir le temps de tomber.
+GEMINI_DEADLINE_S = 9 * 60
+_RUN_T0 = _time.monotonic()
+
+
+class GeminiDeadline(RuntimeError):
+    """Plus assez de temps dans le run pour un appel Gemini."""
+
+
+def gemini_time_left():
+    return GEMINI_DEADLINE_S - (_time.monotonic() - _RUN_T0)
+
+
+# Google AI Studio n'expose pas la consommation par API publique : chaque appel
+# est journalisé ici pour que l'onglet Stacks montre l'usage réel
+# (table gemini_api_calls). Une nouvelle tentative est un appel de plus.
 
 def _gemini_usage(resp):
     """Extract input/output/total tokens from a Gemini response, best-effort."""
@@ -228,37 +347,105 @@ _genai_client = None
 def _get_genai_client():
     global _genai_client
     if _genai_client is None:
-        _genai_client = genai.Client(api_key=GEMINI_API_KEY)
+        _genai_client = genai.Client(
+            api_key=GEMINI_API_KEY,
+            http_options=genai_types.HttpOptions(
+                api_version=GEMINI_API_VERSION,
+                timeout=GEMINI_TIMEOUT_MS,
+            ),
+        )
     return _genai_client
 
 
-def call_gemini(prompt, *, pipeline, step, model_name, use_grounding=False):
-    """Appelle Gemini via le SDK google-genai et log chaque appel dans gemini_api_calls.
+def gemini_error_code(exc):
+    """Code HTTP d'une erreur Gemini (attribut `code` du SDK, sinon début du message)."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code
+    m = re.match(r"\s*(\d{3})\b", str(exc))
+    return int(m.group(1)) if m else None
 
-    use_grounding=True active l'outil Google Search (pour web search temps reel).
-    Re-raise les exceptions — le logging est transparent.
-    """
-    client = _get_genai_client()
-    config = None
+
+def is_retryable_gemini_error(exc):
+    code = gemini_error_code(exc)
+    if code is not None:
+        if code == 429 and "perday" in str(exc).lower().replace(" ", ""):
+            return False  # quota du jour épuisé : réessayer ne sert à rien
+        return code in RETRYABLE_GEMINI_CODES
+    if isinstance(exc, (TimeoutError, ConnectionError)):
+        return True
+    name = type(exc).__name__.lower()
+    return any(k in name for k in ("timeout", "connect", "remoteprotocol", "readerror", "network"))
+
+
+def retry_delay_hint(exc):
+    """Attente demandée par Gemini dans un 429 (« 'retryDelay': '37s' »), en secondes."""
+    text = str(exc)
+    m = (re.search(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+(?:\.\d+)?)s", text)
+         or re.search(r"retry in (\d+(?:\.\d+)?)\s*s", text, re.IGNORECASE))
+    return float(m.group(1)) if m else None
+
+
+def gemini_backoff(retry_index, exc, max_wait_s=GEMINI_MAX_WAIT_S):
+    """Attente avant la nouvelle tentative n° retry_index + 1."""
+    delays = GEMINI_RETRY_DELAYS_S
+    wait = delays[min(retry_index, len(delays) - 1)]
+    hint = retry_delay_hint(exc)
+    if hint is not None:
+        wait = max(wait, hint)
+    return min(wait, max_wait_s)
+
+
+def _gemini_config(use_grounding, json_output):
+    kwargs = {}
     if use_grounding:
-        config = genai_types.GenerateContentConfig(
-            tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
-        )
+        kwargs["tools"] = [genai_types.Tool(google_search=genai_types.GoogleSearch())]
+    if json_output:
+        kwargs["response_mime_type"] = "application/json"
+    return genai_types.GenerateContentConfig(**kwargs) if kwargs else None
 
-    t0 = _time.time()
-    try:
-        response = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config=config,
-        )
+
+def call_gemini(prompt, *, pipeline, step, model_name=GEMINI_MODEL, use_grounding=False,
+                json_output=False, attempts=None, max_wait_s=GEMINI_MAX_WAIT_S, sleep=None):
+    """Appelle Gemini et journalise CHAQUE tentative dans gemini_api_calls.
+
+    use_grounding=True active l'outil Google Search (recherche web temps réel).
+    Sur 429 et 5xx (et coupure réseau), nouvelles tentatives avec attente
+    croissante (GEMINI_RETRY_DELAYS_S, ou l'attente demandée par Gemini, bornée
+    par max_wait_s). Une erreur de requête (400, clé refusée) n'est pas
+    réessayée. Lève l'exception de la dernière tentative : l'appelant décide.
+    """
+    sleep = sleep or _time.sleep
+    attempts = attempts or (1 + len(GEMINI_RETRY_DELAYS_S))
+    client = _get_genai_client()
+    config = _gemini_config(use_grounding, json_output)
+
+    for attempt in range(attempts):
+        if gemini_time_left() <= 0:
+            raise GeminiDeadline(f"{step} : temps du run épuisé, appel Gemini non lancé")
+        t0 = _time.time()
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=prompt,
+                config=config,
+            )
+        except Exception as e:
+            latency_ms = int((_time.time() - t0) * 1000)
+            _log_gemini_call(pipeline, step, model_name, prompt, error=e, latency_ms=latency_ms)
+            if attempt + 1 >= attempts or not is_retryable_gemini_error(e):
+                raise
+            wait = gemini_backoff(attempt, e, max_wait_s)
+            if wait >= gemini_time_left():
+                raise
+            print(f"   … {step} : {short_error(e, 90)} ; nouvelle tentative dans "
+                  f"{wait:.0f} s ({attempt + 2}/{attempts})")
+            sleep(wait)
+            continue
         latency_ms = int((_time.time() - t0) * 1000)
         _log_gemini_call(pipeline, step, model_name, prompt, response=response, latency_ms=latency_ms)
         return response
-    except Exception as e:
-        latency_ms = int((_time.time() - t0) * 1000)
-        _log_gemini_call(pipeline, step, model_name, prompt, error=e, latency_ms=latency_ms)
-        raise
+    raise RuntimeError("call_gemini : aucune tentative")  # inatteignable (attempts >= 1)
 
 
 # ─── UTILS ────────────────────────────────────────────────────────────────────
@@ -285,7 +472,7 @@ def strip_html(html):
         text = re.sub(r"<[^>]+>", " ", html)
     text = re.sub(r"\s+", " ", text).strip()
     text = re.sub(r"^The post .+ appeared first on .+$", "", text, flags=re.MULTILINE)
-    text = re.sub(r"\[\u2026\]|\.\.\.", "…", text)
+    text = re.sub(r"\[…\]|\.\.\.", "…", text)
     return text.strip()
 
 def safe_json_parse(text):
@@ -301,39 +488,130 @@ def safe_json_parse(text):
         return None
 
 
+def normalize_text(text):
+    """Minuscules sans accents : « Prédictive » et « predictive » se valent."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
+
+
+def sb_select(table, params, timeout=30):
+    """GET PostgREST qui lève sur erreur : une lecture ratée ne passe pas pour vide."""
+    r = requests.get(f"{SUPABASE_URL}/rest/v1/{table}", headers=HEADERS,
+                     params=params, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
 # ─── STEP 1 : PING SUPABASE ──────────────────────────────────────────────────
 
 def ping_supabase():
     try:
-        requests.get(f"{SUPABASE_URL}/rest/v1/articles?limit=1", headers=HEADERS, timeout=10)
-        print("   → Supabase pinged (anti-pause)")
+        r = requests.get(f"{SUPABASE_URL}/rest/v1/articles?select=id&limit=1",
+                         headers=HEADERS, timeout=10)
     except Exception as e:
-        print(f"   [WARN] Ping failed: {e}")
+        print(f"   [AVERT] Ping Supabase : {short_error(e)}")
+        return False
+    if r.ok:
+        print("   → Supabase joint (anti-pause)")
+        return True
+    print(f"   [AVERT] Ping Supabase : HTTP {r.status_code}")
+    return False
 
 
 # ─── STEP 2 : FETCH RSS ──────────────────────────────────────────────────────
 
-def feed_failure(feed):
-    """Pourquoi ce flux n'a rien donné, ou None s'il va bien.
+_NETWORK_HINTS = (
+    "timed out", "timeout", "temporarily", "temporary failure", "connection reset",
+    "connection refused", "connection aborted", "remote end closed", "remotedisconnected",
+    "incompleteread", "name or service not known", "nodename nor servname",
+    "getaddrinfo", "network is unreachable", "eof occurred", "urlopen error",
+)
+
+
+def is_network_error(exc):
+    """Vrai pour une panne de transport (délai, DNS, connexion coupée), pas de contenu."""
+    if isinstance(exc, (OSError, http.client.HTTPException)):
+        return True  # URLError, TimeoutError, ConnectionError, ssl, socket.gaierror…
+    text = f"{type(exc).__name__} {exc}".lower()
+    return any(h in text for h in _NETWORK_HINTS)
+
+
+def http_status_kind(status):
+    if status in TRANSIENT_HTTP or 500 <= status <= 599:
+        return KIND_TRANSIENT
+    return KIND_DEAD
+
+
+def classify_feed(feed):
+    """(raison, nature) quand un flux n'a rien rendu d'exploitable, None s'il va bien.
 
     feedparser ne lève JAMAIS d'exception sur un flux mort : un 404, un 410,
     une redirection vers une page HTML ou un domaine disparu renvoient un objet
-    normal avec `bozo=1` et `entries == []`. Le `try/except` qui entoure la
-    boucle est donc inatteignable pour le cas le plus fréquent, et un flux qui
-    change d'adresse disparaît sans un mot. C'est ce qui a fait passer
+    normal avec `bozo=1` et `entries == []`. C'est ce qui a fait passer
     « 16 sources sur 43 ne produisent plus rien » pour « ces sources publient
-    peu » pendant des mois (cf. la ligne « LLMs, Énergie souvent à 0 » de
-    CLAUDE.md — ce n'était pas un rythme de publication, c'étaient des flux morts).
+    peu » pendant des mois.
+
+    Deux natures, parce qu'elles n'appellent pas le même geste :
+      - KIND_DEAD (« mort ») : 404, 410, autre 4xx, XML invalide ou page HTML.
+        L'adresse ne marchera pas demain : il faut la réparer.
+      - KIND_TRANSIENT (« indispo ») : 401, 403, 408, 425, 429, 5xx, délai,
+        coupure réseau, flux valide mais vide (arXiv le week-end). Demain, il
+        y a toutes les chances que ça reparte tout seul.
     """
     status = getattr(feed, "status", None)
     if status is not None and status >= 400:
-        return f"HTTP {status}"
+        return f"HTTP {status}", http_status_kind(status)
     if not feed.entries:
         exc = getattr(feed, "bozo_exception", None)
+        # CharacterEncodingOverride est un simple avis de feedparser (encodage
+        # déclaré différent de l'en-tête HTTP) : le document reste du XML lisible.
+        if exc is None or type(exc).__name__ == "CharacterEncodingOverride":
+            return "0 entrée", KIND_TRANSIENT
+        if is_network_error(exc):
+            return f"réseau ({short_text(exc)})", KIND_TRANSIENT
         # Une redirection vers une page HTML est le symptôme classique d'un blog
         # qui a déménagé : le flux répond 200 mais ne contient plus de XML.
-        return f"0 entrée ({exc})" if exc else "0 entrée"
+        return f"XML invalide ({short_text(exc)})", KIND_DEAD
     return None
+
+
+def feed_failure(feed):
+    """Raison seule (None si le flux va bien). La nature vient de `classify_feed`."""
+    found = classify_feed(feed)
+    return found[0] if found else None
+
+
+def exception_issue(exc):
+    """(raison, nature) pour une exception levée par feedparser lui-même."""
+    if is_network_error(exc):
+        return f"réseau ({short_text(exc)})", KIND_TRANSIENT
+    return f"erreur ({type(exc).__name__} : {short_text(exc)})", KIND_DEAD
+
+
+def reason_kind(why):
+    """Nature d'un échec à partir de sa seule raison (tuples à 3 éléments)."""
+    why = why or ""
+    m = re.match(r"HTTP (\d{3})", why)
+    if m:
+        return http_status_kind(int(m.group(1)))
+    if why.startswith("réseau"):
+        return KIND_TRANSIENT
+    if why.startswith("0 entrée"):
+        detail = why[len("0 entrée"):].strip()
+        if not detail or any(h in detail.lower() for h in _NETWORK_HINTS):
+            return KIND_TRANSIENT
+        return KIND_DEAD
+    return KIND_DEAD
+
+
+def as_feed_issue(item):
+    if isinstance(item, FeedIssue):
+        return item
+    item = tuple(item)
+    if len(item) == 4:
+        return FeedIssue(*item)
+    section, name, why = item
+    return FeedIssue(section, name, why, reason_kind(why))
 
 
 def dead_feed_key(section, source_name):
@@ -342,294 +620,254 @@ def dead_feed_key(section, source_name):
     return f"{section}/{source_name}"
 
 
-def fetch_recent_articles():
-    """Rend (articles, dead) — et ne lève JAMAIS pour cause de flux muet.
+def entry_published(entry):
+    for attr in ("published_parsed", "updated_parsed"):
+        val = entry.get(attr) if isinstance(entry, dict) else getattr(entry, attr, None)
+        if val:
+            return datetime(*val[:6], tzinfo=timezone.utc)
+    return None
 
-    Détecter n'est pas avorter. La version précédente levait ici, au step 2/9,
-    alors que la persistance est au step 7/9 : le run du 2026-08-21 avait
-    collecté 53 articles valides et les a tous jetés parce qu'un 17e flux était
-    muet. Pire, l'incitation était inversée — un run qui ne ramenait rien
-    sortait vert, un run qui ramenait 53 articles sortait rouge. Le verdict est
-    désormais rendu par `pipeline_verdict()`, tout à la fin de `main()`, une
+
+def feed_articles(feed, source_name, url, section, cutoff):
+    """Articles récents d'un flux sain. Une entrée malformée est sautée, pas le flux."""
+    out = []
+    for entry in feed.entries:
+        if len(out) >= MAX_ARTICLES_PER_FEED:
+            break
+        try:
+            pub = entry_published(entry)
+            # Arxiv n'a pas toujours de date fiable, on les prend tous
+            if pub and pub < cutoff and "arxiv" not in url:
+                continue
+            title = (entry.get("title") or "Sans titre").strip()
+            link = entry.get("link", "#")
+            raw_summary = entry.get("summary", entry.get("description", ""))
+            summary = strip_html(raw_summary)[:800]
+        except Exception as e:  # noqa: BLE001 (une entrée, pas le flux)
+            print(f"   [AVERT] {section}/{source_name} : entrée ignorée ({short_text(e)})")
+            continue
+        out.append({
+            "source":   source_name,
+            "title":    title,
+            "link":     link,
+            "summary":  summary,
+            "date":     pub.strftime("%d/%m %H:%M") if pub else "N/A",
+            "date_iso": pub.isoformat() if pub else None,
+            "section":  section,
+        })
+    return out
+
+
+def fetch_recent_articles():
+    """Rend (articles, problèmes de flux) et ne lève JAMAIS pour cause de flux muet.
+
+    Détecter n'est pas avorter. Une version précédente levait ici alors que la
+    persistance venait plus loin : le run du 2026-08-21 avait collecté 53
+    articles valides et les a tous jetés parce qu'un 17e flux était muet. Le
+    verdict est rendu par `pipeline_verdict()`, tout à la fin de `main()`, une
     fois les écritures faites.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
     articles = []
-    dead = []
-    for source_name, url, section in RSS_FEEDS:
-        try:
-            feed = feedparser.parse(url)
-            why = feed_failure(feed)
-            if why:
-                dead.append((section, source_name, why))
-                print(f"   [DEAD] {section}/{source_name}: {why}")
+    issues = []
+    previous_timeout = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(FEED_TIMEOUT_S)
+    try:
+        for source_name, url, section in RSS_FEEDS:
+            try:
+                feed = feedparser.parse(url)
+                found = classify_feed(feed)
+            except Exception as e:  # noqa: BLE001 (lecture coupée, délai)
+                feed, found = None, exception_issue(e)
+            if found:
+                why, kind = found
+                issues.append(FeedIssue(section, source_name, why, kind))
+                tag = "[DEAD]" if kind == KIND_DEAD else "[INDISPO]"
+                print(f"   {tag} {section}/{source_name}: {why}")
                 continue
-            count = 0
-            for entry in feed.entries:
-                if count >= MAX_ARTICLES_PER_FEED:
-                    break
-                pub = None
-                for attr in ("published_parsed", "updated_parsed"):
-                    val = getattr(entry, attr, None)
-                    if val:
-                        pub = datetime(*val[:6], tzinfo=timezone.utc)
-                        break
-                # Arxiv n'a pas toujours de date fiable, on les prend tous
-                if pub and pub < cutoff and "arxiv" not in url:
-                    continue
-                title = entry.get("title", "Sans titre").strip()
-                link = entry.get("link", "#")
-                raw_summary = entry.get("summary", entry.get("description", ""))
-                summary = strip_html(raw_summary)[:800]
-                articles.append({
-                    "source":   source_name,
-                    "title":    title,
-                    "link":     link,
-                    "summary":  summary,
-                    "date":     pub.strftime("%d/%m %H:%M") if pub else "N/A",
-                    "date_iso": pub.isoformat() if pub else None,
-                    "section":  section,
-                })
-                count += 1
-        except Exception as e:
-            dead.append((section, source_name, str(e)[:80]))
-            print(f"   [WARN] {source_name}: {e}")
+            articles.extend(feed_articles(feed, source_name, url, section, cutoff))
+    finally:
+        socket.setdefaulttimeout(previous_timeout)
 
     print(f"   → {len(articles)} articles RSS récupérés")
+    if issues:
+        dead = sum(1 for i in issues if i.kind == KIND_DEAD)
+        print(f"   → {len(issues)}/{len(RSS_FEEDS)} flux sans article exploitable : "
+              f"{dead} mort(s), {len(issues) - dead} indisponible(s) aujourd'hui")
 
-    if dead:
-        print(f"   → {len(dead)}/{len(RSS_FEEDS)} flux muets : "
-              + ", ".join(dead_feed_key(s, n) for s, n, _ in dead))
-
-    return articles, dead
+    return articles, issues
 
 
-def pipeline_verdict(article_count, dead, known=None):
-    """Rend (code_sortie, messages) — logique pure, aucune E/S, aucun réseau.
+def last_article_dates(issues, known=None):
+    """Date du dernier article reçu de chaque flux indisponible (non assumé).
 
-    Deux causes de rouge, indépendantes et cumulables : une collecte trop
-    maigre pour être crédible, et un flux muet qui n'était pas au socle. Le
-    troisième cas — une clé du socle qui reparle — ne rougit pas mais se dit :
-    un cliquet qui ne redescend jamais finit par tout autoriser.
+    Un 429 quotidien ne rougit plus le run : c'est cette date qui dit si
+    l'indisponibilité est d'un jour ou de trois mois. Rend {clé: 'AAAA-MM-JJ'}.
     """
-    known = KNOWN_DEAD_FEEDS if known is None else known
-    dead_keys = {dead_feed_key(s, n) for s, n, _ in dead}
-    reasons = {dead_feed_key(s, n): why for s, n, why in dead}
-    messages = []
-    code = 0
+    known = KNOWN_DEAD_FEEDS if known is None else set(known)
+    out = {}
+    for issue in (as_feed_issue(i) for i in issues):
+        key = dead_feed_key(issue.section, issue.name)
+        if issue.kind != KIND_TRANSIENT or key in known:
+            continue
+        rows = sb_select("articles", {
+            "select": "fetch_date",
+            "source": f"eq.{issue.name}",
+            "section": f"eq.{issue.section}",
+            "order": "fetch_date.desc",
+            "limit": 1,
+        }, timeout=15)
+        if rows and rows[0].get("fetch_date"):
+            out[key] = rows[0]["fetch_date"]
+    return out
+
+
+def _describe_unavailable(key, issue, last_seen, today):
+    seen = (last_seen or {}).get(key)
+    if not seen:
+        return f"{key} ({issue.why})"
+    try:
+        age = (today - datetime.strptime(seen, "%Y-%m-%d").date()).days
+    except ValueError:
+        return f"{key} ({issue.why}, dernier article reçu le {seen})"
+    text = f"{key} ({issue.why}, dernier article reçu le {seen}, il y a {age} j"
+    if age >= SILENT_FEED_DAYS:
+        text += " : remplace la source, ou ajoute sa clé à KNOWN_DEAD_FEEDS"
+    return text + ")"
+
+
+def pipeline_verdict(article_count, issues, known=None, failures=(), warnings=(),
+                     last_seen=None, today=None):
+    """Rend (code_sortie, messages). Logique pure : aucune E/S, aucun réseau.
+
+    Rouge (code 1), causes indépendantes et cumulables :
+      - collecte sous MIN_ARTICLES ;
+      - flux réellement mort (404, 410, XML invalide…) absent du socle ;
+      - étape bloquante en échec (`failures`) : articles non sauvegardés,
+        compteurs du wiki ou signaux non écrits.
+    Avertissement seulement : flux indisponible aujourd'hui (429, 5xx, délai,
+    0 entrée), étape non bloquante en échec (`warnings` : recherche web, brief,
+    RTE, fiches, mail).
+    Information : une clé du socle qui reparle (un cliquet qui ne redescend
+    jamais finit par tout autoriser).
+    """
+    known = KNOWN_DEAD_FEEDS if known is None else set(known)
+    today = today or today_utc()
+    by_key = {}
+    for issue in (as_feed_issue(i) for i in issues):
+        by_key[dead_feed_key(issue.section, issue.name)] = issue
+    errors, notes, infos = [], [], []
 
     if article_count < MIN_ARTICLES:
-        code = 1
-        messages.append(
+        errors.append(
             f"[ÉCHEC] Panne de collecte : {article_count} article(s) pour un plancher "
-            f"de {MIN_ARTICLES}. Ce n'est pas une journée creuse — vérifie le réseau du "
+            f"de {MIN_ARTICLES}. Ce n'est pas une journée creuse : vérifie le réseau du "
             f"runner et RSS_FEEDS."
         )
 
-    nouveaux = sorted(dead_keys - set(known))
-    if nouveaux:
-        code = 1
-        messages.append(
+    nouveaux_morts = sorted(k for k, i in by_key.items()
+                            if i.kind == KIND_DEAD and k not in known)
+    if nouveaux_morts:
+        errors.append(
             "[ÉCHEC] Régression de source : "
-            + ", ".join(f"{k} ({reasons[k]})" for k in nouveaux)
+            + ", ".join(f"{k} ({by_key[k].why})" for k in nouveaux_morts)
             + ". Répare l'URL, ou ajoute la clé à KNOWN_DEAD_FEEDS si la mort est assumée."
         )
 
-    ressuscites = sorted(set(known) - dead_keys)
+    if failures:
+        errors.append(
+            "[ÉCHEC] Étape en échec : "
+            + " ; ".join(f"{label} ({detail})" for label, detail in failures)
+            + ". Les écritures des étapes saines ont bien eu lieu."
+        )
+
+    indispo = sorted(k for k, i in by_key.items()
+                     if i.kind == KIND_TRANSIENT and k not in known)
+    if indispo:
+        notes.append(
+            "[AVERT] Indisponible(s) aujourd'hui, sans effet sur le verdict : "
+            + ", ".join(_describe_unavailable(k, by_key[k], last_seen, today) for k in indispo)
+            + "."
+        )
+
+    if warnings:
+        notes.append(
+            "[AVERT] Étape dégradée, sans effet sur le verdict : "
+            + " ; ".join(f"{label} ({detail})" for label, detail in warnings)
+            + "."
+        )
+
+    ressuscites = sorted(set(known) - set(by_key))
     if ressuscites:
-        messages.append(
+        infos.append(
             "[INFO] De nouveau vivants, à retirer de KNOWN_DEAD_FEEDS : "
             + ", ".join(ressuscites)
         )
 
-    return code, messages
+    return (1 if errors else 0), errors + notes + infos
 
 
-# ─── STEP 3 : WEB SEARCH VIA GEMINI ──────────────────────────────────────────
+# ─── STEP 3 : SAVE ARTICLES ──────────────────────────────────────────────────
 
-def web_search_ai_news():
-    """Recherche web temps réel via Gemini grounding (google_search tool)."""
-    today = datetime.now().strftime("%d %B %Y")
-
-    queries = [
-        f"Claude Anthropic new features updates {today}",
-        f"ChatGPT OpenAI new features announcements {today}",
-        f"Gemini Google AI new capabilities {today}",
-        f"AI startup funding announcements {today}",
-        f"AI regulation Europe energy sector {today}",
-    ]
-
-    web_results = []
-    for query in queries:
-        try:
-            prompt = (
-                f"Recherche les dernières actualités sur : {query}. "
-                f"Résume en 3-4 points factuels avec les URLs des sources. Sois très concis."
-            )
-            response = call_gemini(
-                prompt,
-                pipeline="main.py",
-                step="web_search_grounded",
-                model_name="gemini-2.5-flash-lite",
-                use_grounding=True,
-            )
-            web_results.append({
-                "query": query,
-                "result": response.text if response.text else "Pas de résultats"
-            })
-        except Exception as e:
-            web_results.append({"query": query, "result": f"Erreur: {str(e)[:100]}"})
-
-    print(f"   → {len(web_results)} recherches web complétées (grounding=on)")
-    return web_results
+SaveResult = namedtuple("SaveResult", "sent inserted errors")
 
 
-# ─── STEP 3b : RECHERCHE ARTICLES RTE ───────────────────────────────────────
-
-# Requêtes RTE groupées par jour (rotation lun-ven)
-RTE_SEARCH_QUERIES = {
-    0: [  # Lundi
-        ("Jira", "AI Jira automation agile project management 2025 2026"),
-        ("Jira", "Jira AI assistant plugin sprint backlog management"),
-    ],
-    1: [  # Mardi
-        ("Confluence", "AI Confluence documentation automation knowledge base"),
-        ("Slack", "AI Slack bot workflow standup automation enterprise"),
-    ],
-    2: [  # Mercredi
-        ("Excel", "AI Excel reporting automation agile metrics dashboard"),
-        ("Excel", "AI spreadsheet automation PI planning velocity tracking"),
-    ],
-    3: [  # Jeudi
-        ("SAFe", "AI SAFe Release Train Engineer tools best practices 2025"),
-        ("SAFe", "AI program increment planning agile at scale automation"),
-    ],
-    4: [  # Vendredi
-        ("Agile", "AI agile coaching retrospective analysis tools 2025"),
-        ("Agile", "AI risk management agile portfolio dependency tracking"),
-    ],
-}
-
-
-def search_rte_articles():
-    """Recherche web d'articles RTE concrets via Gemini grounding (2 queries/jour, rotation)."""
-    today = datetime.now()
-    weekday = today.weekday()
-
-    if weekday > 4:  # Pas le weekend
-        print("   Weekend — skip RTE search")
-        return 0
-
-    queries = RTE_SEARCH_QUERIES.get(weekday, RTE_SEARCH_QUERIES[0])
-
-    articles = []
-    for tool_label, query in queries:
-        try:
-            prompt = (
-                f"Find 3-5 recent articles about: {query}. "
-                f"For each article, give the exact title, the full URL, and a 1-2 sentence summary. "
-                f"Format each article as:\n"
-                f"TITLE: ...\nURL: ...\nSUMMARY: ...\n\n"
-                f"Only include real articles with real URLs. Be factual."
-            )
-            response = call_gemini(
-                prompt,
-                pipeline="main.py",
-                step="rte_search_grounded",
-                model_name="gemini-2.5-flash-lite",
-                use_grounding=True,
-            )
-            text = response.text or ""
-
-            # Parser les articles du texte Gemini
-            parsed = _parse_rte_articles(text, tool_label, query)
-            articles.extend(parsed)
-        except Exception as e:
-            print(f"   [WARN] RTE search '{tool_label}': {e}")
-
-    if not articles:
-        print("   Aucun article RTE trouvé")
-        return 0
-
-    # Purger les articles > 30 jours
-    cutoff = (today - timedelta(days=30)).strftime("%Y-%m-%d")
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/rte_articles?fetch_date=lt.{cutoff}",
-        headers=HEADERS,
-    )
-
-    # Sauvegarder les nouveaux articles (ignore duplicates sur url)
-    rows = [{
-        "topic": a["tool_label"],
-        "tool_label": a["tool_label"],
-        "title": a["title"],
-        "url": a["url"],
-        "snippet": a.get("snippet", ""),
-        "source_name": a.get("source_name", ""),
-        "fetch_date": today.strftime("%Y-%m-%d"),
-        "search_query": a["query"],
+def article_rows(articles, fetch_date):
+    return [{
+        "source":         a["source"],
+        "title":          a["title"],
+        "url":            a["link"],
+        "summary":        a["summary"],
+        "date_published": a["date_iso"],
+        "section":        a["section"],
+        "tags":           [a["section"]],
+        "fetch_date":     fetch_date,
     } for a in articles]
 
-    resp = requests.post(
-        f"{SUPABASE_URL}/rest/v1/rte_articles",
-        headers=HEADERS,
-        json=rows,
-    )
-    saved = len(rows) if resp.status_code in (200, 201) else 0
-    if resp.status_code not in (200, 201):
-        print(f"   [WARN] RTE articles save: {resp.status_code} {resp.text[:200]}")
 
-    print(f"   → {saved} articles RTE sauvegardés ({', '.join(q[0] for q in queries)})")
-    return saved
+def save_to_supabase(articles):
+    """Sauvegarde par lots de 50 ; rend les URL réellement INSÉRÉES ce jour.
 
-
-def _parse_rte_articles(text, tool_label, query):
-    """Parse le texte Gemini pour extraire titre/URL/snippet."""
-    articles = []
-    # Regex pour extraire les URLs du texte
-    url_pattern = re.compile(r'https?://[^\s\)\]\"\'<>]+')
-
-    # Essayer le format structuré TITLE/URL/SUMMARY
-    blocks = re.split(r'\n(?=TITLE:|(?:\d+[\.\)]?\s))', text)
-    for block in blocks:
-        title_m = re.search(r'TITLE:\s*(.+)', block)
-        url_m = re.search(r'URL:\s*(https?://[^\s\)\]\"\'<>]+)', block)
-        summary_m = re.search(r'SUMMARY:\s*(.+)', block, re.DOTALL)
-
-        if title_m and url_m:
-            title = title_m.group(1).strip().strip('*[]')
-            url = url_m.group(1).strip().rstrip('.,;)')
-            snippet = summary_m.group(1).strip()[:300] if summary_m else ""
-            # Extraire le nom de domaine comme source
-            domain_m = re.search(r'https?://(?:www\.)?([^/]+)', url)
-            source = domain_m.group(1) if domain_m else ""
-            articles.append({
-                "tool_label": tool_label,
-                "title": title[:200],
-                "url": url,
-                "snippet": snippet,
-                "source_name": source,
-                "query": query,
-            })
-
-    # Fallback : extraire les URLs brutes si le format structuré n'a rien donné
-    if not articles:
-        urls = url_pattern.findall(text)
-        for url in urls[:5]:
-            url = url.rstrip('.,;)')
-            articles.append({
-                "tool_label": tool_label,
-                "title": f"Article: {tool_label} AI",
-                "url": url,
-                "snippet": "",
-                "source_name": "",
-                "query": query,
-            })
-
-    return articles
+    ?on_conflict=url + Prefer: resolution=ignore-duplicates →
+    INSERT ... ON CONFLICT (url) DO NOTHING. Requiert UNIQUE(url) en base
+    (migration 019 / ADR-24) : sans le paramètre, PostgREST résout sur la PK id
+    (UUID neuf) et laisse passer les doublons. `return=representation` ne rend
+    que les lignes insérées : c'est ce qui permet aux compteurs du wiki de ne
+    compter chaque article qu'une fois, même quand le run est relancé ou que la
+    fenêtre de 36 h reprend les articles de la veille.
+    """
+    rows = article_rows(articles, today_utc().isoformat())
+    inserted, errors = set(), []
+    headers = {**HEADERS, "Prefer": "resolution=ignore-duplicates,return=representation"}
+    batch_size = 50
+    rejected = 0
+    for i in range(0, len(rows), batch_size):
+        batch = rows[i:i + batch_size]
+        resp = requests.post(
+            f"{SUPABASE_URL}/rest/v1/articles",
+            params={"on_conflict": "url", "select": "url"},
+            headers=headers,
+            json=batch,
+            timeout=60,
+        )
+        if resp.status_code in (200, 201):
+            try:
+                inserted.update(r.get("url") for r in resp.json() if isinstance(r, dict))
+            except ValueError:
+                pass
+        else:
+            rejected += len(batch)
+            errors.append(f"lot {i // batch_size + 1} refusé : HTTP {resp.status_code} "
+                          f"{short_text(resp.text, 120)}")
+    accepted = len(rows) - rejected
+    print(f"   → {accepted}/{len(rows)} articles acceptés par la base, "
+          f"dont {len(inserted)} nouveau(x)")
+    for err in errors:
+        print(f"   [ÉCHEC] {err}")
+    return SaveResult(len(rows), inserted, errors)
 
 
-# ─── STEP 4 : EXTRACTION DE CONCEPTS POUR LE WIKI ────────────────────────────
+# ─── STEP 4-5 : CONCEPTS, WIKI, SIGNAUX ──────────────────────────────────────
 
 # Concepts IA connus à détecter dans les articles
 CONCEPT_KEYWORDS = {
@@ -719,254 +957,365 @@ CONCEPT_KEYWORDS = {
     "cursor": "Cursor (IDE IA)",
 }
 
+# Séparateurs acceptés entre les mots d'un terme : espaces et tirets de toutes
+# sortes (U+2010 à U+2015), ou rien du tout : « fine-tuning », « fine tuning »
+# et « finetuning » se valent.
+_TERM_SEP = r"[\s\-‐-―]*"
+
+
+def keyword_pattern(keyword):
+    """Expression régulière d'un mot-clé, en MOT ENTIER, sur un texte normalisé.
+
+    Le comptage par sous-chaîne comptait « rag » dans leverage, storage et
+    average, « eval » dans retrieval, « lora » dans exploration, « cot » dans
+    boycott, « serving » dans observing : semaine du 2026-11-16, 23 mentions de
+    RAG pour 2 articles qui contenaient le mot. Ici, un mot-clé ne matche que
+    borné par des non-lettres, insensible à la casse et aux accents, avec un
+    pluriel en -s toléré dans les deux sens (embeddings / embedding).
+    """
+    words = [w for w in re.split(r"[\s\-‐-―]+", normalize_text(keyword).strip()) if w]
+    if not words:
+        raise ValueError(f"mot-clé vide : {keyword!r}")
+    last = words[-1]
+    if len(last) >= 5 and last.endswith("s") and not last.endswith("ss"):
+        words[-1] = last[:-1]
+    body = _TERM_SEP.join(re.escape(w) for w in words)
+    return re.compile(rf"(?<!\w){body}s?(?!\w)")
+
+
+_CONCEPT_MATCHERS = None
+
+
+def concept_matchers():
+    global _CONCEPT_MATCHERS
+    if _CONCEPT_MATCHERS is None:
+        _CONCEPT_MATCHERS = [(keyword_pattern(k), name) for k, name in CONCEPT_KEYWORDS.items()]
+    return _CONCEPT_MATCHERS
+
+
+def concepts_in_text(text):
+    """Noms des concepts cités dans un texte (chacun une seule fois)."""
+    norm = normalize_text(text)
+    return {name for pattern, name in concept_matchers() if pattern.search(norm)}
+
+
+def concept_slug(name):
+    """Slug historique de wiki_concepts (accents remplacés par des tirets).
+    Ne pas « corriger » : les 57 slugs en base ont cette forme."""
+    return re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')
+
+
 def extract_concepts(articles):
-    """Détecte les concepts IA dans les articles et retourne les mentions."""
-    concept_mentions = {}  # slug -> {"name": ..., "count": 0, "sources": [...]}
+    """{slug: {name, count, sources}} où count = nombre d'ARTICLES qui citent le concept.
 
+    Un article compte une fois par concept, même s'il cite trois de ses
+    mots-clés ; une URL vue deux fois ne compte qu'une fois.
+    """
+    mentions = {}
+    seen = set()
     for article in articles:
-        text = f"{article['title']} {article['summary']}".lower()
-        for keyword, concept_name in CONCEPT_KEYWORDS.items():
-            if keyword.lower() in text:
-                slug = re.sub(r'[^a-z0-9]+', '-', concept_name.lower()).strip('-')
-                if slug not in concept_mentions:
-                    concept_mentions[slug] = {
-                        "name": concept_name,
-                        "count": 0,
-                        "sources": []
-                    }
-                concept_mentions[slug]["count"] += 1
-                if article["link"] not in concept_mentions[slug]["sources"]:
-                    concept_mentions[slug]["sources"].append(article["link"])
-
-    return concept_mentions
+        url = article.get("url") or article.get("link") or ""
+        key = url or id(article)
+        if key in seen:
+            continue
+        seen.add(key)
+        text = f"{article.get('title') or ''} {article.get('summary') or ''}"
+        for name in sorted(concepts_in_text(text)):
+            entry = mentions.setdefault(concept_slug(name), {"name": name, "count": 0, "sources": []})
+            entry["count"] += 1
+            if url and url not in entry["sources"]:
+                entry["sources"].append(url)
+    return mentions
 
 
-def save_concepts_to_wiki(concept_mentions):
-    """Upsert des concepts dans wiki_concepts (sans écraser les descriptions existantes)."""
+def concept_category(name):
+    """Catégorie déduite du nom d'un concept, à sa création."""
+    name_lower = name.lower()
+    if any(k in name_lower for k in ["rag", "transformer", "attention", "embedding", "moe", "lora", "context"]):
+        return "architecture"
+    if any(k in name_lower for k in ["fine-tuning", "distillation", "quantis", "pruning"]):
+        return "training"
+    if any(k in name_lower for k in ["agent", "function", "tool", "mcp", "langchain", "orchestr"]):
+        return "agents"
+    if any(k in name_lower for k in ["mlops", "serving", "inference", "deploy"]):
+        return "deployment"
+    if any(k in name_lower for k in ["act", "ethic", "guardrail", "red team", "hallucin"]):
+        return "ethics"
+    if any(k in name_lower for k in ["business", "model", "data flywheel", "synthetic"]):
+        return "business"
+    if any(k in name_lower for k in ["maintenance", "grid", "energy", "jumeau", "flexib", "charge"]):
+        return "energy"
+    if any(k in name_lower for k in ["code", "copilot", "cursor", "vibe"]):
+        return "coding"
+    return "general"
+
+
+def merge_sources(new, old, cap):
+    out = []
+    for url in list(new) + list(old or []):
+        if url and url not in out:
+            out.append(url)
+    return out[:cap]
+
+
+def update_wiki_mentions(concept_mentions, today=None):
+    """Ajoute aux compteurs du wiki les articles NOUVEAUX du jour qui citent chaque concept.
+
+    Avant : chaque run ajoutait toutes ses mentions, y compris celles des
+    articles déjà comptés la veille (fenêtre de 36 h) ou par un run relancé le
+    même jour. Les compteurs passés restent tels quels. Ne touche jamais aux
+    fiches (summary_*). Rend le nombre de concepts écrits ; lève si la base en
+    refuse un.
+    """
     if not concept_mentions:
         return 0
-
-    today = datetime.now().strftime("%Y-%m-%d")
-    saved = 0
-
-    for slug, data in concept_mentions.items():
-        # Vérifier si le concept existe déjà
-        resp = requests.get(
-            f"{SUPABASE_URL}/rest/v1/wiki_concepts?slug=eq.{slug}&select=id,mention_count,sources",
-            headers=HEADERS,
-        )
-
-        if resp.status_code == 200 and resp.json():
-            # Concept existe → update mention_count et last_mentioned
-            existing = resp.json()[0]
-            new_count = existing["mention_count"] + data["count"]
-            existing_sources = existing.get("sources") or []
-            new_sources = list(set(existing_sources + data["sources"][:5]))[:20]  # garder max 20
-
-            requests.patch(
-                f"{SUPABASE_URL}/rest/v1/wiki_concepts?slug=eq.{slug}",
+    today = (today or today_utc()).isoformat()
+    slugs = sorted(concept_mentions)
+    existing = {row["slug"]: row for row in sb_select("wiki_concepts", {
+        "select": "slug,mention_count,sources",
+        "slug": f"in.({','.join(slugs)})",
+    })}
+    written, errors = 0, []
+    for slug in slugs:
+        data = concept_mentions[slug]
+        if slug in existing:
+            row = existing[slug]
+            resp = requests.patch(
+                f"{SUPABASE_URL}/rest/v1/wiki_concepts",
+                params={"slug": f"eq.{slug}"},
                 headers=HEADERS,
                 json={
-                    "mention_count": new_count,
+                    "mention_count": (row.get("mention_count") or 0) + data["count"],
                     "last_mentioned": today,
-                    "sources": new_sources,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "sources": merge_sources(data["sources"], row.get("sources"), 20),
+                    "updated_at": now_iso(),
                 },
+                timeout=30,
             )
         else:
-            # Nouveau concept → insert
-            # Déterminer la catégorie automatiquement
-            category = "general"
-            name_lower = data["name"].lower()
-            if any(k in name_lower for k in ["rag", "transformer", "attention", "embedding", "moe", "lora", "context"]):
-                category = "architecture"
-            elif any(k in name_lower for k in ["fine-tuning", "distillation", "quantis", "pruning"]):
-                category = "training"
-            elif any(k in name_lower for k in ["agent", "function", "tool", "mcp", "langchain", "orchestr"]):
-                category = "agents"
-            elif any(k in name_lower for k in ["mlops", "serving", "inference", "deploy"]):
-                category = "deployment"
-            elif any(k in name_lower for k in ["act", "ethic", "guardrail", "red team", "hallucin"]):
-                category = "ethics"
-            elif any(k in name_lower for k in ["business", "model", "data flywheel", "synthetic"]):
-                category = "business"
-            elif any(k in name_lower for k in ["maintenance", "grid", "energy", "jumeau", "flexib", "charge"]):
-                category = "energy"
-            elif any(k in name_lower for k in ["code", "copilot", "cursor", "vibe"]):
-                category = "coding"
-
-            requests.post(
+            resp = requests.post(
                 f"{SUPABASE_URL}/rest/v1/wiki_concepts",
                 headers=HEADERS,
                 json={
                     "slug": slug,
                     "name": data["name"],
-                    "category": category,
+                    "category": concept_category(data["name"]),
                     "mention_count": data["count"],
                     "first_seen": today,
                     "last_mentioned": today,
                     "sources": data["sources"][:10],
                 },
+                timeout=30,
             )
-        saved += 1
-
-    return saved
-
-
-# ─── STEP 5 : TRACKING DES SIGNAUX FAIBLES ───────────────────────────────────
-
-def track_signals(concept_mentions):
-    """Enregistre les mentions de cette semaine pour détecter les tendances."""
-    if not concept_mentions:
-        return 0
-
-    # Calculer le début de la semaine ISO courante (lundi)
-    today = datetime.now()
-    week_start = (today - timedelta(days=today.weekday())).strftime("%Y-%m-%d")
-
-    saved = 0
-    for slug, data in concept_mentions.items():
-        term = data["name"]
-
-        # Vérifier si on a déjà une entrée pour ce terme cette semaine
-        resp = requests.get(
-            f"{SUPABASE_URL}/rest/v1/signal_tracking?term=eq.{term}&week_start=eq.{week_start}&select=id,mention_count,sources",
-            headers=HEADERS,
-        )
-
-        if resp.status_code == 200 and resp.json():
-            # Update : ajouter les mentions
-            existing = resp.json()[0]
-            new_count = existing["mention_count"] + data["count"]
-            existing_sources = existing.get("sources") or []
-            new_sources = list(set(existing_sources + data["sources"][:3]))[:10]
-
-            requests.patch(
-                f"{SUPABASE_URL}/rest/v1/signal_tracking?id=eq.{existing['id']}",
-                headers=HEADERS,
-                json={
-                    "mention_count": new_count,
-                    "sources": new_sources,
-                },
-            )
+        if resp.status_code in (200, 201, 204):
+            written += 1
         else:
-            # Insert nouvelle entrée
-            requests.post(
-                f"{SUPABASE_URL}/rest/v1/signal_tracking",
-                headers=HEADERS,
-                json={
-                    "term": term,
-                    "week_start": week_start,
-                    "mention_count": data["count"],
-                    "sources": data["sources"][:5],
-                    "trend": "new",
-                },
-            )
-        saved += 1
-
-    return saved
+            errors.append(f"{slug} : HTTP {resp.status_code}")
+    if errors:
+        raise RuntimeError(f"{len(errors)} écriture(s) refusée(s) : " + ", ".join(errors[:5]))
+    return written
 
 
-def update_signal_trends():
-    """Compare les signaux de cette semaine avec la semaine dernière pour déterminer les tendances."""
-    today = datetime.now()
-    week_start = (today - timedelta(days=today.weekday())).strftime("%Y-%m-%d")
-    last_week_start = (today - timedelta(days=today.weekday() + 7)).strftime("%Y-%m-%d")
-
-    # Récupérer les signaux de cette semaine
-    resp = requests.get(
-        f"{SUPABASE_URL}/rest/v1/signal_tracking?week_start=eq.{week_start}&select=id,term,mention_count",
-        headers=HEADERS,
-    )
-    if resp.status_code != 200:
-        return
-    this_week = {s["term"]: s for s in resp.json()}
-
-    # Récupérer les signaux de la semaine dernière
-    resp = requests.get(
-        f"{SUPABASE_URL}/rest/v1/signal_tracking?week_start=eq.{last_week_start}&select=term,mention_count",
-        headers=HEADERS,
-    )
-    last_week = {s["term"]: s["mention_count"] for s in (resp.json() if resp.status_code == 200 else [])}
-
-    # Comparer
-    for term, signal in this_week.items():
-        prev_count = last_week.get(term, 0)
-        curr_count = signal["mention_count"]
-
-        if prev_count == 0:
-            trend = "new"
-        elif curr_count > prev_count * 1.5:
-            trend = "rising"
-        elif curr_count < prev_count * 0.5:
-            trend = "declining"
-        else:
-            trend = "stable"
-
-        requests.patch(
-            f"{SUPABASE_URL}/rest/v1/signal_tracking?id=eq.{signal['id']}",
-            headers=HEADERS,
-            json={"trend": trend},
-        )
+def week_windows(today):
+    """Fenêtres (début, fin) incluses : semaine ISO en cours jusqu'à aujourd'hui,
+    même nombre de jours la semaine précédente, semaine précédente entière."""
+    start = today - timedelta(days=today.weekday())
+    elapsed = (today - start).days
+    prev_start = start - timedelta(days=7)
+    return ((start, today),
+            (prev_start, prev_start + timedelta(days=elapsed)),
+            (prev_start, start - timedelta(days=1)))
 
 
-# ─── STEP 6 : SAVE ARTICLES TO SUPABASE ──────────────────────────────────────
+def signal_trend(current, prev_same, prev_full):
+    """Tendance d'un terme, à périmètre égal.
 
-def save_to_supabase(articles):
-    rows = [{
-        "source":         a["source"],
-        "title":          a["title"],
-        "url":            a["link"],
-        "summary":        a["summary"],
-        "date_published": a["date_iso"],
-        "section":        a["section"],
-        "tags":           [a["section"]],
-        "fetch_date":     datetime.now().strftime("%Y-%m-%d"),
-    } for a in articles]
+    « new » : absent de toute la semaine précédente. Sinon on compare la semaine
+    en cours aux MÊMES jours de la semaine précédente : un lundi, lundi contre
+    lundi. Avant, le cumul partiel était comparé à une semaine entière, et tout
+    passait « en baisse » en début de semaine.
+    """
+    if prev_full == 0:
+        return "new"
+    if prev_same == 0:
+        return "rising" if current > 0 else "stable"
+    if current > prev_same * 1.5:
+        return "rising"
+    if current < prev_same * 0.5:
+        return "declining"
+    return "stable"
 
-    if not rows:
-        return
 
-    # Insérer par batch de 50 pour éviter les timeouts
-    batch_size = 50
-    total_saved = 0
-    for i in range(0, len(rows), batch_size):
-        batch = rows[i:i + batch_size]
-        # ?on_conflict=url + Prefer: resolution=ignore-duplicates (HEADERS) →
-        # INSERT ... ON CONFLICT (url) DO NOTHING. Requiert UNIQUE(url) en base
-        # (migration 019 / ADR-24) — sans le param, PostgREST résout sur la PK
-        # id (UUID neuf) et laisse passer les doublons. Aligné sur les satellites.
+def build_signal_rows(week_start, current, prev_same, prev_full, max_sources=10):
+    """Lignes signal_tracking de la semaine : un terme, son nombre d'articles, sa tendance."""
+    rows = []
+    for slug, data in current.items():
+        rows.append({
+            "term": data["name"],
+            "week_start": week_start.isoformat(),
+            "mention_count": data["count"],
+            "sources": data["sources"][:max_sources],
+            "trend": signal_trend(data["count"],
+                                  prev_same.get(slug, {}).get("count", 0),
+                                  prev_full.get(slug, {}).get("count", 0)),
+        })
+    rows.sort(key=lambda r: (-r["mention_count"], r["term"]))
+    return rows
+
+
+def stale_signal_terms(existing_terms, rows):
+    """Termes enregistrés cette semaine que le recalcul ne retrouve plus."""
+    fresh = {r["term"] for r in rows}
+    return sorted({t for t in existing_terms if t} - fresh)
+
+
+def fetch_articles_between(start, end, page_size=1000):
+    """Articles de la veille dont fetch_date est dans [start, end], paginés."""
+    rows, offset = [], 0
+    while True:
+        page = sb_select("articles", {
+            "select": "url,title,summary,fetch_date",
+            "fetch_date": [f"gte.{start.isoformat()}", f"lte.{end.isoformat()}"],
+            "order": "fetch_date.desc,url.asc",
+            "limit": page_size,
+            "offset": offset,
+        })
+        rows.extend(page)
+        if len(page) < page_size:
+            return rows
+        offset += page_size
+
+
+def refresh_week_signals(today=None):
+    """Recalcule les signaux de la semaine ISO en cours depuis les articles en base.
+
+    Chaque terme vaut le NOMBRE D'ARTICLES de la semaine qui le citent en mot
+    entier. Le calcul repart de la base à chaque run : un run relancé ne double
+    plus rien, et la semaine en cours est réécrite en entier avec la nouvelle
+    méthode, y compris ses premiers jours comptés à l'ancienne (les lignes qui
+    ne correspondent plus à aucun article sont retirées). Les semaines passées
+    gardent leurs comptes d'origine (sous-chaînes) : la série a une rupture le
+    2026-11-23. La tendance compare à la semaine précédente recomptée en mémoire
+    avec la même méthode, sans la réécrire.
+    """
+    today = today or today_utc()
+    (week_start, _), (prev_start, prev_same_end), (_, prev_end) = week_windows(today)
+    current = fetch_articles_between(week_start, today)
+    if not current:
+        print("   Aucun article de la semaine en base : signaux inchangés.")
+        return {"rows": 0, "removed": 0, "articles": 0}
+    previous = fetch_articles_between(prev_start, prev_end)
+    cut = prev_same_end.isoformat()
+    prev_same = [a for a in previous if (a.get("fetch_date") or "") <= cut]
+    rows = build_signal_rows(week_start, extract_concepts(current),
+                             extract_concepts(prev_same), extract_concepts(previous))
+    if rows:
         resp = requests.post(
-            f"{SUPABASE_URL}/rest/v1/articles?on_conflict=url",
-            headers=HEADERS,
-            json=batch,
+            f"{SUPABASE_URL}/rest/v1/signal_tracking",
+            params={"on_conflict": "term,week_start"},
+            headers={**HEADERS, "Prefer": "resolution=merge-duplicates,return=minimal"},
+            json=rows,
+            timeout=30,
         )
-        if resp.status_code in (200, 201):
-            total_saved += len(batch)
-        else:
-            print(f"   [WARN] Supabase batch {i//batch_size + 1}: {resp.status_code} {resp.text[:200]}")
+        if resp.status_code not in (200, 201, 204):
+            raise RuntimeError(f"écriture refusée : HTTP {resp.status_code} {short_text(resp.text, 120)}")
+    existing = sb_select("signal_tracking", {"select": "term",
+                                             "week_start": f"eq.{week_start.isoformat()}"})
+    stale = stale_signal_terms((r.get("term") for r in existing), rows)
+    for term in stale:
+        resp = requests.delete(
+            f"{SUPABASE_URL}/rest/v1/signal_tracking",
+            params={"term": f"eq.{term}", "week_start": f"eq.{week_start.isoformat()}"},
+            headers=HEADERS,
+            timeout=30,
+        )
+        if resp.status_code not in (200, 204):
+            raise RuntimeError(f"retrait de « {term} » refusé : HTTP {resp.status_code}")
+    print(f"   → {len(rows)} terme(s) cette semaine, sur {len(current)} article(s) "
+          f"depuis le {week_start.isoformat()}"
+          + (f" ; {len(stale)} ligne(s) de l'ancien comptage retirée(s)" if stale else ""))
+    return {"rows": len(rows), "removed": len(stale), "articles": len(current)}
 
-    print(f"   → {total_saved}/{len(rows)} articles sauvegardés en DB")
+
+# ─── STEP 6 : WEB SEARCH VIA GEMINI ──────────────────────────────────────────
+
+def web_search_ai_news():
+    """Recherche web temps réel via Gemini grounding (outil google_search).
+
+    Rend (résultats réussis, échecs). Un échec n'est JAMAIS rangé comme
+    résultat : jusqu'au 2026-11-24, « Erreur: 400 … » partait dans le prompt du
+    brief et le journal annonçait « 5 recherches web complétées » quand les
+    cinq avaient échoué.
+    """
+    today = datetime.now().strftime("%d %B %Y")
+
+    queries = [
+        f"Claude Anthropic new features updates {today}",
+        f"ChatGPT OpenAI new features announcements {today}",
+        f"Gemini Google AI new capabilities {today}",
+        f"AI startup funding announcements {today}",
+        f"AI regulation Europe energy sector {today}",
+    ]
+
+    results, failures = [], []
+    for n, query in enumerate(queries):
+        prompt = (
+            f"Recherche les dernières actualités sur : {query}. "
+            f"Résume en 3-4 points factuels avec les URLs des sources. Sois très concis."
+        )
+        try:
+            response = call_gemini(
+                prompt,
+                pipeline="main.py",
+                step="web_search_grounded",
+                model_name=GEMINI_MODEL,
+                use_grounding=True,
+                attempts=2,
+                max_wait_s=10,
+            )
+            text = (getattr(response, "text", None) or "").strip()
+        except Exception as e:  # noqa: BLE001
+            failures.append((query, short_error(e)))
+            code = gemini_error_code(e)
+            if isinstance(e, GeminiDeadline) or code in (400, 401, 403, 404):
+                # Requête refusée ou temps épuisé : les suivantes échoueraient pareil.
+                for rest in queries[n + 1:]:
+                    failures.append((rest, "sautée (même cause)"))
+                break
+            continue
+        if not text:
+            failures.append((query, "réponse vide"))
+            continue
+        results.append({"query": query, "result": text})
+
+    print(f"   → {len(results)}/{len(queries)} recherches web réussies (grounding=on)")
+    for query, why in failures:
+        print(f"   [AVERT] « {short_text(query, 60)} » : {why}")
+    return results, failures
 
 
 # ─── STEP 7 : GENERATE BRIEF ─────────────────────────────────────────────────
 
-def generate_brief(articles, web_results):
+BRIEF_MIN_CHARS = 500  # les briefs valides font 4 900 caractères et plus
+
+
+def build_brief_prompt(articles, web_results, today_label):
     articles_text = "\n\n".join([
         f"[{a['source']} | {a['section']}] {a['title']} ({a['date']})\n{a['summary'][:300]}\nURL: {a['link']}"
         for a in articles[:80]  # Limiter pour rester dans le context
     ])
 
-    web_text = "\n\n".join([
-        f"[WEB SEARCH] {r['query']}\n{r['result'][:500]}"
-        for r in web_results
-    ])
+    if web_results:
+        web_text = "\n\n".join([
+            f"[WEB SEARCH] {r['query']}\n{r['result'][:500]}"
+            for r in web_results
+        ])
+    else:
+        web_text = "(aucune recherche web disponible aujourd'hui : appuie-toi sur les articles RSS)"
 
-    today = datetime.now().strftime("%A %d %B %Y")
+    return f"""Tu es un expert senior en intelligence artificielle. Tu génères le "Brief du jour" d'un cockpit IA personnel pour un manager en transformation digitale, utilisateur intensif d'IA générative, qui s'intéresse à tous les secteurs d'application de l'IA (tech, santé, énergie, industrie, finance, SaaS, services, etc.).
 
-    prompt = f"""Tu es un expert senior en intelligence artificielle. Tu génères le "Brief du jour" d'un cockpit IA personnel pour un manager en transformation digitale, utilisateur intensif d'IA générative, qui s'intéresse à tous les secteurs d'application de l'IA (tech, santé, énergie, industrie, finance, SaaS, services, etc.).
-
-Date : {today} | {len(articles)} articles analysés + {len(web_results)} recherches web.
+Date : {today_label} | {len(articles)} articles analysés + {len(web_results)} recherches web.
 
 ARTICLES RSS :
 {articles_text}
@@ -1010,21 +1359,47 @@ RÈGLES :
 - Si tu détectes un signal faible (terme nouveau qui revient 3+ fois), mentionne-le explicitement
 """
 
-    try:
-        response = call_gemini(
-            prompt,
-            pipeline="main.py",
-            step="brief_generation",
-            model_name="gemini-2.5-flash-lite",
-        )
-        return response.text if response.text else "<p>Brief non généré.</p>"
-    except Exception as e:
-        print(f"   [ERROR] Brief generation: {e}")
-        return f"<p>Erreur de génération : {str(e)[:200]}</p>"
+
+def clean_brief_html(text):
+    """HTML du brief prêt à enregistrer, ou None s'il ne ressemble pas à un brief.
+
+    Un message d'erreur ne doit JAMAIS devenir la synthèse du jour : 17 briefs
+    sur 91 valaient « <p>Erreur de génération : 503… » entre août et novembre.
+    """
+    if not text:
+        return None
+    html = text.strip()
+    html = re.sub(r"^```(?:html)?\s*", "", html)
+    html = re.sub(r"\s*```$", "", html).strip()
+    if len(html) < BRIEF_MIN_CHARS:
+        return None
+    head = normalize_text(html[:300])
+    if "erreur de generation" in head or head.startswith("<p>erreur"):
+        return None
+    low = html.lower()
+    if "<p" not in low and "<div" not in low:
+        return None
+    return html
+
+
+def generate_brief(articles, web_results):
+    """Rend le HTML du brief, ou lève : l'appelant n'enregistre alors rien."""
+    prompt = build_brief_prompt(articles, web_results, datetime.now().strftime("%A %d %B %Y"))
+    response = call_gemini(
+        prompt,
+        pipeline="main.py",
+        step="brief_generation",
+        model_name=GEMINI_MODEL,
+    )
+    html = clean_brief_html(getattr(response, "text", None))
+    if not html:
+        raise ValueError("réponse de Gemini inexploitable (vide, trop courte ou sans HTML)")
+    return html
 
 
 def save_brief(brief_html, article_count):
-    today_key = datetime.now().strftime("%Y-%m-%d")
+    """Écrit le brief du jour (une ligne par date). Lève si la base refuse."""
+    today_key = today_utc().isoformat()
     resp = requests.post(
         f"{SUPABASE_URL}/rest/v1/daily_briefs",
         headers=HEADERS_UPSERT,
@@ -1033,25 +1408,331 @@ def save_brief(brief_html, article_count):
             "brief_html": brief_html,
             "article_count": article_count,
         },
+        timeout=30,
     )
     if resp.status_code not in (200, 201):
-        print(f"   [WARN] Brief save: {resp.status_code} {resp.text[:200]}")
-    else:
-        print("   → Brief sauvegardé ✓")
+        raise RuntimeError(f"HTTP {resp.status_code} {short_text(resp.text, 120)}")
+    print("   → Brief sauvegardé")
+    return True
 
 
-# ─── STEP 8 : EMAIL NOTIFICATION ─────────────────────────────────────────────
+# ─── STEP 8 : RECHERCHE ARTICLES RTE ────────────────────────────────────────
+
+# Requêtes RTE groupées par jour (rotation lun-ven)
+RTE_SEARCH_QUERIES = {
+    0: [  # Lundi
+        ("Jira", "AI Jira automation agile project management 2025 2026"),
+        ("Jira", "Jira AI assistant plugin sprint backlog management"),
+    ],
+    1: [  # Mardi
+        ("Confluence", "AI Confluence documentation automation knowledge base"),
+        ("Slack", "AI Slack bot workflow standup automation enterprise"),
+    ],
+    2: [  # Mercredi
+        ("Excel", "AI Excel reporting automation agile metrics dashboard"),
+        ("Excel", "AI spreadsheet automation PI planning velocity tracking"),
+    ],
+    3: [  # Jeudi
+        ("SAFe", "AI SAFe Release Train Engineer tools best practices 2025"),
+        ("SAFe", "AI program increment planning agile at scale automation"),
+    ],
+    4: [  # Vendredi
+        ("Agile", "AI agile coaching retrospective analysis tools 2025"),
+        ("Agile", "AI risk management agile portfolio dependency tracking"),
+    ],
+}
+
+
+def search_rte_articles():
+    """Recherche web d'articles RTE concrets via Gemini grounding (2 queries/jour, rotation)."""
+    today = datetime.now()
+    weekday = today.weekday()
+
+    if weekday > 4:  # Pas le weekend
+        print("   Weekend — skip RTE search")
+        return 0
+
+    queries = RTE_SEARCH_QUERIES.get(weekday, RTE_SEARCH_QUERIES[0])
+
+    articles = []
+    for tool_label, query in queries:
+        try:
+            prompt = (
+                f"Find 3-5 recent articles about: {query}. "
+                f"For each article, give the exact title, the full URL, and a 1-2 sentence summary. "
+                f"Format each article as:\n"
+                f"TITLE: ...\nURL: ...\nSUMMARY: ...\n\n"
+                f"Only include real articles with real URLs. Be factual."
+            )
+            response = call_gemini(
+                prompt,
+                pipeline="main.py",
+                step="rte_search_grounded",
+                model_name="gemini-2.5-flash-lite",
+                use_grounding=True,
+            )
+            text = response.text or ""
+
+            # Parser les articles du texte Gemini
+            parsed = _parse_rte_articles(text, tool_label, query)
+            articles.extend(parsed)
+        except Exception as e:
+            print(f"   [WARN] RTE search '{tool_label}': {e}")
+
+    if not articles:
+        print("   Aucun article RTE trouvé")
+        return 0
+
+    # Purger les articles > 30 jours
+    cutoff = (today - timedelta(days=30)).strftime("%Y-%m-%d")
+    requests.delete(
+        f"{SUPABASE_URL}/rest/v1/rte_articles?fetch_date=lt.{cutoff}",
+        headers=HEADERS,
+    )
+
+    # Sauvegarder les nouveaux articles (ignore duplicates sur url)
+    rows = [{
+        "topic": a["tool_label"],
+        "tool_label": a["tool_label"],
+        "title": a["title"],
+        "url": a["url"],
+        "snippet": a.get("snippet", ""),
+        "source_name": a.get("source_name", ""),
+        "fetch_date": today.strftime("%Y-%m-%d"),
+        "search_query": a["query"],
+    } for a in articles]
+
+    # ?on_conflict=url : sans lui, PostgREST résout ignore-duplicates sur la PK
+    # id et le moindre doublon d'URL (contrainte UNIQUE) fait rejeter TOUT le
+    # lot en 409, comme les 2026-10-30 et 2026-11-05.
+    resp = requests.post(
+        f"{SUPABASE_URL}/rest/v1/rte_articles?on_conflict=url",
+        headers=HEADERS,
+        json=rows,
+    )
+    saved = len(rows) if resp.status_code in (200, 201) else 0
+    if resp.status_code not in (200, 201):
+        print(f"   [WARN] RTE articles save: {resp.status_code} {resp.text[:200]}")
+
+    print(f"   → {saved} articles RTE sauvegardés ({', '.join(q[0] for q in queries)})")
+    return saved
+
+
+def _parse_rte_articles(text, tool_label, query):
+    """Parse le texte Gemini pour extraire titre/URL/snippet."""
+    articles = []
+    # Regex pour extraire les URLs du texte
+    url_pattern = re.compile(r'https?://[^\s\)\]\"\'<>]+')
+
+    # Essayer le format structuré TITLE/URL/SUMMARY
+    blocks = re.split(r'\n(?=TITLE:|(?:\d+[\.\)]?\s))', text)
+    for block in blocks:
+        title_m = re.search(r'TITLE:\s*(.+)', block)
+        url_m = re.search(r'URL:\s*(https?://[^\s\)\]\"\'<>]+)', block)
+        summary_m = re.search(r'SUMMARY:\s*(.+)', block, re.DOTALL)
+
+        if title_m and url_m:
+            title = title_m.group(1).strip().strip('*[]')
+            url = url_m.group(1).strip().rstrip('.,;)')
+            snippet = summary_m.group(1).strip()[:300] if summary_m else ""
+            # Extraire le nom de domaine comme source
+            domain_m = re.search(r'https?://(?:www\.)?([^/]+)', url)
+            source = domain_m.group(1) if domain_m else ""
+            articles.append({
+                "tool_label": tool_label,
+                "title": title[:200],
+                "url": url,
+                "snippet": snippet,
+                "source_name": source,
+                "query": query,
+            })
+
+    # Fallback : extraire les URLs brutes si le format structuré n'a rien donné
+    if not articles:
+        urls = url_pattern.findall(text)
+        for url in urls[:5]:
+            url = url.rstrip('.,;)')
+            articles.append({
+                "tool_label": tool_label,
+                "title": f"Article: {tool_label} AI",
+                "url": url,
+                "snippet": "",
+                "source_name": "",
+                "query": query,
+            })
+
+    return articles
+
+
+# ─── STEP 9 : FICHES DU WIKI ─────────────────────────────────────────────────
+
+# L'analyse hebdo Claude qui écrivait les fiches est retirée (ADR-58) : sans
+# cette étape, un concept détecté entrait au wiki avec un extrait vide (QLoRA,
+# Smart grid, LLMOps et Red teaming au 2026-11-24). Gemini les écrit désormais,
+# au plus WIKI_FICHES_PER_DAY par jour, dans le format des 53 fiches existantes.
+WIKI_FICHES_PER_DAY = 3
+WIKI_FICHE_LEVELS = (
+    ("summary_beginner", 700),
+    ("summary_intermediate", 1100),
+    ("summary_advanced", 1500),
+)
+
+# Aucune donnée personnelle dans ce prompt : seulement les noms et slugs du
+# glossaire, sur le palier gratuit de Gemini.
+WIKI_FICHE_PROMPT = """Tu es un expert en IA qui écrit des fiches pédagogiques en français pour le glossaire d'une veille technologique.
+Pour chaque concept ci-dessous, tu génères 3 niveaux d'explication.
+
+CONCEPTS À RÉDIGER (slug : nom) :
+{concepts}
+
+CONCEPTS DU GLOSSAIRE (slugs autorisés dans related_concepts) :
+{known}
+
+Réponds UNIQUEMENT par un tableau JSON valide, sans texte autour ni backticks, un objet par concept à rédiger :
+[
+  {{
+    "slug": "slug exact du concept, tel qu'il est donné plus haut",
+    "summary_beginner": "Explication en 2-3 phrases simples, comme si tu expliquais à quelqu'un qui découvre l'IA. Pas de jargon.",
+    "summary_intermediate": "Explication en 3-4 phrases avec vocabulaire technique. Comment ça marche concrètement, quand l'utiliser.",
+    "summary_advanced": "Explication technique approfondie en 4-5 phrases. Architecture, compromis, état de l'art, comparaison avec les alternatives.",
+    "related_concepts": ["slug-concept-1", "slug-concept-2"]
+  }}
+]
+
+Règles :
+- Texte brut : ni HTML, ni markdown, ni lien.
+- related_concepts : 2 à 5 slugs pris UNIQUEMENT dans la liste des concepts du glossaire.
+- Sois concis et factuel. Chaque niveau doit apporter de la valeur par rapport au précédent.
+"""
+
+
+def build_wiki_prompt(todo, known):
+    """Prompt des fiches : uniquement des slugs et des noms de concepts."""
+    concepts = "\n".join(f"- {c['slug']} : {c.get('name') or c['slug']}" for c in todo)
+    known_txt = "\n".join(f"- {k['slug']} : {k.get('name') or k['slug']}"
+                          for k in known if k.get("slug")) or "(aucun)"
+    return WIKI_FICHE_PROMPT.format(concepts=concepts, known=known_txt)
+
+
+def clean_fiche_text(value, limit):
+    """Texte brut d'un niveau de fiche : balises retirées, espaces repliés, longueur bornée."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(re.sub(r"<[^>]+>", " ", value).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = cut.rfind(". ")
+    return cut[:end + 1] if end >= limit // 2 else cut.rstrip() + "…"
+
+
+def parse_wiki_fiches(text, todo, known_slugs):
+    """Fiches exploitables de la réponse de Gemini : un slug demandé, trois niveaux
+    non vides, des concepts liés pris dans le glossaire. Le reste est jeté."""
+    data = safe_json_parse(text)
+    if isinstance(data, dict):
+        data = data["fiches"] if isinstance(data.get("fiches"), list) else [data]
+    if not isinstance(data, list):
+        return []
+    wanted = {c["slug"] for c in todo}
+    by_name = {normalize_text(c.get("name") or "").strip(): c["slug"] for c in todo}
+    known_slugs = set(known_slugs)
+    out, seen = [], set()
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        slug = str(item.get("slug") or "").strip()
+        if slug not in wanted:
+            slug = by_name.get(normalize_text(str(item.get("name") or "")).strip(), "")
+        if not slug or slug in seen:
+            continue
+        fiche = {"slug": slug}
+        for key, limit in WIKI_FICHE_LEVELS:
+            fiche[key] = clean_fiche_text(item.get(key), limit)
+        if not all(fiche[key] for key, _ in WIKI_FICHE_LEVELS):
+            continue
+        related = []
+        for other in item.get("related_concepts") or []:
+            if (isinstance(other, str) and other in known_slugs and other != slug
+                    and other not in related):
+                related.append(other)
+        fiche["related_concepts"] = related[:5]
+        out.append(fiche)
+        seen.add(slug)
+    return out
+
+
+def write_wiki_fiches(limit=WIKI_FICHES_PER_DAY):
+    """Écrit la fiche des concepts qui n'en ont pas. Rend (slugs écrits, slugs restés vides).
+
+    La mise à jour ne vise que les lignes encore sans fiche : une fiche écrite
+    entre-temps n'est jamais écrasée.
+    """
+    todo = sb_select("wiki_concepts", {
+        "select": "slug,name",
+        "or": "(summary_beginner.is.null,summary_beginner.eq.)",
+        "order": "mention_count.desc.nullslast,slug.asc",
+        "limit": limit,
+    })
+    if not todo:
+        print("   Tous les concepts du wiki ont leur fiche.")
+        return [], []
+    known = sb_select("wiki_concepts", {"select": "slug,name", "order": "slug.asc", "limit": 1000})
+    print(f"   {len(todo)} concept(s) sans fiche : {', '.join(c['slug'] for c in todo)}")
+    response = call_gemini(
+        build_wiki_prompt(todo, known),
+        pipeline="main.py",
+        step="wiki_fiches",
+        model_name=GEMINI_MODEL,
+        json_output=True,
+        attempts=3,
+    )
+    fiches = parse_wiki_fiches(getattr(response, "text", None), todo,
+                               {k["slug"] for k in known if k.get("slug")})
+    if not fiches:
+        print("   Réponse de Gemini inexploitable : aucune fiche complète.")
+    written = []
+    for fiche in fiches:
+        payload = {key: fiche[key] for key, _ in WIKI_FICHE_LEVELS}
+        payload["related_concepts"] = fiche["related_concepts"]
+        payload["updated_at"] = now_iso()
+        resp = requests.patch(
+            f"{SUPABASE_URL}/rest/v1/wiki_concepts",
+            params={"slug": f"eq.{fiche['slug']}",
+                    "or": "(summary_beginner.is.null,summary_beginner.eq.)",
+                    "select": "slug"},
+            headers={**HEADERS, "Prefer": "return=representation"},
+            json=payload,
+            timeout=30,
+        )
+        if resp.status_code not in (200, 204):
+            raise RuntimeError(f"fiche {fiche['slug']} refusée : HTTP {resp.status_code}")
+        if resp.status_code == 204 or resp.json():
+            written.append(fiche["slug"])
+        else:
+            print(f"   {fiche['slug']} : fiche déjà rédigée entre-temps, rien d'écrasé.")
+    produced = {f["slug"] for f in fiches}
+    missing = [c["slug"] for c in todo if c["slug"] not in produced]
+    return written, missing
+
+
+# ─── STEP 10 : EMAIL NOTIFICATION ────────────────────────────────────────────
+
+def email_configured():
+    return bool(GMAIL_ADDRESS and GMAIL_APP_PWD and RECIPIENT_EMAIL)
+
 
 def send_notification_email(article_count, concept_count, signal_count):
+    """Envoie le mail du jour. Lève sur un échec SMTP : `main()` en fait un avertissement."""
     today = datetime.now().strftime("%d/%m/%Y")
-    subject = f"🧠 AI Cockpit — {article_count} articles | {today}"
+    subject = f"🧠 AI Cockpit : {article_count} articles | {today}"
 
     html = f"""<html><body style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;max-width:500px;margin:0 auto;padding:20px">
 <div style="text-align:center;padding:32px 20px">
   <div style="font-size:32px;margin-bottom:12px">🧠</div>
-  <h1 style="font-size:22px;font-weight:600;margin:0 0 8px">AI Cockpit — {today}</h1>
+  <h1 style="font-size:22px;font-weight:600;margin:0 0 8px">AI Cockpit, {today}</h1>
   <p style="color:#666;font-size:14px;margin:0 0 24px">
-    {article_count} articles · {concept_count} concepts détectés · {signal_count} signaux trackés
+    {article_count} articles · {concept_count} concepts mis à jour · {signal_count} signaux cette semaine
   </p>
   <a href="{SITE_URL}" target="_blank"
      style="display:inline-block;background:#7c6fea;color:white;text-decoration:none;
@@ -1069,73 +1750,146 @@ def send_notification_email(article_count, concept_count, signal_count):
     msg.attach(MIMEText(plain, "plain", "utf-8"))
     msg.attach(MIMEText(html, "html", "utf-8"))
 
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as server:
         server.login(GMAIL_ADDRESS, GMAIL_APP_PWD)
         server.sendmail(GMAIL_ADDRESS, RECIPIENT_EMAIL, msg.as_string())
-    print("   → Email envoyé ✓")
+    print("   → Mail envoyé")
+    return True
 
 
 # ─── MAIN ─────────────────────────────────────────────────────────────────────
 
-def report_verdict(article_count, dead):
+def run_step(label, fn, problems, *, blocking, default=None):
+    """Exécute une étape sans jamais laisser son échec tuer le run.
+
+    L'échec n'est pas avalé : il est imprimé et rangé dans `problems`, puis
+    `pipeline_verdict()` en fait un code 1 (étape bloquante) ou un
+    avertissement, à la toute fin, en nommant l'étape. On rougit après avoir
+    tout écrit, jamais à la place.
+    """
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001 (c'est précisément le but)
+        detail = short_error(exc)
+        print(f"   {'[ÉCHEC]' if blocking else '[AVERT]'} {label} : {detail}")
+        problems["failures" if blocking else "warnings"].append((label, detail))
+        return default
+
+
+def report_verdict(article_count, issues, problems=None, last_seen=None):
     """Imprime le verdict et rend le code de sortie du process."""
-    code, messages = pipeline_verdict(article_count, dead)
+    problems = problems or {}
+    code, messages = pipeline_verdict(article_count, issues,
+                                      failures=problems.get("failures", ()),
+                                      warnings=problems.get("warnings", ()),
+                                      last_seen=last_seen)
     for msg in messages:
-        print(msg)
+        level = "error" if msg.startswith("[ÉCHEC]") else (
+            "warning" if msg.startswith("[AVERT]") else None)
+        emit(level, msg)
+    print("Verdict : rouge." if code else "Verdict : vert.")
     return code
 
 
 def main():
     print("=" * 60)
-    print("🧠 AI COCKPIT — Daily Pipeline")
+    print("AI COCKPIT : pipeline quotidien de la veille")
     print("=" * 60)
+    problems = {"failures": [], "warnings": []}
 
-    print("\n🏓 Step 1/9 — Ping Supabase (anti-pause)...")
+    print("\n[1/10] Ping Supabase (anti-pause)")
     ping_supabase()
 
-    print("\n📡 Step 2/9 — Fetching RSS feeds...")
-    articles, dead = fetch_recent_articles()
+    print("\n[2/10] Collecte des flux RSS")
+    articles, feed_issues = fetch_recent_articles()
     if not articles:
-        # Seul cas où l'on saute les steps 3 à 9 : ils travaillent tous sur
-        # `articles` et n'ont donc rien à écrire. Le verdict, lui, est rendu.
-        print("[WARN] Aucun article RSS — les steps 3 à 9 n'ont rien à traiter.")
-        return report_verdict(0, dead)
+        # Seul cas où l'on saute la suite : elle travaille sur `articles`.
+        print("[AVERT] Aucun article RSS : les étapes 3 à 10 n'ont rien à traiter.")
+        return report_verdict(0, feed_issues, problems)
 
-    print("\n🌐 Step 3/9 — Recherches web temps réel...")
-    web_results = web_search_ai_news()
+    # La récolte part en base AVANT tout appel Gemini : un 503, un quota épuisé
+    # ou un appel pendu ne peuvent plus coûter les articles du jour.
+    print("\n[3/10] Sauvegarde des articles en base")
+    saved = run_step("Sauvegarde des articles", lambda: save_to_supabase(articles),
+                     problems, blocking=True)
+    new_articles = []
+    if saved is not None:
+        if saved.errors:
+            problems["failures"].append(("Sauvegarde des articles", " ; ".join(saved.errors[:3])))
+        new_articles = [a for a in articles if a["link"] in saved.inserted]
 
-    print("\n🚂 Step 4/9 — Recherche articles RTE...")
-    rte_count = search_rte_articles()
+    print("\n[4/10] Compteurs du wiki (articles nouveaux)")
+    concept_count = run_step("Compteurs du wiki",
+                             lambda: update_wiki_mentions(extract_concepts(new_articles)),
+                             problems, blocking=True, default=0)
+    print(f"   → {concept_count} concept(s) mis à jour, "
+          f"cités par {len(new_articles)} article(s) nouveau(x)")
 
-    print("\n🔍 Step 5/9 — Extraction de concepts...")
-    concept_mentions = extract_concepts(articles)
-    concept_count = save_concepts_to_wiki(concept_mentions)
-    print(f"   → {concept_count} concepts traités ({len(concept_mentions)} détectés)")
+    print("\n[5/10] Signaux de la semaine")
+    signals = run_step("Signaux de la semaine", refresh_week_signals, problems,
+                       blocking=True)
+    signal_count = signals["rows"] if signals else 0
 
-    print("\n📊 Step 6/9 — Tracking signaux faibles...")
-    signal_count = track_signals(concept_mentions)
-    update_signal_trends()
-    print(f"   → {signal_count} signaux trackés")
+    print("\n[6/10] Recherche web temps réel")
+    web_results, web_failures = run_step("Recherche web", web_search_ai_news, problems,
+                                         blocking=False, default=([], []))
+    if web_failures:
+        problems["warnings"].append((
+            "Recherche web",
+            f"{len(web_failures)} requête(s) sans résultat, dont « {web_failures[0][1]} »"))
 
-    print("\n💾 Step 7/9 — Sauvegarde articles en base...")
-    save_to_supabase(articles)
+    print("\n[7/10] Brief du jour")
+    brief_html = run_step("Brief du jour", lambda: generate_brief(articles, web_results),
+                          problems, blocking=False)
+    if brief_html:
+        run_step("Sauvegarde du brief", lambda: save_brief(brief_html, len(articles)),
+                 problems, blocking=False)
+    else:
+        print("   Rien n'est enregistré : le dernier brief valide reste affiché.")
 
-    print("\n🧠 Step 8/9 — Génération du brief...")
-    brief_html = generate_brief(articles, web_results)
-    save_brief(brief_html, len(articles))
+    print("\n[8/10] Articles RTE")
+    run_step("Articles RTE", search_rte_articles, problems, blocking=False, default=0)
 
-    print("\n📧 Step 9/9 — Envoi email...")
-    send_notification_email(len(articles), concept_count, signal_count)
+    print("\n[9/10] Fiches du wiki")
+    written, missing = run_step("Fiches du wiki", write_wiki_fiches, problems,
+                                blocking=False, default=([], None))
+    if written:
+        print(f"   → {len(written)} fiche(s) rédigée(s) : {', '.join(written)}")
+    if missing:
+        problems["warnings"].append((
+            "Fiches du wiki",
+            f"{len(missing)} concept(s) toujours sans fiche ({', '.join(missing)}), "
+            f"nouvel essai demain"))
+
+    print("\n[10/10] Mail de notification")
+    if not email_configured():
+        print("   Mail non configuré (GMAIL_ADDRESS, GMAIL_APP_PASSWORD ou "
+              "RECIPIENT_EMAIL absent) : étape sautée.")
+    else:
+        run_step("Mail de notification",
+                 lambda: send_notification_email(len(articles), concept_count, signal_count),
+                 problems, blocking=False)
+
+    try:
+        last_seen = last_article_dates(feed_issues)
+    except Exception as e:  # noqa: BLE001 (simple précision du verdict)
+        print(f"   (date du dernier article des flux indisponibles illisible : {short_error(e)})")
+        last_seen = {}
 
     print("\n" + "=" * 60)
-    print(f"✅ Pipeline terminé — {len(articles)} articles, {concept_count} concepts, {signal_count} signaux")
+    if problems["failures"]:
+        marque = "Pipeline terminé avec des étapes en échec"
+    elif problems["warnings"]:
+        marque = f"Pipeline terminé, {len(problems['warnings'])} avertissement(s)"
+    else:
+        marque = "Pipeline terminé"
+    print(f"{marque} : {len(articles)} articles, {concept_count} concept(s) au wiki, "
+          f"{signal_count} signal(s) cette semaine")
     print("=" * 60)
 
-    # Verdict tout à la fin, une fois les 9 steps passés : les articles, le
-    # brief, les concepts, les signaux et l'email sont déjà partis. Rougir ici
-    # alerte sans rien détruire — c'est toute la différence avec le `raise` au
-    # step 2/9 qui jetait la récolte du jour.
-    return report_verdict(len(articles), dead)
+    # Verdict tout à la fin, une fois les 10 étapes passées : articles, signaux,
+    # brief et fiches sont déjà écrits. Rougir ici alerte sans rien détruire.
+    return report_verdict(len(articles), feed_issues, problems, last_seen=last_seen)
 
 
 if __name__ == "__main__":

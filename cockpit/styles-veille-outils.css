@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════
-   VEILLE OUTILS — synthèse hebdo Claude (Cowork routine)
+   VEILLE OUTILS : veille Claude, catalogue écosystème, panorama
    Préfixe : .vo-*
    Adapté aux 3 thèmes Dawn / Obsidian / Atlas via CSS vars globales.
    ═══════════════════════════════════════════════════════════════ */
@@ -155,7 +155,9 @@
   border-radius: 4px;
   transition: border-color 0.15s ease, opacity 0.15s ease;
 }
-.vo-card.is-busy { opacity: 0.55; pointer-events: none; }
+/* Envoi en cours : la carte s'atténue mais reste cliquable (les gestes
+   suivants passent en file, ils ne sont plus perdus). */
+.vo-card.is-busy { opacity: 0.7; }
 .vo-card--applied { opacity: 0.7; border-style: dashed; }
 .vo-card--dismissed { opacity: 0.45; }
 .vo-card--jarvis_applicable { border-left: 3px solid var(--brand); }
@@ -386,7 +388,7 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   TABS — bascule veille hebdo / catalogue
+   TABS : bascule veille / catalogue / panorama
    ═══════════════════════════════════════════════════════════════ */
 .vo-tabs {
   display: flex;
@@ -572,7 +574,7 @@
   border-radius: 4px;
   transition: border-color 0.15s, opacity 0.15s, background 0.15s;
 }
-.vo-eco-card.is-busy { opacity: 0.55; pointer-events: none; }
+.vo-eco-card.is-busy { opacity: 0.7; }
 .vo-eco-card--dismissed { opacity: 0.45; }
 .vo-eco-card--archived { opacity: 0.35; border-style: dashed; }
 .vo-eco-card--inbound  { border-left: 3px solid var(--brand); }
@@ -894,12 +896,12 @@
 
 
 /* ═══════════════════════════════════════════════════════════════
-   PANORAMA — 3e sous-onglet
+   PANORAMA : 3e sous-onglet
    Marché IA rangé par cas d'usage et par modèle économique.
    ═══════════════════════════════════════════════════════════════ */
 
 /* Pastille prix : la FORME porte l'info (pleine / moitié / creuse),
-   pas la couleur — lisible en N&B, et "payant" n'est pas un rouge
+   pas la couleur : lisible en N&B, et "payant" n'est pas un rouge
    de reproche. currentColor pour que la pastille suive la couleur
    du conteneur (pill active incluse). */
 .vo-pano-dot {
@@ -1013,7 +1015,7 @@
   border-radius: 4px;
   transition: border-color 0.15s, opacity 0.15s;
 }
-.vo-pano-card.is-busy { opacity: 0.55; pointer-events: none; }
+.vo-pano-card.is-busy { opacity: 0.7; }
 .vo-pano-card--dismissed { opacity: 0.45; }
 .vo-pano-card--archived { opacity: 0.35; border-style: dashed; }
 .vo-pano-card--pinned { border-color: var(--brand); }
@@ -1076,4 +1078,76 @@
   .vo-pano-grid { grid-template-columns: 1fr; }
   .vo-pano-search { width: 100%; }
   .vo-pano-zone { margin-left: 0; }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Fraîcheur, erreurs, recherche et tranches (2026-11-24)
+   ═══════════════════════════════════════════════════════════════ */
+/* Date du dernier relevé, lue dans les données. Ancienne : dit en clair. */
+.vo-fresh {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--tx2);
+}
+.vo-fresh.is-stale {
+  padding: 10px 14px;
+  border-left: 3px solid var(--alert);
+  background: var(--alert-tint);
+  color: var(--tx);
+}
+
+.vo-card-date {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--tx2);
+  letter-spacing: 0.02em;
+}
+
+/* Échec d'écriture : sur la carte concernée, pas seulement en console. */
+.vo-card-err {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--alert);
+  background: var(--alert-tint);
+  color: var(--tx);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+/* Note pas encore enregistrée (ou dont l'envoi a échoué). */
+.vo-card-notes.is-dirty,
+.vo-eco-card-notes.is-dirty { border-color: var(--brand); }
+
+.vo-eco-search { width: 220px; }
+.vo-eco-add { margin-left: auto; }
+.vo-eco-count {
+  margin: 0 0 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--tx2);
+}
+.vo-more {
+  width: 100%;
+  justify-content: center;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.vo-tab:focus-visible,
+.vo-card-status-btn:focus-visible,
+.vo-eco-pin:focus-visible,
+.vo-eco-pri-btn:focus-visible,
+.vo-eco-card-status-btn:focus-visible,
+.vo-eco-card-collapse-toggle:focus-visible,
+.vo-card-how-toggle:focus-visible,
+.vo-eco-tag-chip:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .vo-eco-search { width: 100%; }
+  .vo-eco-add { margin-left: 0; width: 100%; justify-content: center; }
+  .vo-tabs { flex-wrap: wrap; }
 }

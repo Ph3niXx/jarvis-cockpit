@@ -1,6 +1,6 @@
 # GitHub Secrets
 
-Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelines / le module Jarvis.
+Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelines.
 
 > **Écriture côté Supabase** : tous les pipelines backend utilisent `SUPABASE_SERVICE_KEY` pour bypass la RLS. Le front consomme uniquement la publishable key (hardcodée dans `cockpit/lib/supabase.js`).
 
@@ -8,14 +8,25 @@ Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelin
 
 | Secret | Usage |
 |---|---|
-| `GEMINI_API_KEY` | Google AI Studio — `main.py` (RSS + web search + brief Flash-Lite gratuit) |
-| `ANTHROPIC_API_KEY` | Claude API — `weekly_analysis.py` (Haiku 4.5, budget 1$/run) + mode Cloud de Jarvis |
+| `GEMINI_API_KEY` | Google AI Studio (Flash-Lite, palier gratuit) — `main.py` (recherche web, brief, articles RTE, fiches du wiki), `pipelines/veille_picks.py` (sélection et recalibrage) et `pipelines/jp_vocab_sync.py` (vocabulaire japonais) |
 | `SUPABASE_URL` | `https://mrmgptqpflzyavdfqwwv.supabase.co` |
-| `SUPABASE_KEY` | Publishable key (`sb_publishable_...`) — usage lecture front |
-| `SUPABASE_SERVICE_KEY` | Service role key — bypass RLS pour les pipelines backend (Jarvis refuse de démarrer sans) ; aussi utilisée par `pipelines/backup_supabase.py` (sauvegarde hebdo, ADR-37) |
-| `SUPABASE_USER_ID` | UUID de l'utilisateur Supabase auth (injecté dans certaines requêtes RPC) |
+| `SUPABASE_KEY` | Publishable key (`sb_publishable_...`), injectée par le seul `daily_digest.yml` : repli de `main.py` si `SUPABASE_SERVICE_KEY` manque. Le front ne lit pas ce secret, il a sa propre copie en dur dans `cockpit/lib/supabase.js` |
+| `SUPABASE_SERVICE_KEY` | Service role key : bypass RLS pour les pipelines backend ; aussi utilisée par `pipelines/backup_supabase.py` (sauvegarde hebdo, ADR-37) |
+| `GITHUB_TOKEN` | Jeton fourni automatiquement par Actions, rien à créer : `pipelines/pipeline_health.py` (conclusions et état des workflows, issue d'alerte) et l'étape d'échec de `backup-supabase.yml` (issue de sauvegarde ratée) |
 
-## Email
+## Sauvegarde chiffrée (workflow `backup-supabase.yml`)
+
+| Secret | Usage |
+|---|---|
+| `BACKUP_PASSPHRASE` | Phrase de passe du chiffrement de l'archive hebdomadaire (`openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256`, passée par l'environnement, jamais en argument). **À créer par le propriétaire** : longue et aléatoire, au moins 20 caractères (`openssl rand -base64 32`). Sans elle, ou trop courte, le run s'arrête à sa première étape, avant toute lecture en base. |
+
+- **La garder ailleurs que dans GitHub** (gestionnaire de mots de passe) : GitHub ne réaffiche jamais un secret, et sans elle aucune archive ne se déchiffre. La procédure de restauration est en tête de [.github/workflows/backup-supabase.yml](../.github/workflows/backup-supabase.yml).
+- **Pourquoi elle porte toute la sécurité** : le dépôt est public, donc chaque artefact de run (14 jours de conservation) se télécharge depuis n'importe quel compte GitHub. Jusqu'au 2026-09-20, le dump partait en clair ; les quatre archives encore en ligne ont été supprimées le 2026-11-24.
+- **Rotation** : changer le secret ne rechiffre pas les archives existantes. Les deux dernières (14 jours) restent lisibles avec l'ancienne phrase : la garder jusqu'à leur expiration.
+- **Identifiants hors des copies** : depuis le 2026-11-24, la sauvegarde et l'export de l'onglet Santé retirent du fichier toute ligne du profil (et de son historique) dont le nom désigne un identifiant : clé d'API, jeton, secret, mot de passe. Seuls leurs noms figurent au manifeste, pour savoir quoi ressaisir après une restauration. Une clé ainsi retirée se régénère depuis sa console d'origine, aux deux endroits quand elle en a deux (cf. TMDB plus bas).
+- Le workflow reste **désactivé sur GitHub** jusqu'à ce que le propriétaire pose le secret et le réactive (Actions > Sauvegarde chiffrée des données saisies > Enable workflow).
+
+## Email (facultatif)
 
 | Secret | Usage |
 |---|---|
@@ -23,12 +34,7 @@ Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelin
 | `GMAIL_APP_PASSWORD` | Mot de passe d'app Gmail |
 | `RECIPIENT_EMAIL` | Email destinataire |
 
-## TFT
-
-| Secret | Usage |
-|---|---|
-| `RIOT_API_KEY` | Riot Games Developer API (https://developer.riotgames.com) |
-| `RIOT_PUUID` | PUUID du joueur TFT à tracker |
+Facultatifs depuis le 2026-11-24 (étape 10/10 de `main.py`) : si l'un des trois manque, l'étape mail est sautée ; si Gmail refuse la connexion ou l'envoi (délai de 30 s), c'est un avertissement, le run reste vert.
 
 ## Strava (pipeline `pipelines/strava_sync.py`)
 
@@ -50,15 +56,6 @@ Setup : voir [withings-setup.md](withings-setup.md).
 | `WITHINGS_CLIENT_SECRET` | Withings API app consumer secret |
 | `WITHINGS_REFRESH_TOKEN` | OAuth2 refresh token (via `scripts/withings_oauth_init.py`). **Usage unique** : le premier run le consomme, ensuite la source de vérité est `user_profile.withings_refresh_token` — il est normal qu'il devienne périmé (ADR-49) |
 
-## Last.fm (pipeline `pipelines/lastfm_sync.py`)
-
-Setup : voir [lastfm-setup.md](lastfm-setup.md).
-
-| Secret | Usage |
-|---|---|
-| `LASTFM_API_KEY` | Last.fm API key (https://www.last.fm/api/account/create) |
-| `LASTFM_USERNAME` | Last.fm username |
-
 ## Steam (pipeline `pipelines/steam_sync.py`)
 
 Setup : voir [steam-setup.md](steam-setup.md).
@@ -76,7 +73,7 @@ Clé gratuite à demander sur https://developer.themoviedb.org/ (compte + formul
 |---|---|
 | `TMDB_API_KEY` | TMDB REST v3 — `pipelines/tmdb_tracker_sync.py` (sync quotidien des films et séries de la médiathèque) et `pipelines/tmdb_sync.py` (calendrier de l'onglet Veille, dormant) |
 
-⚠️ **Doublon assumé côté front** : la recherche de la médiathèque interroge TMDB depuis le navigateur et ne peut pas lire un secret GitHub. La même clé est donc **aussi** stockée dans `user_profile.tmdb_api_key`, lue via `window.PROFILE_DATA._values` — même pattern que `lastfm_api_key`. Elle est masquée de l'éditeur de profil via `window.PROFILE_HIDDEN_KEYS` ([cockpit/data-profile.js](../cockpit/data-profile.js)). **Rotation : penser aux deux endroits.**
+⚠️ **Doublon assumé côté front** : la recherche de la médiathèque interroge TMDB depuis le navigateur et ne peut pas lire un secret GitHub. La même clé est donc **aussi** stockée dans `user_profile.tmdb_api_key`, lue via `window.PROFILE_DATA._values`. Elle est masquée de l'éditeur de profil via `window.PROFILE_HIDDEN_KEYS` ([cockpit/data-profile.js](../cockpit/data-profile.js)). **Rotation : penser aux deux endroits.**
 
 Sans le secret, `tmdb_tracker_sync.py` sort en `[skip]` avec le code 0 — le workflow reste vert. Sans la clé en base, la recherche n'interroge qu'AniList et le signale en pied de liste.
 
@@ -95,7 +92,7 @@ IGDB v4 s'authentifie via OAuth `client_credentials` Twitch (IGDB appartient à 
 
 ### Edge Function `igdb-proxy`
 
-Proxy IGDB pour l'onglet Gaming ([supabase/functions/igdb-proxy/index.ts](../supabase/functions/igdb-proxy/index.ts)) : IGDB refuse les requêtes navigateur (CORS) et exige un client secret, le front ne peut donc pas l'appeler directement. Deux modes : `?q=<texte>` (recherche, ajout d'un jeu console) et `?collection=<id>` (les titres pas encore sortis d'une licence, pour le rattrapage immédiat du rail « À venir » — ADR-36).
+Proxy IGDB pour l'onglet Mes jeux, id `gaming` ([supabase/functions/igdb-proxy/index.ts](../supabase/functions/igdb-proxy/index.ts)) : IGDB refuse les requêtes navigateur (CORS) et exige un client secret, le front ne peut donc pas l'appeler directement. Deux modes : `?q=<texte>` (recherche, ajout d'un jeu console) et `?collection=<id>` (les titres pas encore sortis d'une licence, pour le rattrapage immédiat du rail « À venir » — ADR-36).
 
 - Secrets lus via `Deno.env.get("TWITCH_CLIENT_ID")` / `Deno.env.get("TWITCH_CLIENT_SECRET")` — jamais en dur dans le source (ce dépôt est public).
 - `verify_jwt: true` au déploiement — obligatoire, voir la leçon `jsearch-proxy` ci-dessous. ⚠️ **`verify_jwt` ne suffit pas** : il garantit que la *signature* du jeton a été validée par la passerelle, pas que l'appelant est un utilisateur connecté. La publishable key du projet — publique, en dur dans [cockpit/lib/supabase.js](../cockpit/lib/supabase.js), dans un dépôt public — passe ce filtre. Vérifié en live le 2026-08-14 : elle seule suffisait à obtenir une réponse complète. La fonction contrôle donc elle-même le rôle porté par le jeton (`isAuthenticatedUser()`, refus en 403 si ≠ `authenticated`). Décoder la charge utile sans revalider la signature est sûr **à cet endroit précis** parce que la passerelle l'a déjà fait en amont — un jeton forgé prétendant `role: authenticated` est rejeté en 401 avant d'atteindre le code (vérifié). **Toute future Edge Function doit reprendre ce contrôle** : `verify_jwt` seul laisse la porte ouverte à quiconque lit le dépôt.
@@ -143,6 +140,19 @@ Aucun appelant : rien dans le repo, zéro `functions/v1` côté front, 0 invocat
 **Leçon** : une clé peut avoir des copies hors du repo. `git grep` ne les voit pas — vérifier aussi les Edge Functions (`supabase functions list`) et les prompts de routines distantes.
 
 Si un proxy redevient nécessaire (IGDB l'exige, cf. [spec tracker jeux](superpowers/specs/2026-08-12-gaming-tracker-igdb-design.md)) : secret via `Deno.env.get()`, jamais en dur, et `verify_jwt: true`.
+
+## Secrets sans consommateur, à supprimer dans GitHub
+
+Depuis le 2026-11-24, aucun workflow ni pipeline du dépôt ne lit ces six secrets. Ils existent peut-être encore dans les réglages du dépôt : leur suppression est une action du propriétaire, dans Settings > Secrets and variables > Actions.
+
+| Secret | Ancien usage | Retiré par |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | Claude API : `weekly_analysis.py` et mode Cloud de l'assistant local (clé refusée en HTTP 401 depuis le 2026-11-02) | ADR-58, ADR-57 |
+| `RIOT_API_KEY` | Riot Games API : `tft_pipeline.py` | ADR-59 |
+| `RIOT_PUUID` | Identifiant du joueur suivi par `tft_pipeline.py` | ADR-59 |
+| `SUPABASE_USER_ID` | Injecté par le seul workflow `tft-sync.yml` | ADR-59 |
+| `LASTFM_API_KEY` | Last.fm API : `pipelines/lastfm_sync.py` | ADR-60 |
+| `LASTFM_USERNAME` | Compte Last.fm lu par `pipelines/lastfm_sync.py` | ADR-60 |
 
 ## Règle de maintenance
 
