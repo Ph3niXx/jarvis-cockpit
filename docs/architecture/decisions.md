@@ -649,3 +649,11 @@ Commun aux quatre retraits du jour (ADR-57 à ADR-60) : un id d'onglet inconnu d
 **Décision.** (1) Un seul passage, `UI.safeProse(html)` : la typographie d'abord, le filtre ensuite, six balises, aucun attribut ; si la bibliothèque manque, du texte. Rien ne touche au résultat. Le Markdown des documents (Jarvis Lab, Outils) garde sa propre liste d'interdits. (2) `index.html` et `mediatheque.html` perdent `'unsafe-eval'` et `cdnjs.cloudflare.com`, et gagnent `script-src-attr 'none'` et `form-action 'self'`. Le compilateur n'a besoin de rien de tout cela depuis ADR-70. (3) Un export CSV neutralise un texte qui commence par `=`, `+`, `-` ou `@` (`UI.csv`) : un titre d'article ne doit pas devenir une formule.
 
 **Conséquences.** Un `onclick="…"` écrit dans une chaîne HTML ne fait plus rien : on branche le geste en JavaScript. Un nouvel onglet qui affiche du HTML passe par le kit, et un essai le vérifie.
+
+## ADR-73 · 2026-12-23 · Médiathèque : les bandes-annonces, par les deux sources déjà en place
+
+**Contexte.** La Médiathèque disait qu'une suite était annoncée ou datée, pas qu'une bande-annonce venait de sortir. `media_releases` n'admet qu'un événement par type et par entrée : la deuxième vidéo d'un film y serait ignorée comme un doublon.
+
+**Décision.** (1) Une table à part, `media_trailers` (`sql/041`), une ligne par vidéo, écrite par `anime_tracker_sync` et `tmdb_tracker_sync` pour les seules entrées à venir ou en cours. Ni nouvelle source, ni nouveau secret, ni nouveau cron. (2) `media_entries.trailers_checked_at` dit si une entrée a déjà été cherchée : ce qui est en ligne au premier passage s'affiche sans être annoncé, ce qui arrive ensuite est une nouvelle. La date n'est posée qu'après l'écriture des vidéos. (3) AniList ne donne aucune date : celle du jour où la vidéo est vue, ou rien. (4) La base garde un site et un identifiant, l'écran construit l'adresse, pour trois sites connus. La vidéo s'ouvre sur son site : `frame-src 'none'` (ADR-72) ne bouge pas.
+
+**Conséquences.** Une vidéo paraît dans l'onglet au passage quotidien suivant. Côté anime, elle dépend de la mise à jour d'AniList, qui n'en garde qu'une par saison ; passer par TMDB demanderait une table de correspondance entre les deux catalogues, écartée pour l'instant. Seuls les titres de la bibliothèque sont suivis : un film attendu doit y être ajouté.

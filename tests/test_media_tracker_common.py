@@ -13,7 +13,8 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
 import media_tracker_common  # noqa: E402
-from media_tracker_common import ask_gemini, diff_events, release_rows, log_label, short_id  # noqa: E402
+from media_tracker_common import (ask_gemini, diff_events, release_rows, log_label, short_id,  # noqa: E402
+                                  save_trailers, trailer_rows, wants_trailers)  # noqa: E402
 
 failures = 0
 
@@ -180,6 +181,53 @@ check("appel rate : l'erreur de Gemini remonte, sa ligne la garde, coupee",
 check("une ligne qui ne s'ecrit pas n'arrete rien, et le journal le dit",
       [(ask(a, post)[0] is a, "non noté" in ask(a, post)[2]) for a in (ANSWER, boom) for post in (base_down, base_refuses)],
       [(True, True)] * 4)
+
+# ── Bandes-annonces (sql/041) ─────────────────────────────────
+from datetime import datetime, timezone  # noqa: E402
+
+NOW_T = datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)
+VID = {"site": "YouTube", "video_key": "k1"}
+KNOWN = {"trailers_checked_at": "2026-12-22T08:00:00+00:00"}
+
+
+def trailer(old, video=VID):
+    r = trailer_rows("f1", "e1", old, [video], NOW_T)
+    return (r[0]["acknowledged"], r[0]["published_at"]) if r else None
+
+
+check("on cherche pour ce qui est attendu ou en cours, jamais pour un manga",
+      [wants_trailers(r) for r in ({"airing_status": "NOT_YET_RELEASED", "kind": "movie"}, {"airing_status": "RELEASING", "kind": "season"},
+                                   {"airing_status": "FINISHED", "kind": "movie"}, {"airing_status": "RELEASING", "kind": "manga"})],
+      [True, True, False, False])
+check("premier passage : deja en ligne, pas une nouvelle, aucune date inventee", trailer({"trailers_checked_at": None}), (True, None))
+check("passage suivant : nouvelle, datee du jour ou on l'a vue", trailer(KNOWN), (False, NOW_T.isoformat()))
+check("entree decouverte par le sync : sa bande-annonce est une nouvelle", trailer(None), (False, NOW_T.isoformat()))
+check("la date de la source prime", trailer(KNOWN, {**VID, "published_at": "2026-12-20T16:00:00.000Z"}), (False, "2026-12-20T16:00:00.000Z"))
+check("ajoutee des mois apres sa mise en ligne : affichee, pas annoncee", trailer(KNOWN, {**VID, "published_at": "2026-06-01T16:00:00.000Z"})[0], True)
+check("site inconnu ou identifiant absent : ignores", [trailer(KNOWN, {"site": "Ailleurs", "video_key": "k"}), trailer(KNOWN, {"site": "YouTube"})], [None, None])
+
+calls = []
+keep = (media_tracker_common.sb_upsert, media_tracker_common.sb_patch)
+
+
+def refuse(*a, **k):
+    raise RuntimeError("base muette")
+
+
+media_tracker_common.sb_patch = lambda u, h, table, qs, body: calls.append((table, qs, list(body)))
+media_tracker_common.sb_upsert = lambda u, h, table, rows, key, ignore_dupes=False: calls.append((table, key, ignore_dupes)) or [{"acknowledged": True}, {"acknowledged": False}]
+check("save_trailers compte les nouveautes inserees", save_trailers("u", {}, [{}], ["e1", "e2"]), 1)
+check("les videos d'abord, la date de recherche ensuite ; un doublon garde son « vu »", calls,
+      [("media_trailers", "entry_id,site,video_key", True), ("media_entries", "id=in.(e1,e2)", ["trailers_checked_at"])])
+calls.clear()
+media_tracker_common.sb_upsert = refuse
+try:
+    save_trailers("u", {}, [{}], ["e1"])
+except RuntimeError:
+    pass
+check("ecriture ratee : la recherche n'est pas datee, le prochain passage recommence", calls, [])
+media_tracker_common.sb_upsert, media_tracker_common.sb_patch = keep
+
 
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

@@ -19,12 +19,13 @@ AniList (animes, mangas) et TMDB (séries, films) sont traduits dans un même vo
 6. Si la proposition ne convient pas, on dit le temps qu'on a (30 min, 1 h, 2 h et plus), on prend une des lignes du dessous, ou un titre de « Continuer ».
 7. Avant un anime, on peut toucher un mot japonais de son titre : sa lecture et son sens apparaissent, et l'on répond « Je l'avais » ou « Pas encore ».
 8. « À venir » donne les prochains épisodes et les premières, par ordre de date. « Nouvelles » dit ce qui a changé (une suite annoncée, une date fixée) ; on les marque lues une par une, ou toutes d'un coup.
-9. Dans la collection, on choisit Animes, Séries, Films ou Mangas, puis un état ou un autre ordre. Un clic sur une affiche ouvre sa fiche. Au téléphone, où elle est plus bas, « Collection, 40 titres » y mène tout de suite.
-10. On cherche une œuvre dans sa bibliothèque dès la première lettre. À partir de trois, une saison ou un film s'y trouve aussi sous son propre nom, et la recherche continue en ligne. Un résultat en ligne montre sa fiche ; « Ajouter à ta bibliothèque » le range dans sa section.
-11. Dans une fiche, on déplie une saison pour corriger son compteur ou sa note. On peut mettre le titre de côté, ou le retirer après confirmation.
+9. « Bandes-annonces » réunit celles des saisons et des films attendus, les nouvelles d'abord. Un appui ouvre la vidéo sur son site et la marque vue.
+10. Dans la collection, on choisit Animes, Séries, Films ou Mangas, puis un état ou un autre ordre. Un clic sur une affiche ouvre sa fiche. Au téléphone, où elle est plus bas, « Collection, 40 titres » y mène tout de suite.
+11. On cherche une œuvre dans sa bibliothèque dès la première lettre. À partir de trois, une saison ou un film s'y trouve aussi sous son propre nom, et la recherche continue en ligne. Un résultat en ligne montre sa fiche ; « Ajouter à ta bibliothèque » le range dans sa section.
+12. Dans une fiche, on déplie une saison pour corriger son compteur ou sa note. On peut mettre le titre de côté, ou le retirer après confirmation.
 
 ## Fonctionnalités
-- **Phrase du jour** : le nombre de titres en cours, puis ce que le verre ne montre pas déjà : le prochain épisode de la semaine, s'il concerne la saison qu'on regarde ou un titre à jour ; sinon le nombre de nouvelles. Sans rien en cours, le nombre de titres à commencer, sinon « Tout est vu », « Rien n'est encore sorti » ou « Tout est mis de côté ».
+- **Phrase du jour** : le nombre de titres en cours, puis ce que le verre ne montre pas déjà : le prochain épisode de la semaine, s'il concerne la saison qu'on regarde ou un titre à jour ; sinon le nombre de bandes-annonces pas encore ouvertes, sinon le nombre de nouvelles. Sans rien en cours, le nombre de titres à commencer, sinon « Tout est vu », « Rien n'est encore sorti » ou « Tout est mis de côté ».
 - **Quoi regarder** : une proposition en grand et deux autres au plus, chacune pour une raison différente : un épisode sorti depuis moins de deux jours, un titre à reprendre, un titre jamais commencé. Un épisode récent ne compte que dans la saison où l'on en est : la saison 2 qui passe à la télévision n'est pas proposée à qui n'a pas fini la première. Elles viennent de toute la bibliothèque, mangas exceptés, à toute heure. Une raison sans candidat ne laisse pas de trou.
 - **Quand il n'y a rien à regarder** : le verre montre un manga entamé, sinon, si un titre est à jour, le prochain rendez-vous daté (l'écran le dit quand la suite n'a pas encore de date), sinon un manga à commencer. À défaut, la prochaine date connue, ou l'invitation à chercher un titre.
 - **Temps disponible** : trois durées, comparées à celle d'un épisode ou d'un film. Le choix vaut pour la soirée, minuit passé compris, et le Brief en tient compte. Un titre de durée inconnue reste proposé. Si rien ne tient, l'écran le dit et propose de voir au-delà. De 23 h à 2 h, le plus court passe devant, et l'écran l'écrit.
@@ -37,6 +38,7 @@ AniList (animes, mangas) et TMDB (séries, films) sont traduits dans un même vo
 - **Titres** : ceux qu'AniList écrit tout en capitales reprennent la casse d'un titre (« Dan Da Dan »).
 - **Avant l'épisode** : trois mots japonais au plus, d'abord ceux du titre de l'anime mis en avant, puis des mots déjà vus qui reviennent. Un mot su revient de plus en plus tard (2, 4, 8 jours, jusqu'à deux mois), un mot manqué à la soirée suivante. Aucun compteur de retard : sauter un soir n'accumule rien. L'écoute n'est proposée que si l'appareil a une voix japonaise.
 - **À venir** : une ligne par épisode ou par première, dans l'ordre des dates : les sept prochains jours, puis douze lignes au plus sur six mois. Aucun jour vide. Un épisode quitte la liste à l'heure de sa diffusion. Une date connue au mois près s'écrit « avril », jamais un jour inventé ; une année seule n'y entre pas. L'heure n'apparaît que si la source la donne. Sur le téléphone fermé, trois lignes, puis le reste à la demande.
+- **Bandes-annonces** : une ligne par saison ou film attendu, avec la vidéo la plus récente et son jour ; si deux sortent le même jour, la française. « Nouvelle » reste écrit tant qu'on ne l'a pas ouverte, et le titre de la section compte celles-là ; « Tout vu » les éteint d'un coup, et s'annule. Ce qui était déjà en ligne quand le titre est entré dans la bibliothèque s'affiche sans passer pour une nouveauté, et sans date si la source n'en donne pas. Une saison en cours de diffusion garde sa bande-annonce trente jours ; un titre sorti ou mis de côté n'en montre plus. Quatre lignes, le reste à la demande.
 - **Nouvelles** : suite annoncée, date fixée, diffusion commencée, une par ligne, pour les trente derniers jours. Une nouvelle marquée lue laisse sa place à « Annuler ».
 - **Collection** : toute la bibliothèque en affiches, une section à la fois, avec le nombre de titres de chacune. Les filtres d'état n'apparaissent que s'ils mènent à quelque chose ; retoucher celui qui est allumé le retire, et il s'éteint seul quand son dernier titre le quitte. Quatre ordres : à voir d'abord, dernière activité, date d'ajout, alphabétique. Dans le premier, ce qui est vu passe derrière, après une case de la taille d'une affiche qui le compte : « 30 Vus ». La note d'un titre vu se lit sous son affiche. Sous neuf titres, ceux mis de côté non comptés, une section se lit d'un regard : ni choix de l'ordre, ni case, ni filtres (sauf si un titre y est mis de côté), et l'état s'écrit sous chaque affiche. Le choix de la section reste à l'écran pendant qu'on descend, et chacune garde son filtre. Soixante affiches, puis quarante de plus à la demande. La section ouverte est retenue d'une visite à l'autre.
 - **Recherche** : la loupe en haut du téléphone mène au champ. Les titres de la bibliothèque, mis de côté compris, se trouvent sous leur nom anglais, romanisé ou japonais, ou sous celui d'une de leurs saisons, sans tenir compte des accents ni de la forme des apostrophes. Un résultat en ligne qu'on a déjà rejoint la bibliothèque au lieu d'être proposé à l'ajout, et une œuvre que les deux sources connaissent n'est proposée qu'une fois, depuis AniList. Le titre exact vient d'abord, puis ceux qui commencent par les mots cherchés ; huit résultats, le reste à la demande. Dans les résultats, la seule moyenne est celle d'AniList, et la ligne le dit. Si une source ne répond pas ou n'a pas pu être interrogée, l'écran dit ce qui manque (« Les animes et les mangas n'ont pas pu être cherchés »), avec « Réessayer » quand cela peut aider. Une source lente ne retient pas les autres : après quelques secondes, l'écran montre ce qui est arrivé et dit ce qui se fait attendre ; la suite s'ajoute en arrivant.
@@ -52,7 +54,7 @@ Fichiers : [cockpit/panel-mediatheque.jsx](../../cockpit/panel-mediatheque.jsx) 
 
 | Zone | Matière | Contenu |
 |---|---|---|
-| `.mdt-now` | tôle | `Head` et sa loupe ; le verre `.mdt-glass` (`MdtHero` ou `MdtNextDate`, `MdtAsk`, le temps disponible, `MdtOther`) ; `MdtRail` (« Continuer », une `MdtGoOn` par titre) ; `MdtJapanese` ; `.mdt-next` (`MdtWeek`, `MdtNews`) |
+| `.mdt-now` | tôle | `Head` et sa loupe ; le verre `.mdt-glass` (`MdtHero` ou `MdtNextDate`, `MdtAsk`, le temps disponible, `MdtOther`) ; `MdtRail` (« Continuer », une `MdtGoOn` par titre) ; `MdtJapanese` ; `.mdt-next` (`MdtWeek`, `MdtTrailers`, `MdtNews`) |
 | `.mdt-shelf` | fiche | recherche et ordre ; `MdtCollection` (sections, filtres, `MdtGrid`), ou `MdtResults` pendant une recherche |
 | volet | fiche | `MdtFiche` : une ligne `MdtEntry` par saison ou film, réglée par `MdtEdit` (`MdtStepper`, `MdtRating`) |
 
@@ -78,6 +80,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 | `useOnlineSearch(q, tmdbKey)` | AniList (animes, mangas) et TMDB en parallèle, 400 ms après la dernière lettre. Tout s'affiche d'un coup ; passé 4 s (`PATIENCE`), chaque source se montre dès qu'elle répond. Dit ce qui manque et permet de réessayer | panel-mediatheque.jsx |
 | `openPreview(res)`, `addFranchise()` | Fiche avant l'ajout ; ajout d'un bloc (l'œuvre est retirée si ses entrées ne passent pas) | panel-mediatheque.jsx |
 | `removeFranchise(id)`, `toggleShelved(id)`, `writeRating(entry, value, origin)`, `ackRelease(rows, at)` | Retrait, mise de côté, note, nouvelles lues (sans `at`, elles reviennent) | panel-mediatheque.jsx |
+| `watchTrailer(row)`, `seenTrailers(rows)`, `ackTrailers(list, seen)` | Ouvrir une bande-annonce, les marquer toutes vues, l'écriture commune (retour en arrière si elle échoue) | panel-mediatheque.jsx |
 | `reviewWord(word, result)` | Réponse à un mot japonais ; un mot cru neuf s'insère sans écraser l'histoire qu'il aurait en base | panel-mediatheque.jsx |
 | `released(e, now)`, `status(chain, progressById, now)`, `currentEntryOf`, `entryFinished` | Épisodes sortis (chacun compte dès son heure de diffusion), état d'une œuvre, entrée en cours, fin de saison | lib/mediatheque-view.js |
 | `pickTonight(cards, progressById, { budgetMin }, now)`, `isEvening`, `isLate` | Les propositions `fresh`, `resume`, `discover`, une œuvre au plus une fois ; 30 min en accepte 35, 1 h en accepte 70 ; le soir va de 18 h à 2 h, tard à partir de 23 h | lib/mediatheque-view.js |
@@ -88,6 +91,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 | `titleOf(x)`, `nameOf(entry, franchise)` | Le nom à montrer (anglais, sinon romanisé, sinon d'origine), sans les capitales criardes ; celui d'une entrée : le sien pour un film, celui de sa licence pour une saison. Lus aussi par le chargeur du Brief | lib/mediatheque-view.js |
 | `watchWord(card, entry, watched, now)` | Le mot du bouton de lecture, ici et dans le Brief | lib/mediatheque-view.js |
 | `headSentence`, `stepOf`, `stateText`, `cardLine`, `sizeText`, `entryName`, `ownName`, `openNews`, `releaseNews`, `genreFr`, `otherTitles`, `synopsisParts` | Ce que l'écran écrit | lib/mediatheque-view.js |
+| `trailerRows(trailers, entryById, franchiseById, now)`, `trailerUrl(t)` | Les bandes-annonces en lignes, et l'adresse d'une vidéo (YouTube, Dailymotion ou Vimeo, rien d'autre) | lib/mediatheque-view.js |
 | `quickOf(note)`, `ratingText(note)`, `ratingScale(note)` | Le mot d'une note, et la note en toutes lettres, sur 10 ou sur 100 | lib/mediatheque-view.js |
 | `typeOf`, `cardsOfSection`, `countBySection`, `matchesQuery`, `matchingEntry`, `ownedKeys` | Sections (un type absent vaut anime), compteurs sans les titres mis de côté, recherche par œuvre puis par saison, ce qu'on a déjà chez chaque source | lib/mediatheque-view.js |
 | `sortFound(rows, q, { franchises, entries, owned })` | Résultats en ligne : ce qu'on suit déjà d'un côté, le reste sans doublon entre AniList et TMDB, titre exact d'abord | lib/mediatheque-view.js |
@@ -106,17 +110,20 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 | `media_entries` | Saisons, films, bonus, ou une série de tomes : `kind`, `in_main_chain`, `airing_status`, `episodes_total`, `next_episode_airing_at`, `runtime_minutes`, `start_date` | à l'ajout seulement, puis les pipelines |
 | `media_progress` | `episodes_watched` (épisodes ou tomes), `rating` de 0 à 100 | oui, et par lui seul |
 | `media_releases` (30 derniers jours) | Nouvelles détectées, une par entrée et par type | `acknowledged` |
+| `media_trailers` | Une vidéo par ligne : `site`, `video_key`, `kind` (`trailer`, `teaser`), `lang`, `published_at` (nul si inconnu) | `acknowledged` |
 | `jp_words` | Vocabulaire tiré des titres d'origine | non |
 | `jp_seen` | Une réponse par mot, valable pour tous les titres : `status` (dernier résultat), `seen_count` (réussites d'affilée), `updated_at` | oui |
 
 - `loadPanel("mediatheque")` échoue si l'une des trois premières tables ne répond pas : une panne ne passe pas pour une bibliothèque vide. Nouvelles, vocabulaire et profil (la clé TMDB) sont facultatifs : l'onglet s'affiche sans eux, et ce qui manque est dit sous le titre (« Lecture incomplète »).
 - Les tableaux de `window.MEDIATHEQUE_DATA` sont ceux du cache : l'onglet les modifie en place, sinon un titre retiré réapparaît au retour.
 - Migrations : `sql/020`, `021`, `022`, `024`, `033`. `sql/039` (`start_date_precision`) est écrite, pas appliquée : les pipelines et l'écran s'en servent dès qu'elle existe.
+- `sql/041` crée `media_trailers` et `media_entries.trailers_checked_at` : à appliquer AVANT la mise en ligne. Sans elle, les pipelines sautent les bandes-annonces et l'onglet affiche « Lecture incomplète ».
 - Sur l'appareil : `mdt.tonightBudget` (temps disponible, daté du jour où la soirée commence), `mdt.section`, `mdt.watching` (dernier lien suivi, d'ici ou du Brief, jusqu'à la réponse à « Vu ? »), `mdt.watch.anilist.v1` et `mdt.watch.tmdb.v1` (liens), `mediatheque-focus` (posé par le Brief, lu une fois : la fiche à ouvrir en arrivant).
 
 ## Back : pipelines qui alimentent
 - `anime_tracker_sync` (07:30 UTC, lancé en pratique plusieurs heures plus tard) : entrées AniList et nouvelles (`new_entry`, `airing_started`, `date_announced`). Aucune nouvelle pour un manga : un tome paru au Japon n'est pas une sortie française.
 - `tmdb_tracker_sync` (07:45 UTC) : le même contrat pour les séries et les films. Sans `TMDB_API_KEY`, il s'arrête sans erreur.
+- **Bandes-annonces** : les deux, à chaque passage, pour les seules entrées à venir ou en cours, mangas exceptés. TMDB rend toutes les vidéos datées (films avec leur fiche ; séries, une requête de plus pour la prochaine saison). AniList n'en garde qu'une par fiche : un identifiant qui change est une nouvelle, datée du jour où elle est vue. Une vidéo que TMDB ajoute plus de trente jours après sa mise en ligne s'affiche sans être annoncée. Un échec ici ne coûte rien au reste, et sort en avertissement.
 - `jp_vocab_sync` (08:00 UTC) : vocabulaire des titres d'animes, extrait par Gemini puis contrôlé mécaniquement. `--recheck` repasse ces contrôles sur la base, `--force` régénère.
 - Leurs journaux sont publics : identifiants et compteurs seulement, titres avec `--verbose` en local.
 
@@ -156,6 +163,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] **Pas de dates de parution française pour les mangas** : aucune source atteignable au 2026-08-21 (détail dans ADR-43). Le total affiché reste japonais.
 - [ ] **Précision des dates** : tant que `sql/039` n'est pas appliquée, un 1er du mois se lit comme un mois et un 1er janvier comme une année ; une date qui se précise ne refait pas paraître sa nouvelle.
 - [ ] **Numéro d'une saison** : si aucun titre officiel ne dit qu'il s'agit d'une seconde partie, elle prend le numéro suivant.
+- [ ] **Bandes-annonces d'animes** : AniList est tenu par des bénévoles, la vidéo peut y arriver après sa sortie, et une seule est gardée par saison. Un titre ajouté aujourd'hui montre les siennes au passage suivant.
 - [ ] **Épisode estimé** : sans date passée en base, la diffusion est supposée hebdomadaire ; un rythme irrégulier peut se tromper d'un jour ou deux.
 - [ ] **Abonnements inconnus** : « Reprendre » vise la France sans savoir quels services sont payés. Un lien d'épisode suppose que le site numérote comme AniList.
 - [ ] **Synopsis en anglais**, comme les titres : les deux sources sont interrogées dans cette langue.
@@ -165,6 +173,8 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-23 : section « Bandes-annonces » (ADR-73).
+
 2026-12-23 : **refonte (ADR-69).** Une réponse d'abord, en grand et à toute heure, au lieu d'une mise en avant le jour et de trois cartes le soir. La collection sort de son repli et tient sa propre bande, à côté sur le Duo ouvert couché et le PC. L'agenda devient une liste sans jours vides. Chaque geste s'annule à l'endroit où il a été fait, au lieu d'un message en bas d'écran. La section ne gouverne plus que la collection (modifie ADR-42). La recherche trouve aussi une saison par son nom et dit quand TMDB n'a pas pu être interrogé. « Vu ? » se pose aussi après un lien suivi depuis le Brief, et survit à la fermeture de l'application. Une saison coupée en deux par la source garde son numéro. Retirés : le repli de la collection et son état mémorisé, la ligne des jours « rien de prévu », les pastilles d'état sur les affiches, l'accroche de la soirée dans l'onglet (elle reste dans le Brief). « Tard » couvre maintenant minuit à 2 h.
 
 2026-11-24 : écriture par rafale et sans écrasement, « Regarder » et « Vu ? » au retour, note de fin de saison, épisodes comptés à leur heure, dates sans jour inventé, mots japonais en rappel actif. Avant : voir l'historique git de ce fichier.

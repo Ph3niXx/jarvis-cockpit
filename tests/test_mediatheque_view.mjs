@@ -1165,5 +1165,44 @@ check("synopsisParts: la source et les notes de diffusion s'en vont", [
 ], [["Un phare.", "Une île."], ["Un phare."], ["Un phare."], ["Un phare.", "Une note : elle reste."], [], []]);
 check("genreFr: traduit, et rend tel quel un genre inconnu", [V.genreFr("Slice of Life"), V.genreFr("Ecchi")], ["Tranche de vie", "Ecchi"]);
 
+// ── Bandes-annonces ──
+{
+  const NOW_T = new Date(2026, 11, 23, 15, 0).getTime();
+  const ago = (d) => new Date(NOW_T - d * 86400000).toISOString();
+  const fr = new Map([["a", { id: "a", title_english: "La Brume", cover_url: "a.jpg" }], ["b", { id: "b", title_english: "Le Phare" }], ["s", { id: "s", title_english: "Rangée", shelved: true }]]);
+  const en = new Map([
+    ["a3", { id: "a3", franchise_id: "a", kind: "season", season_number: 3, airing_status: "NOT_YET_RELEASED", start_date: "2027-07-01" }],
+    ["a2", { id: "a2", franchise_id: "a", kind: "season", season_number: 2, airing_status: "RELEASING", start_date: "2026-10-03" }],
+    ["b1", { id: "b1", franchise_id: "b", kind: "movie", title_english: "Le Phare 2", airing_status: "NOT_YET_RELEASED", start_date: "2027-01-10" }],
+    ["b0", { id: "b0", franchise_id: "b", kind: "movie", title_english: "Le Phare", airing_status: "FINISHED" }],
+    ["s1", { id: "s1", franchise_id: "s", kind: "movie", airing_status: "NOT_YET_RELEASED" }],
+  ]);
+  const t = (entry_id, video_key, published_at, more) => ({ id: video_key, entry_id, site: "youtube", video_key, kind: "trailer", published_at, acknowledged: true, ...more });
+  const rows = (list) => V.trailerRows(list, en, fr, NOW_T);
+
+  check("trailerUrl: un site connu, un identifiant propre, sinon rien", [
+    V.trailerUrl({ site: "youtube", video_key: "aB-_9" }), V.trailerUrl({ site: "dailymotion", video_key: "x9" }),
+    V.trailerUrl({ site: "ailleurs", video_key: "x" }), V.trailerUrl({ site: "constructor", video_key: "x" }), V.trailerUrl({ site: "youtube", video_key: "x&list=1" }), V.trailerUrl({ site: "youtube" }),
+  ], ["https://www.youtube.com/watch?v=aB-_9", "https://www.dailymotion.com/video/x9", null, null, null, null]);
+  check("trailerRows: les nouvelles d'abord, puis la plus récente, sans date en dernier",
+    rows([t("a3", "vieux", null), t("b1", "hier", ago(1), { acknowledged: false, kind: "teaser" })]).map((r) => [r.title, r.what, r.fresh, r.day]),
+    [["Le Phare 2", "Film, teaser", "nouveau", "hier"], ["La Brume", "Saison 3", null, null]]);
+  check("trailerRows: une ligne par titre, la dernière vidéo, et l'ouvrir marque toutes celles qu'on n'a pas vues",
+    rows([t("a3", "un", ago(9), { acknowledged: false }), t("a3", "deux", ago(2), { acknowledged: false }), t("a3", "zero", null)]).map((r) => [r.url.slice(-4), r.day, r.unseen.length]),
+    [["deux", "il y a 2 jours", 2]]);
+  check("trailerRows: le même jour, la française d'abord",
+    rows([t("b1", "vo", "2026-12-20T18:00:00Z", { lang: "en" }), t("b1", "vf", "2026-12-20T15:00:00Z", { lang: "fr" })])[0].url.slice(-2), "vf");
+  check("trailerRows: ni sorti, ni mis de côté, ni inconnu",
+    rows([t("b0", "x", ago(1), { acknowledged: false }), t("s1", "y", ago(1), { acknowledged: false }), t("??", "z", ago(1))]), []);
+  check("trailerRows: en cours de diffusion, trente jours ou tant qu'elle est neuve",
+    [t("a2", "x", ago(10)), t("a2", "x", ago(40)), t("a2", "x", null), t("a2", "x", ago(40), { acknowledged: false })].map((x) => rows([x]).length), [1, 0, 0, 1]);
+  check("trailerRows: les jours en toutes lettres",
+    [0, 6, 7, 400].map((d) => rows([t("b1", "x", ago(d))])[0].day), ["aujourd'hui", "il y a 6 jours", "16 déc.", "18 nov. 2025"]);
+  check("trailerRows: table absente", V.trailerRows(undefined, en, fr, NOW_T), []);
+  const lib = [{ f: { id: "a" }, st: { id: "watching" }, entries: [] }];
+  check("headSentence: une bande-annonce passe devant les nouvelles",
+    [V.headSentence(lib, [], NOW_T, { trailers: 1, news: 3 }), V.headSentence(lib, [], NOW_T, { trailers: 2 })], ["1 en cours, 1 bande-annonce", "1 en cours, 2 bandes-annonces"]);
+}
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

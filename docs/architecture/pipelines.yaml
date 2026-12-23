@@ -397,6 +397,7 @@ pipelines:
     output_tables:
       - media_entries
       - media_releases
+      - media_trailers
       - media_franchises
     read_tables:
       - media_franchises
@@ -404,7 +405,7 @@ pipelines:
     avg_duration_s: 60
     budget_usd: 0
     status: active
-    notes: "Ne rafraîchit QUE les franchises de la bibliothèque, et seulement celles en source='anilist' (franchises_qs/entries_qs — sans ce filtre un source_root_id TMDB partirait vers AniList). Batchs id_in de 25, throttle 2,5 s (< 30 req/min AniList). Relances sur 403 et 5xx (et coupure réseau) : 20 s puis 40 s, 3 essais en tout, échec final conservé pour pipeline_health (cinq jours de gel sur 403 en septembre 2026) ; User-Agent explicite au lieu de python-requests. Événements dédupliqués par UNIQUE(entry_id,event_type) ; « Date précisée » (date floue devenue date au jour) réécrite en fusion avec detected_at remis à maintenant et acknowledged à faux (release_rows). start_date_precision (sql/039, non appliquée au 2026-11-24) écrite seulement si la colonne existe (has_column). Journaux publics : identifiants opaques et compteurs, titres seulement avec --verbose en local. Le cron 07:30 part en pratique entre 14 h et 19 h UTC : le front ne suppose aucune heure de passage. Walk = contrat commun avec cockpit/lib/anilist.js (tests/fixtures/franchise_graphs.json). Transport Supabase + diff_events partagés via pipelines/media_tracker_common.py."
+    notes: "Ne rafraîchit QUE les franchises de la bibliothèque, et seulement celles en source='anilist' (franchises_qs/entries_qs — sans ce filtre un source_root_id TMDB partirait vers AniList). Batchs id_in de 25, throttle 2,5 s (< 30 req/min AniList). Relances sur 403 et 5xx (et coupure réseau) : 20 s puis 40 s, 3 essais en tout, échec final conservé pour pipeline_health (cinq jours de gel sur 403 en septembre 2026) ; User-Agent explicite au lieu de python-requests. Événements dédupliqués par UNIQUE(entry_id,event_type) ; « Date précisée » (date floue devenue date au jour) réécrite en fusion avec detected_at remis à maintenant et acknowledged à faux (release_rows). start_date_precision (sql/039, non appliquée au 2026-11-24) écrite seulement si la colonne existe (has_column). Journaux publics : identifiants opaques et compteurs, titres seulement avec --verbose en local. Le cron 07:30 part en pratique entre 14 h et 19 h UTC : le front ne suppose aucune heure de passage. Walk = contrat commun avec cockpit/lib/anilist.js (tests/fixtures/franchise_graphs.json). Transport Supabase + diff_events partagés via pipelines/media_tracker_common.py. Bandes-annonces (media_trailers, ADR-73) écrites après le reste et seulement si sql/041 est appliquée (has_column) ; un échec y est un avertissement."
 
   - id: tmdb_tracker_sync
     name: "Médiathèque films & séries (tracker TMDB)"
@@ -427,6 +428,7 @@ pipelines:
     output_tables:
       - media_entries
       - media_releases
+      - media_trailers
       - media_franchises
     read_tables:
       - media_franchises
@@ -434,7 +436,7 @@ pipelines:
     avg_duration_s: 45
     budget_usd: 0
     status: active
-    notes: "Jumeau de anime_tracker_sync pour la source TMDB, décalé de 15 min pour ne pas empiler deux syncs de media_entries sur la même minute. Borné à source in (tmdb_movie, tmdb_tv / tmdb_season). Traduit TMDB dans le contrat AniList à l'ingestion : duplication assumée de cockpit/lib/tmdb.js (un pipeline Python ne peut pas importer un module JS), verrouillée par les tests jumeaux tests/test_tmdb_map.py et .mjs. Sans TMDB_API_KEY : sortie [skip] code 0, le workflow reste vert. Journaux publics : identifiants opaques et compteurs (titres avec --verbose en local) ; un échec de fetch n'imprime plus le message de requests, qui citait l'URL TMDB. start_date_precision = 'day' écrite seulement si sql/039 est appliquée. NE PAS confondre avec tmdb_sync.py (sorties de l'onglet Anime et séries, sans workflow)."
+    notes: "Jumeau de anime_tracker_sync pour la source TMDB, décalé de 15 min pour ne pas empiler deux syncs de media_entries sur la même minute. Borné à source in (tmdb_movie, tmdb_tv / tmdb_season). Traduit TMDB dans le contrat AniList à l'ingestion : duplication assumée de cockpit/lib/tmdb.js (un pipeline Python ne peut pas importer un module JS), verrouillée par les tests jumeaux tests/test_tmdb_map.py et .mjs. Sans TMDB_API_KEY : sortie [skip] code 0, le workflow reste vert. Journaux publics : identifiants opaques et compteurs (titres avec --verbose en local) ; un échec de fetch n'imprime plus le message de requests, qui citait l'URL TMDB. start_date_precision = 'day' écrite seulement si sql/039 est appliquée. NE PAS confondre avec tmdb_sync.py (sorties de l'onglet Anime et séries, sans workflow). Bandes-annonces (media_trailers, ADR-73) écrites après le reste et seulement si sql/041 est appliquée (has_column) ; un échec y est un avertissement."
 
   - id: igdb_tracker_sync
     name: "Tracker jeux (IGDB + seed Steam)"

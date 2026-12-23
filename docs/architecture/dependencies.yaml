@@ -223,8 +223,8 @@ panels:
 
   - id: mediatheque
     file: cockpit/panel-mediatheque.jsx
-    reads: [media_franchises, media_entries, media_progress, media_releases, jp_words, jp_seen, user_profile]  # jp_* = bande « Avant l'épisode » ; user_profile : la clé TMDB, pour chercher films et séries
-    writes: [media_franchises, media_entries, media_progress, media_releases, jp_seen]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = réponses aux cartes « Avant l'épisode » (status = dernier résultat, seen_count = série de réussites)
+    reads: [media_franchises, media_entries, media_progress, media_releases, media_trailers, jp_words, jp_seen, user_profile]  # jp_* = bande « Avant l'épisode » ; user_profile : la clé TMDB, pour chercher films et séries
+    writes: [media_franchises, media_entries, media_progress, media_releases, media_trailers, jp_seen]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = réponses aux cartes « Avant l'épisode » (status = dernier résultat, seen_count = série de réussites)
 
   - id: sante
     file: cockpit/panel-sante.jsx
@@ -512,6 +512,16 @@ tables:
     owner_pipeline: anime_tracker_sync   # + tmdb_tracker_sync — événements dédupliqués par UNIQUE(entry_id,event_type), quelle que soit la source
     rls: authenticated
     domain: perso
+
+  - name: media_trailers
+    owner_pipeline: anime_tracker_sync   # + tmdb_tracker_sync, chacun pour ses propres entrées
+    rls: authenticated
+    domain: perso
+    notes: >
+      Bandes-annonces des entrées à venir ou en cours (sql/041, ADR-73). Une
+      ligne par vidéo, UNIQUE(entry_id, site, video_key), jamais réécrite : le
+      front n'y modifie que acknowledged. Hors sauvegarde hebdomadaire : les
+      sources la refont, seul le « déjà vu » se perdrait.
 
   - name: memories_vectors
     owner_pipeline: jarvis_indexer

@@ -17,7 +17,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -192,3 +192,58 @@ def release_rows(franchise_id, events, id_by_sid, old_by_source_id, now_iso=None
         else:
             fresh.append(row)
     return fresh, refreshed
+
+
+# ── Bandes-annonces (sql/041) ───────────────────────────────────
+# On ne cherche que pour ce qui n'est pas encore entièrement sorti. Les sites
+# sont ceux que l'écran sait ouvrir (mediatheque-view.js::trailerUrl).
+TRAILER_STATUSES = {"NOT_YET_RELEASED", "RELEASING"}
+TRAILER_SITES = {"youtube", "dailymotion", "vimeo"}
+# TMDB ajoute parfois une vidéo des mois après sa mise en ligne : elle
+# s'affiche, elle n'est pas une nouvelle.
+TRAILER_NEWS_DAYS = 30
+
+
+def wants_trailers(row):
+    return row.get("airing_status") in TRAILER_STATUSES and row.get("kind") != "manga"
+
+
+def trailer_rows(franchise_id, entry_id, old, videos, now=None):
+    """Lignes media_trailers d'une entrée.
+
+    `videos` : [{site, video_key, kind, title, lang, published_at}], normalisées
+    par chaque pipeline. `old` : l'entrée telle qu'elle était en base, None si le
+    sync vient de la découvrir (sa bande-annonce est alors une vraie nouvelle).
+    Une ligne déjà en base n'est jamais réécrite : l'insertion ignore les doublons.
+    """
+    now = now or datetime.now(timezone.utc)
+    first_pass = old is not None and not old.get("trailers_checked_at")
+    out = []
+    for v in videos:
+        site = (v.get("site") or "").lower()
+        if site not in TRAILER_SITES or not v.get("video_key"):
+            continue
+        published = v.get("published_at")
+        late = False
+        if published:
+            late = datetime.fromisoformat(published.replace("Z", "+00:00")) < now - timedelta(days=TRAILER_NEWS_DAYS)
+        elif not first_pass:
+            published = now.isoformat()
+        out.append({
+            "franchise_id": franchise_id, "entry_id": entry_id,
+            "site": site, "video_key": str(v["video_key"]),
+            "kind": v.get("kind") or "trailer", "title": v.get("title"), "lang": v.get("lang"),
+            "published_at": published, "acknowledged": first_pass or late,
+        })
+    return out
+
+
+def save_trailers(url, headers, rows, checked_entry_ids):
+    """Écrit les bandes-annonces, PUIS date la recherche. Dans l'autre ordre, une
+    écriture ratée ferait passer d'anciennes vidéos pour des nouveautés.
+    Rend le nombre de nouveautés réellement insérées."""
+    saved = sb_upsert(url, headers, "media_trailers", rows, "entry_id,site,video_key", ignore_dupes=True)
+    if checked_entry_ids:
+        sb_patch(url, headers, "media_entries", f"id=in.({','.join(checked_entry_ids)})",
+                 {"trailers_checked_at": datetime.now(timezone.utc).isoformat()})
+    return sum(1 for r in saved if not r.get("acknowledged"))

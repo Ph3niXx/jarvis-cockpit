@@ -914,6 +914,31 @@
     );
   }
 
+  // Les bandes-annonces de ce qu'on attend, les nouvelles d'abord. Un appui
+  // l'ouvre sur son site et la marque vue : la ligne reste, sans son mot.
+  const TRAILERS_FIRST = 4;
+  function MdtTrailers({ rows, onWatch, onSeen, actions }) {
+    const [all, setAll] = useKept("mdt.trailers", false);
+    const move = useMoveFocus();
+    if (!rows.length) return null;
+    const fresh = rows.filter((r) => r.fresh);
+    const more = all || rows.length <= TRAILERS_FIRST + 1 ? 0 : rows.length - TRAILERS_FIRST;
+    const showAll = () => { move(() => document.querySelectorAll(".mdt-trailers .u-row-main")[TRAILERS_FIRST]); setAll(true); };
+    return (
+      <Section title="Bandes-annonces" className="mdt-trailers" count={fresh.length || null}
+        actions={fresh.length > 1 ? <Btn kind="bare" size="sm" label="Tout vu : marquer vues les nouvelles bandes-annonces" onClick={() => onSeen(fresh)}>Tout vu</Btn> : actions}>
+        <List>
+          {(more ? rows.slice(0, TRAILERS_FIRST) : rows).map((r) => (
+            <Row key={r.key} href={r.url} lead={<Poster src={r.cover} width={44} />} title={tidy(r.title)} onClick={() => onWatch(r)}
+              meta={<>{glue(r.what)} <Ico name="external" size={14} /></>}
+              trail={r.fresh || r.day ? <>{r.fresh ? <strong>{r.fresh}</strong> : null}{r.fresh && r.day ? ", " : null}{r.day}</> : null} />
+          ))}
+        </List>
+        {more ? <Btn size="sm" className="mdt-more-trailers" onClick={showAll}>Voir les {more} autres</Btn> : null}
+      </Section>
+    );
+  }
+
   // Suite annoncée, date fixée, diffusion commencée : une ligne reste tant qu'on
   // ne l'a pas marquée lue. `gone` : { list, at }, les dernières marquées et leur
   // place ; la ligne qui les remplace les fait revenir.
@@ -1818,6 +1843,7 @@
         removeWhere(D.entries, (e) => e.franchise_id === id);
         removeWhere(D.progress, (p) => own.has(p.entry_id));
         removeWhere(D.releases, (r) => r.franchise_id === id);
+        removeWhere(D.trailers, (t) => t.franchise_id === id);
         const dl = loader();
         if (dl) dl.invalidateCache("media_");
         closeFiche();
@@ -1867,6 +1893,30 @@
       setGone(null);
       bump();
       say("Changement non enregistré. Réessaie.", { kind: "error" });
+    }
+
+    // Marque des bandes-annonces vues (`seen` faux : les fait redevenir neuves).
+    async function ackTrailers(list, seen) {
+      if (!list.length) return false;
+      hush();
+      list.forEach((t) => { t.acknowledged = seen; });
+      bump();
+      try {
+        await window.sb.write("PATCH", `media_trailers?id=in.(${list.map((t) => t.id).join(",")})&select=id`, { acknowledged: seen });
+        return true;
+      } catch {
+        list.forEach((t) => { t.acknowledged = !seen; });
+        if (alive.current) { bump(); say("Changement non enregistré. Réessaie.", { kind: "error" }); }
+        return false;
+      }
+    }
+    function watchTrailer(r) {
+      mdtTrack("mediatheque_trailer_open", { entry_kind: r.entryKind, trailer_kind: r.kind, site: r.site, fresh: !!r.fresh });
+      ackTrailers(r.unseen, true);
+    }
+    async function seenTrailers(rows) {
+      const list = rows.flatMap((r) => r.unseen);
+      if (await ackTrailers(list, true) && alive.current) say("Bandes-annonces marquées vues", { duration: 6000, action: { label: "Annuler", onClick: () => ackTrailers(list, false) } });
     }
 
     async function writeRating(entry, value, origin) {
@@ -1959,6 +2009,7 @@
       const e = entryById.get(r.entry_id), f = franchiseById.get(r.franchise_id);
       return { release: r, known: !!f, cover: (e && e.cover_url) || (f && f.cover_url) || null, ...V.releaseNews(r, e, f, now) };
     }), [D.releases, entryById, franchiseById, tick]);
+    const trailers = useMemo(() => V.trailerRows(D.trailers, entryById, franchiseById, now), [D.trailers, entryById, franchiseById, now]);
     const content = fiche ? ficheContent(fiche, D) : null;
     const total = cards.filter((c) => !c.f.shelved).length;
     // Au téléphone, la collection est deux écrans plus bas : le premier titre
@@ -1969,7 +2020,7 @@
       <>
         <Page className="mdt is-split">
           <Band className="mdt-now">
-            <Head title="Médiathèque" meta={V.headSentence(cards, agenda, now, { progressById, news: news.length })}
+            <Head title="Médiathèque" meta={V.headSentence(cards, agenda, now, { progressById, trailers: trailers.filter((r) => r.fresh).length, news: news.length })}
               actions={cards.length ? <Btn className="mdt-find" icon="search" aria-label="Chercher un titre" onClick={focusSearch}>Chercher un titre</Btn> : null} />
             <Glass label="Quoi regarder" className="mdt-glass">
               {wider ? (
@@ -2019,10 +2070,11 @@
 
             <MdtJapanese pick={jp} onReview={reviewWord} onTouch={() => { jpTouched.current = true; }} />
 
-            {rows.length || news.length || gone ? (
+            {rows.length || trailers.length || news.length || gone ? (
               <div className="mdt-next">
                 <MdtWeek rows={rows} actions={goOn.length ? null : shelfLink} onOpen={openFiche} cover={(r) => { const e = entryById.get(r.entryId); return (e && e.cover_url) || r.cover; }} />
-                <MdtNews items={news} gone={gone} actions={goOn.length || rows.length ? null : shelfLink} onAck={ackRelease} onUndo={() => ackRelease(gone.list)} onOpen={openFiche} />
+                <MdtTrailers rows={trailers} actions={goOn.length || rows.length ? null : shelfLink} onWatch={watchTrailer} onSeen={seenTrailers} />
+                <MdtNews items={news} gone={gone} actions={goOn.length || rows.length || trailers.length ? null : shelfLink} onAck={ackRelease} onUndo={() => ackRelease(gone.list)} onOpen={openFiche} />
               </div>
             ) : null}
           </Band>

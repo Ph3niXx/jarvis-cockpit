@@ -116,24 +116,25 @@ button.mdt-word { inline-size: 100%; padding: 8px 4px; text-align: center; }
 .mdt-word .u-btn { background: var(--fill-2); }
 @media (hover: hover) { button.mdt-word:hover { background: var(--fill-2); } }
 
-/* ── À venir, nouvelles ────────────────────────────────────────────────── */
+/* ── À venir, bandes-annonces, nouvelles ────────────────────────────────────────────────────────────────────────────────── */
 .mdt-next .u-poster { inline-size: 40px; aspect-ratio: 2 / 2.8; }
 /* Même hauteur d'en-tête avec ou sans bouton : côte à côte, les deux listes
    partent de la même ligne. */
-.mdt :is(.mdt-rail, .mdt-week, .mdt-news) > .u-section-head { min-block-size: var(--tap); margin-block-end: var(--s-1); }
+.mdt :is(.mdt-rail, .mdt-week, .mdt-trailers, .mdt-news) > .u-section-head { min-block-size: var(--tap); margin-block-end: var(--s-1); }
 .mdt-rail > .mdt-goons { margin-block-start: 0; }
-.mdt-more { margin-block-start: var(--s-2); }
+.mdt :is(.mdt-more, .mdt-more-trailers) { margin-block-start: var(--s-2); }
 @container main (max-width: 619px) { .mdt-week .is-cut > :nth-child(n + 4) { display: none; } }
 @container main (min-width: 620px) { .mdt-more { display: none; } }
 /* Le titre a toute la largeur ; dessous, de quoi il s'agit et quand. */
-.mdt-week .u-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-content: center; }
-.mdt-week .u-row-lead { grid-row: 1 / span 2; }
-.mdt-week .u-row-text { display: contents; }
-.mdt-week .u-row-title { grid-column: 2 / -1; align-self: end; }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-content: center; }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-lead { grid-row: 1 / span 2; }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-text { display: contents; }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-title { grid-column: 2 / -1; align-self: end; }
 /* Un titre anglais sur deux lignes, ou un mot tout seul dessous : coupé au milieu. */
-.mdt-week .u-row-title, .mdt-entry-text > * { text-wrap: balance; }
-.mdt-week :is(.u-row-meta, .u-row-trail) { align-self: start; line-height: 1.4; }
-.mdt-week .u-row-trail > strong { color: var(--tx); }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-title, .mdt-entry-text > * { text-wrap: balance; }
+.mdt :is(.mdt-week, .mdt-trailers) :is(.u-row-meta, .u-row-trail) { align-self: start; line-height: 1.4; }
+.mdt :is(.mdt-week, .mdt-trailers) .u-row-trail > strong { color: var(--tx); }
+.mdt-trailers .u-row-meta .icon { display: inline-block; vertical-align: -2px; }
 .mdt-gone { min-block-size: var(--tap); justify-content: space-between; }
 .mdt-gone > .u-btn { margin-inline-end: -10px; }
 
@@ -183,13 +184,13 @@ button.mdt-word { inline-size: 100%; padding: 8px 4px; text-align: center; }
   .mdt-find > .u-btn-text { display: block; }
   .mdt-now { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
   .mdt-now > :is(.u-head, .mdt-glass) { grid-column: 1 / -1; }
-  /* L'agenda seul à droite ; les nouvelles remplissent la gauche. */
+  /* L'agenda seul à droite ; bandes-annonces et nouvelles remplissent la gauche. */
   .mdt-now > .mdt-next { display: contents; }
-  .mdt-now > .mdt-next > .mdt-week { grid-area: 3 / 2 / span 4; }
-  .mdt-now > :is(.mdt-rail, .mdt-jp, .mdt-ask), .mdt-now > .mdt-next > .mdt-news { grid-column: 1; }
+  .mdt-now > .mdt-next > .mdt-week { grid-area: 3 / 2 / span 5; }
+  .mdt-now > :is(.mdt-rail, .mdt-jp, .mdt-ask), .mdt-now > .mdt-next > :is(.mdt-trailers, .mdt-news) { grid-column: 1; }
   .mdt-now > .mdt-next > * { margin-block-start: var(--s-5); }
-  .mdt-now:not(:has(> .mdt-rail, > .mdt-jp, .mdt-news)) .mdt-week { grid-column: 1 / -1; }
-  .mdt-now:not(:has(.mdt-week)) :is(.mdt-rail, .mdt-jp, .mdt-news) { grid-column: 1 / -1; }
+  .mdt-now:not(:has(> .mdt-rail, > .mdt-jp, .mdt-trailers, .mdt-news)) .mdt-week { grid-column: 1 / -1; }
+  .mdt-now:not(:has(.mdt-week)) :is(.mdt-rail, .mdt-jp, .mdt-trailers, .mdt-news) { grid-column: 1 / -1; }
 }
 @container main (min-width: 1080px) {
   .mdt-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); column-gap: 14px; }

@@ -74,7 +74,7 @@
     FORME_DATA: {},
     GAMING_PERSO_DATA: {},
     STACKS_DATA: {},
-    MEDIATHEQUE_DATA: { franchises: [], entries: [], progress: [], releases: [], jpWords: [], jpSeen: [] },
+    MEDIATHEQUE_DATA: { franchises: [], entries: [], progress: [], releases: [], trailers: [], jpWords: [], jpSeen: [] },
     CREATOR_DATA: { episodes: [], posts: [], readings: [], live: [], audience: [] },
   });
 
@@ -1227,6 +1227,8 @@
       const from = new Date(Date.now() - 30 * 86400000).toISOString();
       return once("media_releases", () => q("media_releases", `detected_at=gte.${from}&order=detected_at.desc&limit=100`));
     },
+    // Les bandes-annonces de ce qui n'est pas entièrement sorti, une par vidéo.
+    async media_trailers(){ return once("media_trailers", () => q("media_trailers", "select=*&order=detected_at.desc&limit=1000")); },
     // Veille outils : tout le catalogue, page par page. `id` départage les ex aequo
     // pour que les pages ne se chevauchent pas.
     async veille_outils(){ return once("veille_outils", () => qAll("claude_veille", "order=run_date.desc.nullslast,created_at.desc,id.asc")); },
@@ -1804,17 +1806,18 @@
         return { jobs, scans, skillGap, verdicts, profile };
       }
       case "mediatheque": {
-        const [franchises, entries, progress, releases, jpWords, jpSeen] = await Promise.all([
+        const [franchises, entries, progress, releases, trailers, jpWords, jpSeen] = await Promise.all([
           T2.media_franchises(),
           T2.media_entries(),
           T2.media_progress(),
           soft("les nouvelles", T2.media_releases()),
+          soft("les bandes-annonces", T2.media_trailers()),
           soft("les mots de japonais", T2.jp_words()),
           soft("les mots déjà vus", T2.jp_seen()),
           soft("ton profil", loadProfile(), null),
         ]);
-        Object.assign(window.MEDIATHEQUE_DATA, { franchises, entries, progress, releases, jpWords, jpSeen });
-        return { franchises, entries, progress, releases, jpWords, jpSeen };
+        Object.assign(window.MEDIATHEQUE_DATA, { franchises, entries, progress, releases, trailers, jpWords, jpSeen });
+        return { franchises, entries, progress, releases, trailers, jpWords, jpSeen };
       }
       case "creator": {
         const [episodes, posts, readings, live, audience] = await Promise.all([

@@ -35,7 +35,8 @@ except ImportError:
     sys.exit(1)
 
 from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
-                                  has_column, log_label, release_rows)
+                                  has_column, log_label, release_rows, save_trailers,
+                                  trailer_rows, wants_trailers)
 
 BASE = "https://api.themoviedb.org/3"
 POSTER = "https://image.tmdb.org/t/p/w342"
@@ -84,10 +85,12 @@ def franchises_qs():
             "&select=id,source,source_root_id,title_english&order=added_at")
 
 
-def entries_qs(with_precision=False):
+def entries_qs(with_precision=False, with_trailers=False):
     cols = "id,franchise_id,source_id,airing_status,start_date"
     if with_precision:
         cols += ",start_date_precision"
+    if with_trailers:
+        cols += ",trailers_checked_at"
     return f"source=in.(tmdb_movie,tmdb_season)&select={cols}&order=sort_order"
 
 
@@ -236,10 +239,56 @@ def to_entry_rows(detail, kind, with_precision=False):
     return rows
 
 
-def tmdb_get(path, api_key):
+# Sans ce paramètre, TMDB ne rend que les vidéos dans la langue demandée (LANG).
+VIDEO_LANGS = "fr,en,ja,null"
+VIDEO_KINDS = {"Trailer": "trailer", "Teaser": "teaser"}
+
+
+def to_videos(payload):
+    """Bandes-annonces et teasers d'une réponse /videos (ni extraits, ni coulisses)."""
+    return [{
+        "site": v.get("site"), "video_key": v.get("key"), "kind": VIDEO_KINDS[v["type"]],
+        "title": v.get("name"), "lang": v.get("iso_639_1"), "published_at": v.get("published_at") or None,
+    } for v in (payload or {}).get("results") or [] if v.get("type") in VIDEO_KINDS]
+
+
+def season_videos(show_videos, season_payload, rows, row):
+    """Vidéos d'une saison : les siennes, plus celles que TMDB range au niveau de
+    la SÉRIE si elles sont parues après le début de la saison d'avant."""
+    before = [r["start_date"] for r in rows
+              if r["season_number"] and r["season_number"] < row["season_number"] and r["start_date"]]
+    since = max(before) if before else ""
+    own = to_videos(season_payload)
+    keys = {v["video_key"] for v in own}
+    return own + [v for v in show_videos
+                  if v["video_key"] not in keys and (not since or (v["published_at"] or "") > since)]
+
+
+def next_season(rows):
+    """La saison qu'on attend : la première qui n'est pas entièrement sortie.
+    Une vidéo de la série n'est rattachée qu'à elle, pas à toutes les suivantes."""
+    waiting = [r for r in rows if r["kind"] == "season" and wants_trailers(r)]
+    return min(waiting, key=lambda r: r["season_number"]) if waiting else None
+
+
+def find_videos(detail, kind, rows, api_key):
+    """[(source_id, vidéos)] des entrées attendues de cette œuvre."""
+    show = to_videos(detail.get("videos"))
+    if kind == "movie":
+        return [(r["source_id"], show) for r in rows if wants_trailers(r)]
+    row = next_season(rows)
+    if not row:
+        return []
+    time.sleep(THROTTLE_S)
+    payload = tmdb_get(f"/tv/{detail['id']}/season/{row['season_number']}/videos", api_key,
+                       include_video_language=VIDEO_LANGS)
+    return [(row["source_id"], season_videos(show, payload, rows, row))]
+
+
+def tmdb_get(path, api_key, **params):
     for _ in range(RETRY_ON_429):
         r = requests.get(f"{BASE}{path}",
-                         params={"api_key": api_key, "language": LANG}, timeout=30)
+                         params={"api_key": api_key, "language": LANG, **params}, timeout=30)
         if r.status_code == 429:
             time.sleep(float(r.headers.get("Retry-After", 1)))
             continue
@@ -257,21 +306,24 @@ def run_sync(dry_run, verbose=False):
 
     url, headers = sb_env()
     with_precision = has_column(url, headers, "media_entries", "start_date_precision")
+    with_trailers = has_column(url, headers, "media_entries", "trailers_checked_at")
     franchises = sb_get(url, headers, "media_franchises", franchises_qs())
-    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision))
+    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision, with_trailers))
 
     by_franchise = {}
     for e in entries:
         by_franchise.setdefault(e["franchise_id"], []).append(e)
-    print(f"TMDB sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}")
+    print(f"TMDB sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}, "
+          f"bandes-annonces={'oui' if with_trailers else 'non (sql/041 absente)'}")
 
-    total_new, total_events, skipped = 0, 0, 0
+    total_new, total_events, total_trailers, skipped, lost = 0, 0, 0, 0, 0
     for fr in franchises:
         # Identifiant opaque dans les journaux publics, titre avec --verbose.
         name = log_label(fr, verbose)
         kind = "tv" if fr["source"] == "tmdb_tv" else "movie"
         try:
-            detail = tmdb_get(f"/{kind}/{fr['source_root_id']}", api_key)
+            detail = tmdb_get(f"/{kind}/{fr['source_root_id']}", api_key,
+                              append_to_response="videos", include_video_language=VIDEO_LANGS)
         except Exception as exc:
             # Même contrat que le sync anime : une franchise qui échoue est
             # sautée, jamais fatale — elle est rattrapée au prochain run.
@@ -314,7 +366,25 @@ def run_sync(dry_run, verbose=False):
             print(f"  WARN {name}: écriture Supabase KO ({exc}) — franchise sautée")
             continue
 
-    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, {skipped} franchise(s) sautée(s).")
+        # Après l'essentiel, et à part : une vidéo introuvable ne coûte pas ses
+        # dates à l'œuvre. Rattrapé au prochain passage.
+        if with_trailers:
+            try:
+                found = [(sid, v) for sid, v in find_videos(detail, kind, fresh_rows, api_key) if sid in id_by_sid]
+                total_trailers += save_trailers(
+                    url, headers,
+                    [t for sid, videos in found
+                     for t in trailer_rows(fr["id"], id_by_sid[sid], old_by_sid.get(sid), videos)],
+                    [id_by_sid[sid] for sid, _ in found])
+            except Exception as exc:
+                lost += 1
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                print(f"  WARN {name}: bandes-annonces KO ({type(exc).__name__}{f' {status}' if status else ''})")
+
+    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, "
+          f"{total_trailers} nouvelle(s) bande(s)-annonce(s), {skipped} franchise(s) sautée(s).")
+    if lost:
+        print(f"::warning::Bandes-annonces non lues pour {lost} œuvre(s).")
     return 0
 
 

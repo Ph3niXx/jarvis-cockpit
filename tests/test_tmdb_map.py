@@ -181,5 +181,40 @@ check("avec la colonne : un film sans date => None",
 check("entries_qs lit la precision quand la colonne existe",
       "start_date_precision" in entries_qs(with_precision=True), True)
 
+# ── Bandes-annonces (sql/041) ─────────────────────────────────
+import tmdb_tracker_sync as tts  # noqa: E402
+
+
+def video(key, day, kind="Trailer"):
+    return {"site": "YouTube", "key": key, "type": kind, "name": key, "iso_639_1": "en", "published_at": day + "T16:00:00.000Z"}
+
+
+def season(n, status, start):
+    return {"source_id": 900 + n, "kind": "season", "season_number": n, "airing_status": status, "start_date": start}
+
+
+check("videos : bandes-annonces et teasers, pas les extraits ni les coulisses",
+      [(v["video_key"], v["kind"]) for v in tts.to_videos({"results": [
+          video("a", "2026-12-01"), video("b", "2026-12-02", "Teaser"), video("c", "2026-12-03", "Clip"), video("d", "2026-12-03", "Featurette")]})],
+      [("a", "trailer"), ("b", "teaser")])
+check("videos : reponse sans le champ", tts.to_videos(None), [])
+SEASONS = [season(1, "FINISHED", "2024-01-01"), season(2, "NOT_YET_RELEASED", None), season(3, "NOT_YET_RELEASED", None)]
+asked = []
+real_get, tts.THROTTLE_S = tts.tmdb_get, 0
+tts.tmdb_get = lambda path, key, **p: asked.append((path, p["include_video_language"])) or {"results": [video("s2", "2026-12-20")]}
+found = tts.find_videos({"id": 7, "videos": {"results": [video("s1", "2023-11-01"), video("serie", "2026-12-10"), video("s2", "2026-12-20")]}}, "tv", SEASONS, "k")
+check("serie : la prochaine saison seulement, ses videos et celles de la serie parues depuis la precedente, sans doublon",
+      [(sid, [v["video_key"] for v in vs]) for sid, vs in found], [(902, ["s2", "serie"])])
+check("serie : une seule requete de plus", asked, [("/tv/7/season/2/videos", tts.VIDEO_LANGS)])
+check("serie finie : rien a chercher, aucune requete", (tts.find_videos({"id": 7}, "tv", SEASONS[:1], "k"), len(asked)), ([], 1))
+film = {"source_id": 5, "kind": "movie", "airing_status": "NOT_YET_RELEASED"}
+check("film a venir : ses videos viennent avec sa fiche",
+      [(sid, len(vs)) for sid, vs in tts.find_videos({"id": 5, "videos": {"results": [video("a", "2026-12-01")]}}, "movie", [film], "k")], [(5, 1)])
+check("film sorti : rien", tts.find_videos({"id": 5}, "movie", [{**film, "airing_status": "FINISHED"}], "k"), [])
+tts.tmdb_get = real_get
+check("entries_qs lit la date de recherche quand la colonne existe",
+      ["trailers_checked_at" in entries_qs(with_trailers=x) for x in (True, False)], [True, False])
+
+
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

@@ -68,7 +68,7 @@ Règles visuelles, pièces du kit et écrans : [design-system.md](design-system.
 | `gaming_sync.py` | 06:45 | `gaming_articles` |
 | `anime_sync.py` | 07:00 | `anime_articles` |
 | `news_sync.py` | 07:15 | `news_articles` |
-| `anime_tracker_sync.py`, `tmdb_tracker_sync.py` | 07:30, 07:45 | `media_entries`, `media_releases`, `media_franchises` |
+| `anime_tracker_sync.py`, `tmdb_tracker_sync.py` | 07:30, 07:45 | `media_entries`, `media_releases`, `media_trailers`, `media_franchises` |
 | `jp_vocab_sync.py` | 08:00 | `jp_words` |
 | `igdb_tracker_sync.py` | 08:30 | `game_*` |
 | `veille_picks.py` | aucun : à la fin de chaque run de `daily_digest` (workflow_run) | `daily_picks`, règles de goût dans `user_profile` |
@@ -108,6 +108,7 @@ Les repères parmi les fichiers `005` à `040` :
 | `013_jobs_inherit_status.sql` | Trigger `jobs_inherit_user_status` |
 | `037` à `038` | Tables de la chaîne Once Upon a Nerd (`creator_*`) |
 | `039_media_date_precision.sql`, `040_pipeline_health_statuts.sql` | Colonne `media_entries.start_date_precision` (ADR-66) ; statuts `degraded` et `paused` de `pipeline_health` (ADR-68). Écrites le 2026-11-24, **non appliquées** au 2026-11-26 : le code tourne sans elles, en mode dégradé |
+| `041_media_trailers.sql` | Table `media_trailers`, colonne `media_entries.trailers_checked_at` (ADR-73). À appliquer avant la mise en ligne de l'onglet qui la lit |
 
 D'autres, `001` à `008`, sont dans `jarvis/migrations/`.
 

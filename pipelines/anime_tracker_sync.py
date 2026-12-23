@@ -158,7 +158,8 @@ import requests
 # Socle partagé avec tmdb_tracker_sync : transport Supabase + détection
 # d'événements, qui ne connaissent aucune source.
 from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
-                                  has_column, log_label, release_rows)
+                                  has_column, log_label, release_rows, save_trailers,
+                                  trailer_rows, wants_trailers)
 
 GQL_URL = "https://graphql.anilist.co"
 MEDIA_FIELDS = """
@@ -168,6 +169,7 @@ MEDIA_FIELDS = """
   startDate { year month day } endDate { year month day }
   coverImage { large color } bannerImage
   nextAiringEpisode { episode airingAt }
+  trailer { id site }
   relations { edges { relationType node { id type format } } }"""
 # Pas de filtre de type : les ids AniList sont uniques entre ANIME et MANGA
 # (Media(id:30642, type:ANIME) -> Not Found, verifie le 2026-08-21), donc un
@@ -378,11 +380,20 @@ def franchises_qs():
             "&select=id,source_root_id,title_english,title_romaji,media_type&order=added_at")
 
 
-def entries_qs(with_precision=False):
+def entries_qs(with_precision=False, with_trailers=False):
     cols = "id,franchise_id,source_id,airing_status,start_date"
     if with_precision:
         cols += ",start_date_precision"
+    if with_trailers:
+        cols += ",trailers_checked_at"
     return f"source=eq.{ANILIST_SOURCE}&select={cols}&order=sort_order"
+
+
+def to_videos(media):
+    """AniList ne garde qu'UNE bande-annonce par fiche et la remplace quand une
+    autre sort : un identifiant qui change est la nouvelle. Ni titre, ni date."""
+    t = media.get("trailer") or {}
+    return [{"site": t.get("site"), "video_key": t["id"]}] if t.get("id") else []
 
 
 def run_sync(dry_run, verbose=False):
@@ -393,19 +404,21 @@ def run_sync(dry_run, verbose=False):
     """
     url, headers = sb_env()
     with_precision = has_column(url, headers, "media_entries", "start_date_precision")
+    with_trailers = has_column(url, headers, "media_entries", "trailers_checked_at")
     franchises = sb_get(url, headers, "media_franchises", franchises_qs())
-    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision))
+    entries = sb_get(url, headers, "media_entries", entries_qs(with_precision, with_trailers))
     by_franchise = {}
     for e in entries:
         by_franchise.setdefault(e["franchise_id"], []).append(e)
     print(f"Tracker sync: {len(franchises)} franchises, {len(entries)} entrées, dry_run={dry_run}, "
-          f"précision des dates={'oui' if with_precision else 'non (sql/039 absente)'}")
+          f"précision des dates={'oui' if with_precision else 'non (sql/039 absente)'}, "
+          f"bandes-annonces={'oui' if with_trailers else 'non (sql/041 absente)'}")
 
     # Mutualise le fetch initial : toutes les entrées connues en batchs.
     seed = fetch_media_batch([e["source_id"] for e in entries] +
                              [f["source_root_id"] for f in franchises])
 
-    total_new, total_events, skipped = 0, 0, 0
+    total_new, total_events, total_trailers, skipped, lost = 0, 0, 0, 0, 0
     for fr in franchises:
         name = log_label(fr, verbose)
         try:
@@ -443,7 +456,22 @@ def run_sync(dry_run, verbose=False):
             skipped += 1
             print(f"  WARN {name}: écriture Supabase KO ({exc}) — franchise sautée, rattrapée au prochain run")
             continue
-    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, {skipped} franchise(s) sautée(s).")
+        # Après l'essentiel, et à part : un échec ici ne coûte rien à l'œuvre.
+        if with_trailers:
+            try:
+                waited = [r["source_id"] for r in fresh_rows if wants_trailers(r) and r["source_id"] in id_by_sid]
+                total_trailers += save_trailers(
+                    url, headers,
+                    [t for sid in waited
+                     for t in trailer_rows(fr["id"], id_by_sid[sid], old_by_sid.get(sid), to_videos(graph[sid]))],
+                    [id_by_sid[sid] for sid in waited])
+            except Exception as exc:
+                lost += 1
+                print(f"  WARN {name}: bandes-annonces KO ({type(exc).__name__})")
+    print(f"\nDone. {total_new} nouvelles entrées, {total_events} événements, "
+          f"{total_trailers} nouvelle(s) bande(s)-annonce(s), {skipped} franchise(s) sautée(s).")
+    if lost:
+        print(f"::warning::Bandes-annonces non écrites pour {lost} œuvre(s).")
 
 
 def run_check(anchor_id):

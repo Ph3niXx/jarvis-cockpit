@@ -183,5 +183,11 @@ check("log_label: par defaut un identifiant opaque, jamais le titre",
 check("log_label: --verbose ajoute le titre (diagnostic local)",
       ats.log_label(FR_LOG, verbose=True), "franchise 1a2b3c4d (Titre prive)")
 
+# ── Bandes-annonces (sql/041) ─────────────────────────────────
+check("to_videos: AniList n'en donne qu'une, ou aucune",
+      [ats.to_videos({"trailer": {"id": "k1", "site": "youtube"}}), ats.to_videos({"trailer": None}), ats.to_videos({})],
+      [[{"site": "youtube", "video_key": "k1"}], [], []])
+check("la requete demande la bande-annonce", "trailer { id site }" in ats.BATCH_QUERY, True)
+
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

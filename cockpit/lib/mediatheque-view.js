@@ -774,16 +774,68 @@
     return { title, text: `${name} ${past("annoncé")}${when ? ` pour ${when.replace(/^en /, "")}` : ", sans date"}` };
   }
 
+  // ── Bandes-annonces ─────────────────────────────────────────
+  // L'adresse se construit ici : la base ne garde qu'un site et un identifiant.
+  // Un autre site, ou un identifiant suspect, ne donne pas de lien.
+  const TRAILER_URL = {
+    youtube: "https://www.youtube.com/watch?v=", dailymotion: "https://www.dailymotion.com/video/", vimeo: "https://vimeo.com/",
+  };
+  function trailerUrl(t) {
+    const base = t && Object.hasOwn(TRAILER_URL, t.site) && TRAILER_URL[t.site];
+    return base && /^[\w-]+$/.test(t.video_key || "") ? base + t.video_key : null;
+  }
+  function trailerDay(ms, nowMs) {
+    const ago = -daysBetween(ms, addDays(nowMs, 0));
+    if (ago <= 0) return "aujourd'hui";
+    if (ago === 1) return "hier";
+    if (ago < 7) return `il y a ${ago} jours`;
+    const d = new Date(ms), day = `${d.getDate() === 1 ? "1er" : d.getDate()} ${MONTHS_FR[d.getMonth()]}`;
+    return d.getFullYear() === new Date(nowMs).getFullYear() ? day : `${day} ${d.getFullYear()}`;
+  }
+  // Une ligne par saison ou film attendu, avec sa bande-annonce la plus récente ;
+  // le même jour, la française d'abord. Celles qu'on n'a pas ouvertes passent
+  // devant. Une saison en cours de diffusion garde la sienne trente jours, un
+  // titre sorti ou mis de côté n'en montre plus. `unseen` : ce que l'ouvrir marque vu.
+  const TRAILER_DAYS = 30;
+  function trailerRows(trailers, entryById, franchiseById, nowMs) {
+    const at = (t) => toMs(t.published_at) || 0;   // sans date : la plus ancienne
+    const day = (t) => String(t.published_at || "").slice(0, 10);
+    const byEntry = new Map();
+    for (const t of trailers || []) {
+      if (!trailerUrl(t)) continue;
+      if (!byEntry.has(t.entry_id)) byEntry.set(t.entry_id, []);
+      byEntry.get(t.entry_id).push(t);
+    }
+    const rows = [];
+    for (const [entryId, list] of byEntry) {
+      const e = entryById.get(entryId), f = e && franchiseById.get(e.franchise_id);
+      if (!f || f.shelved) continue;
+      list.sort((a, b) => (day(a) === day(b) ? (b.lang === "fr") - (a.lang === "fr") : 0) || at(b) - at(a));
+      const unseen = list.filter((t) => !t.acknowledged), last = list[0], ms = at(last);
+      const waited = e.airing_status === "NOT_YET_RELEASED";
+      if (!waited && !(e.airing_status === "RELEASING" && (unseen.length || ms > nowMs - TRAILER_DAYS * 86400000))) continue;
+      const teaser = last.kind === "teaser";
+      rows.push({
+        key: entryId, franchiseId: f.id, entryKind: e.kind, url: trailerUrl(last), site: last.site, kind: last.kind,
+        cover: e.cover_url || f.cover_url || null, title: nameOf(e, f) || "Sans titre",
+        what: entryName(e) + (teaser ? ", teaser" : ""),
+        fresh: unseen.length ? (teaser ? "nouveau" : "nouvelle") : null, day: ms ? trailerDay(ms, nowMs) : null,
+        at: ms, start: e.start_date || "9999", unseen,
+      });
+    }
+    return rows.sort((a, b) => !!b.fresh - !!a.fresh || b.at - a.at || (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  }
+
   // La nouvelle du jour, sous le titre de l'onglet : « 2 en cours, Les Marins
   // samedi ». N'annonce un épisode que s'il concerne ce qu'on regarde (une œuvre
   // à jour, ou la saison où l'on en est) et que le verre ne le dit pas déjà : sorti
   // tout à l'heure, il y est ; quand tout est vu, le prochain rendez-vous aussi.
   // Sinon, ou si la ligne déborde, ce qui attend plus bas : « 2 en cours,
-  // 3 nouvelles ». `extra` : { progressById, news }.
+  // 1 bande-annonce », puis « 3 nouvelles ». `extra` : { progressById, trailers, news }.
   const HEAD_MAX = 38;   // une ligne au Duo fermé
   function headSentence(cards, rows, nowMs, extra) {
     if (!cards || !cards.length) return "Ta bibliothèque est vide";
-    const { progressById = new Map(), news = 0 } = extra || {};
+    const { progressById = new Map(), trailers = 0, news = 0 } = extra || {};
     const on = cards.filter((c) => !c.f.shelved);
     if (!on.length) return "Tout est mis de côté";
     const current = (c) => currentEntryOf(c.entries || [], progressById, nowMs);
@@ -799,7 +851,7 @@
       return !!c && (c.st.id === "up_to_date" || (c.st.id === "watching" && (current(c) || {}).id === r.entryId));
     });
     const day = next && (next.daysAhead === 0 ? "aujourd'hui" : next.daysAhead === 1 ? "demain" : WEEKDAYS_FR[new Date(next.at).getDay()]);
-    return [next && `${head}, ${next.title} ${day}`, news && `${head}, ${news} nouvelle${news > 1 ? "s" : ""}`]
+    return [next && `${head}, ${next.title} ${day}`, trailers && `${head}, ${trailers} bande${trailers > 1 ? "s" : ""}-annonce${trailers > 1 ? "s" : ""}`, news && `${head}, ${news} nouvelle${news > 1 ? "s" : ""}`]
       .find((t) => t && t.length <= HEAD_MAX) || head;
   }
 
@@ -1164,7 +1216,7 @@
     jpCheckWord, jpIntervalMs, jpIsDue, pickJpWords, jpReview, jpNextLabel,
     // Ce que l'écran écrit, en toutes lettres.
     titleOf, nameOf, otherTitles, numberSeasons, isSeason, entryName, ownName, durationText, timeText, stepOf, stateText, cardLine, sizeText, dateWords,
-    openNews, releaseNews, headSentence, genreFr, synopsisParts, ratingOf, QUICK_RATINGS, quickOf, ratingScale, ratingText,
+    openNews, releaseNews, trailerUrl, trailerRows, headSentence, genreFr, synopsisParts, ratingOf, QUICK_RATINGS, quickOf, ratingScale, ratingText,
   };
   if (typeof window !== "undefined") window.mdtView = Object.assign(window.mdtView || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;

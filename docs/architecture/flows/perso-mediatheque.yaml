@@ -41,6 +41,8 @@ tables:
     write: true    # start_date_precision écrite seulement si sql/039 est appliquée (has_column)
   - name: media_releases
     write: true    # « Date précisée » réécrite en fusion, remise à non acquittée
+  - name: media_trailers
+    write: true    # bandes-annonces, si sql/041 est appliquée ; le front n'y écrit que acknowledged
   - name: media_progress
     write: false   # user-owned, front uniquement (écriture conditionnelle à updated_at)
   - name: jp_words
@@ -50,7 +52,7 @@ tables:
 
 panels:
   - id: mediatheque
-    detail: "Quoi regarder, ce qui est en cours, les mots japonais, les sorties à venir et les nouvelles. Puis la collection (Anime, Séries, Films, Manga), la recherche et la fiche de chaque titre."
+    detail: "Quoi regarder, ce qui est en cours, les mots japonais, les sorties à venir, les bandes-annonces et les nouvelles. Puis la collection (Anime, Séries, Films, Manga), la recherche et la fiche de chaque titre."
   - id: mediatheque-pwa
     detail: "La même Médiathèque, seule, pour le téléphone : trois fichiers à compiler au lieu d'une trentaine"
   - id: brief

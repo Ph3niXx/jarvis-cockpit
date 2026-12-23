@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-6679fe41";
+const CACHE = "cockpit-bb53f819";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -57,13 +57,13 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/bootstrap.js?v=0a805efc",
   "/jarvis-cockpit/cockpit/lib/brief-view.js?v=7745a8fc",
   "/jarvis-cockpit/cockpit/lib/creator-view.js?v=dae8ca47",
-  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=7709c426",
+  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=89483d82",
   "/jarvis-cockpit/cockpit/lib/dialog.js?v=18e6a998",
   "/jarvis-cockpit/cockpit/lib/games-view.js?v=705d6346",
   "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=7ccee1a9",
   "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=81978aee",
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
-  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=803fd35e",
+  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=333be18d",
   "/jarvis-cockpit/cockpit/lib/mobile-view.js?v=b64a7470",
   "/jarvis-cockpit/cockpit/lib/sante-view.js?v=64d24322",
   "/jarvis-cockpit/cockpit/lib/search-words.js?v=04b70288",
@@ -85,7 +85,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-ideas.jsx?v=847450a5",
   "/jarvis-cockpit/cockpit/panel-jarvis-lab.jsx?v=57e3e720",
   "/jarvis-cockpit/cockpit/panel-jobs-radar.jsx?v=cd1bae14",
-  "/jarvis-cockpit/cockpit/panel-mediatheque.jsx?v=468ffa39",
+  "/jarvis-cockpit/cockpit/panel-mediatheque.jsx?v=e054917c",
   "/jarvis-cockpit/cockpit/panel-profile.jsx?v=52dc3fac",
   "/jarvis-cockpit/cockpit/panel-radar.jsx?v=1bd7d91c",
   "/jarvis-cockpit/cockpit/panel-review.jsx?v=c8b4feb0",
@@ -109,7 +109,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/styles-ideas.css?v=aa662c62",
   "/jarvis-cockpit/cockpit/styles-jarvis-lab.css?v=1a3fa4e9",
   "/jarvis-cockpit/cockpit/styles-jobs-radar.css?v=b3fab986",
-  "/jarvis-cockpit/cockpit/styles-mediatheque.css?v=340f720f",
+  "/jarvis-cockpit/cockpit/styles-mediatheque.css?v=f6fa986a",
   "/jarvis-cockpit/cockpit/styles-palette.css?v=cad9e103",
   "/jarvis-cockpit/cockpit/styles-profile.css?v=7c41b17e",
   "/jarvis-cockpit/cockpit/styles-radar.css?v=bf7f09e8",
