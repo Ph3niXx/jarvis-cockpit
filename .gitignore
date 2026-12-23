@@ -46,9 +46,12 @@ snapshot_*.json
 # Captures de session (debris de travail, pas du contenu)
 screenshots/
 
-# Copies des donnees personnelles — ce depot est PUBLIC (ADR-68).
+# Copies des donnees personnelles : ce depot est PUBLIC (ADR-68).
 # pipelines/backup_supabase.py refuse deja d'ecrire dans le depot (--out),
-# et l'export « Mes donnees, chez moi » de l'onglet Sante s'enregistre sur
-# l'appareil : ceinture et bretelles si l'un ou l'autre atterrit ici.
+# et les exports du cockpit (Sante, Mon profil, Historique, Signaux)
+# s'enregistrent sur l'appareil : ceinture et bretelles si l'un d'eux atterrit ici.
 backup/
 cockpit-mes-donnees-*.json
+profile_export_*.json
+cockpit-historique-*.csv
+signals-*.csv

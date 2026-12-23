@@ -1,365 +1,276 @@
-// Panel : Apprentissage → Radar compétences
-const { useState: useStateRadar, useMemo: useMemoRadar } = React;
+// cockpit/panel-radar.jsx
+// Radar compétences : le niveau en IA, axe par axe, sur cent.
+//
+// À gauche le cadran (les notes et la cible d'un coup d'œil), à droite les
+// mêmes axes en lignes, du plus bas au plus haut. Choisir un axe, sur l'un ou
+// sur l'autre, montre d'où vient sa note et ce que le wiki a à lire dessus.
+//
+// Lecture seule. Les notes viennent de la base, mises sur cent par buildRadar
+// (cockpit/lib/data-loader.js) ; plus rien ne les fait évoluer depuis le
+// retrait des défis (ADR-58), et la ligne sous le titre le dit.
+(function () {
+  const { useState, useMemo, useEffect, useLayoutEffect, useRef } = React;
+  const { fmt, glide, scroller, useKept, useWidth, Page, Band, Head, Glass, Section, Meter, Legend, Lines, Btn, Empty } = window.UI;
+  const { fold, split, brief } = window.wikiTerms;
+  const Icon = window.Icon;
 
-function isoWeekRadar(d){
-  const t = new Date(d);
-  t.setHours(0,0,0,0);
-  t.setDate(t.getDate() + 3 - (t.getDay() + 6) % 7);
-  const firstThursday = new Date(t.getFullYear(), 0, 4);
-  return 1 + Math.round(((t - firstThursday) / 86400000 - 3 + (firstThursday.getDay() + 6) % 7) / 7);
-}
+  // ── Les axes ──────────────────────────────────────────────────────────
+  const dateOf = (d) => { const x = d ? new Date(String(d).slice(0, 10) + "T12:00:00") : null; return x && !isNaN(x) ? x : null; };
+  const longDay = (d) => { const x = dateOf(d); return x ? fmt.date(x) : null; };
+  const monthOf = (d) => { const x = dateOf(d); return x ? fmt.tie(x.toLocaleDateString("fr-FR", { month: "long", year: "numeric" })) : null; };
+  const textOf = (v) => (Array.isArray(v) ? v.join(", ") : String(v || "")).trim();
+  // D'où vient une note. Un défi réussi y est écrit « challenge "Titre" (+0.5) »,
+  // avec un gain compté sur cinq, faux sur cent.
+  const reasonOf = (r) => textOf(r).replace(/\s*\([+-][\d.,]+\)$/, "").replace(/^challenge "(.+)"$/i, "défi « $1 »");
 
-function PanelRadar({ data }) {
-  const a = window.APPRENTISSAGE_DATA;
-  const axes = a.radar.axes;
-  const summary = a.radar.summary;
+  // `built` : la mise en forme du chargeur ; `rows` : les lignes de la base, pour
+  // l'objectif, le jour et la raison de chaque note.
+  function readAxes(built, rows) {
+    const raw = new Map(rows.map((r) => [r.axis, r])), days = new Map();
+    const axes = built.axes.map((a) => {
+      const r = raw.get(a.id) || {};
+      let past = r.history;
+      if (typeof past === "string") { try { past = JSON.parse(past); } catch { past = null; } }
+      const why = new Map((Array.isArray(past) ? past : []).map((h) => [h.date, reasonOf(h.reason)]));
+      const history = (a.history_12w || []).map((h) => ({ ...h, reason: why.get(h.date) })).reverse();
+      const rated = r.last_assessed || (history[0] || {}).date;
+      days.set(rated, (days.get(rated) || 0) + 1);
+      return { ...a, history, rated, strengths: textOf(a.strengths), gaps: textOf(a.gaps), goals: textOf(r.goals) };
+    });
+    // Le jour de presque toutes les notes est dit en tête d'onglet : un axe ne
+    // donne le sien que s'il est à part.
+    axes.forEach((a) => { a.apart = days.get(a.rated) * 2 <= axes.length; });
+    return { axes, mean: built.summary.avg };
+  }
 
-  const [selectedAxis, setSelectedAxis] = useStateRadar(null);
+  // La nouvelle, en deux phrases : le relief du radar, et l'âge des notes.
+  function news(axes) {
+    const scores = axes.map((a) => a.score), high = Math.max(...scores), low = Math.min(...scores);
+    const said = (score) => {
+      const there = axes.filter((a) => a.score === score);
+      return `${there.length > 1 ? `${there.length} axes` : there[0].label} à ${score || "zéro"}`;
+    };
+    const relief = high > low ? `${said(high)}, ${said(low)}` : axes.length > 1 ? `Tous les axes sont à ${high || "zéro"}` : said(high);
+    const days = axes.map((a) => a.rated).filter(dateOf).sort();
+    if (!days.length) return [relief];
+    const from = monthOf(days[0]), to = monthOf(days[days.length - 1]);
+    return [relief, `Notes ${from === to ? "" : `prises entre ${from} et ${to}, `}figées depuis${from === to ? " " + to : ""}`];
+  }
 
-  const selected = selectedAxis ? axes.find(x => x.id === selectedAxis) : null;
-  const weekNum = String(isoWeekRadar(new Date())).padStart(2, "0");
+  // ── Le cadran ─────────────────────────────────────────────────────────
+  // Dessiné à la taille de sa place : le plus grand rayon qui laisse toutes les
+  // étiquettes entières. Largeur d'un signe et hauteurs de ligne en pixels,
+  // arrondies vers le haut.
+  const GAP = 11, SIGN = 8.3, NAME = 17, SCORE = 21, MAX = 360;
+  const SHORT = { llm_fundamentals: "LLM", prompt_engineering: "Prompt" };
+  // « Code & intégration » tient sur deux lignes, ou se réduit à « Code ».
+  function tagOf(a, short) {
+    if (short) {
+      const word = SHORT[a.id] || a.label.split(/ [&/] /)[0];
+      return [word.length > 13 ? word.slice(0, 12).trimEnd() + "…" : word];
+    }
+    if (a.label.length <= 12) return [a.label];
+    const m = /^(.+? [&/]) (.+)$/.exec(a.label) || /^(\S+) (.+)$/.exec(a.label);
+    return m ? [m[1], m[2]] : [a.label];
+  }
+  function layout(axes, width) {
+    const turn = (i) => (i / axes.length) * 2 * Math.PI - Math.PI / 2;
+    const plan = (short) => {
+      const tags = axes.map((a) => tagOf(a, short));
+      const room = tags.map((lines, i) => {
+        const cos = Math.abs(Math.cos(turn(i)));
+        return cos < 0.05 ? width / 2 - 2 : (width / 2 - Math.max(...lines.map((s) => s.length)) * SIGN) / cos - GAP;
+      });
+      return { tags, r: Math.max(40, Math.min(MAX, ...room)) };
+    };
+    const full = plan(false), { tags, r } = full.r >= 140 ? full : plan(true);
+    const marks = axes.map((a, i) => {
+      const cos = Math.cos(turn(i)), sin = Math.sin(turn(i)), h = tags[i].length * NAME + SCORE;
+      const x = (r + GAP) * cos, side = Math.abs(cos) < 0.05 ? "middle" : cos > 0 ? "start" : "end";
+      // La zone à toucher : l'étiquette et ce qui l'entoure, sans sortir du dessin.
+      const from = Math.max(-width / 2, side === "start" ? x : side === "end" ? x - 96 : -48), to = Math.min(width / 2, side === "end" ? x : from + 96);
+      // Au-dessus du cadran en haut, au-dessous en bas, centrée sur les côtés.
+      return { a, cos, sin, x, side, from, to, h, lines: tags[i], top: (r + GAP - 4) * sin - (h * (1 - sin)) / 2 };
+    });
+    const top = Math.min(-r, ...marks.map((m) => m.top)) - 1, bottom = Math.max(r, ...marks.map((m) => m.top + m.h)) + 1;
+    return { r, marks, top, height: bottom - top };
+  }
 
-  // Real stats from axes — no more hardcoded "+12 agents" / "Fine-tuning".
-  const sortedByScore = [...axes].sort((a, b) => b.score - a.score);
-  const sortedByDelta = [...axes].sort((a, b) => b.delta_30d - a.delta_30d);
-  const strongest = sortedByScore[0];
-  const weakest = sortedByScore[sortedByScore.length - 1];
-  const topGainer = sortedByDelta[0];
+  const at = (m, r) => (m.cos * r).toFixed(1) + " " + (m.sin * r).toFixed(1);
+  const ring = (marks, r) => "M" + marks.map((m) => at(m, r(m.a))).join("L") + "Z";
+  // Le bord du cadran devant un axe, à mi-chemin de ses voisins.
+  function edge(m, r, half) {
+    const t = Math.atan2(m.sin, m.cos), p = (x) => (Math.cos(x) * r).toFixed(1) + " " + (Math.sin(x) * r).toFixed(1);
+    return `${p(t - half)}A${r} ${r} 0 0 1 ${p(t + half)}`;
+  }
 
-  return (
-    <div className="panel-page" data-screen-label="Radar compétences">
-      {/* ── Hero ───────────────────────────────────────── */}
-      <div className="panel-hero">
-        <div className="panel-hero-eyebrow">Apprentissage · Radar compétences · S{weekNum}</div>
-        <h1 className="panel-hero-title">
-          Ton niveau IA, <em className="serif-italic">axe par axe</em>
-        </h1>
-        <p className="panel-hero-sub">
-          Moyenne générale <strong>{summary.avg}/100</strong> · <strong>{summary.level_global}</strong>. Clique un axe pour le détail et l'historique 12 semaines.
-        </p>
-      </div>
-
-      {/* ── Toolbar ────────────────────────────────────── */}
-      <div className="panel-toolbar">
-        <div className="radar-toolbar-stats">
-          <span className="radar-tb-stat">
-            <span className="radar-tb-stat-label">Moyenne</span>
-            <span className="radar-tb-stat-val">{summary.avg}</span>
-          </span>
-          <span className="radar-tb-stat">
-            <span className="radar-tb-stat-label">Plus forte progression</span>
-            <span className={`radar-tb-stat-val ${topGainer && topGainer.delta_30d > 0 ? "radar-tb-stat-val--gain" : ""}`}>
-              {topGainer && topGainer.delta_30d > 0
-                ? `+${topGainer.delta_30d} ${topGainer.label}`
-                : "Pas encore de mouvement"}
-            </span>
-          </span>
-          <span className="radar-tb-stat">
-            <span className="radar-tb-stat-label">Axe le plus faible</span>
-            <span className="radar-tb-stat-val radar-tb-stat-val--weak">
-              {weakest ? `${weakest.label} · ${weakest.score}` : "—"}
-            </span>
-          </span>
-        </div>
-      </div>
-
-      {/* ── Contenu ────────────────────────────────────── */}
-      <RadarSpider
-        axes={axes}
-        summary={summary}
-        selectedAxis={selectedAxis}
-        onSelectAxis={setSelectedAxis}
-        selected={selected}
-        strongest={strongest}
-        weakest={weakest}
-        topGainer={topGainer}
-      />
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────
-// VARIANTE A : Spider chart éditorial (Dawn)
-// ─────────────────────────────────────────────────────────
-function RadarSpider({ axes, summary, selectedAxis, onSelectAxis, selected, strongest, weakest, topGainer }) {
-  const W = 680;
-  const H = 520;
-  const CX = W / 2;
-  const CY = H / 2;
-  const R = H * 0.36;
-  const SIZE = H;
-  const n = axes.length;
-  const angle = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / n;
-  const pt = (i, r) => [CX + Math.cos(angle(i)) * r, CY + Math.sin(angle(i)) * r];
-
-  // rings : 25, 50, 75, 100
-  const rings = [0.25, 0.5, 0.75, 1].map((f, i) => (
-    <polygon key={i}
-      points={axes.map((_, j) => pt(j, R * f).join(",")).join(" ")}
-      fill={i === 1 ? "var(--bg2)" : "none"}
-      stroke="var(--bd)"
-      strokeWidth="0.8"
-      opacity={i === 3 ? 0.7 : 0.4} />
-  ));
-
-  // spokes
-  const spokes = axes.map((_, i) => {
-    const [x, y] = pt(i, R);
-    return <line key={i} x1={CX} y1={CY} x2={x} y2={y} stroke="var(--bd)" strokeWidth="0.6" opacity="0.4" />;
-  });
-
-  // target polygon (niveau cible)
-  const targetPts = axes.map((a, i) => pt(i, (R * a.target) / 100).join(",")).join(" ");
-
-  // current polygon (niveau actuel)
-  const currentPts = axes.map((a, i) => pt(i, (R * a.score) / 100).join(",")).join(" ");
-
-  // Stats narratives calculées depuis les vraies données.
-  const atTargetCount = axes.filter(a => a.score >= a.target).length;
-  const biggestLoss = [...axes].sort((a, b) => a.delta_30d - b.delta_30d)[0];
-  const gapToTarget = weakest ? Math.max(0, weakest.target - weakest.score) : 0;
-
-  return (
-    <div className="radar-wrap radar-wrap--spider">
-      {/* Colonne gauche : stats calculées depuis les vraies data */}
-      <aside className="radar-aside radar-aside--left">
-        <div className="section-kicker">Ce que dit ton radar</div>
-        <h3 className="radar-aside-title">En <em className="serif-italic">quatre coups d'œil</em></h3>
-
-        <div className="radar-narrative">
-          <div className="radar-narrative-item">
-            <span className="radar-narrative-label">Ton point fort</span>
-            <p className="radar-narrative-body">
-              {strongest ? (
-                <>Tu domines sur <strong>{strongest.label}</strong> ({strongest.score}/100, niveau {strongest.level.toLowerCase()}). C'est là où tu peux rayonner auprès de tes pairs.</>
-              ) : "Radar vide : aucun score enregistré."}
-            </p>
-          </div>
-          <div className="radar-narrative-item">
-            <span className="radar-narrative-label">Ton angle mort</span>
-            <p className="radar-narrative-body">
-              {weakest ? (
-                <><strong>{weakest.label}</strong> reste à {weakest.score}/100 — cible à {weakest.target}, soit un écart de {gapToTarget} points. C'est le gain le plus rapide à aller chercher.</>
-              ) : "—"}
-            </p>
-          </div>
-          <div className="radar-narrative-item">
-            <span className="radar-narrative-label">La vague qui monte</span>
-            <p className="radar-narrative-body">
-              {topGainer && topGainer.delta_30d > 0 ? (
-                <><strong>{topGainer.label}</strong> : +{topGainer.delta_30d} pts sur 30 jours. Continue sur la lancée.</>
-              ) : "Pas encore assez d'historique pour détecter une tendance sur 30 jours."}
-            </p>
-          </div>
-          <div className={`radar-narrative-item ${biggestLoss && biggestLoss.delta_30d < 0 ? "radar-narrative-item--warn" : ""}`}>
-            <span className="radar-narrative-label">
-              {biggestLoss && biggestLoss.delta_30d < 0 ? "Attention" : "Cap atteint"}
-            </span>
-            <p className="radar-narrative-body">
-              {biggestLoss && biggestLoss.delta_30d < 0 ? (
-                <><strong>{biggestLoss.label}</strong> perd {Math.abs(biggestLoss.delta_30d)} pts sur 30 jours. Prévois une session pour arrêter la glissade.</>
-              ) : (
-                <>{atTargetCount} axe{atTargetCount > 1 ? "s" : ""} sur {axes.length} {atTargetCount > 1 ? "ont" : "a"} atteint la cible. Prochain objectif : pousser {weakest ? weakest.label : "tes axes faibles"}.</>
-              )}
-            </p>
-          </div>
-        </div>
-      </aside>
-
-      {/* Colonne centre : radar */}
-      <div className="radar-center">
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" className="radar-svg">
-          {rings}
-          {spokes}
-
-          {/* ring label (100 only, top) */}
-          <text x={CX + 4} y={CY - R + 4} className="radar-ring-label">100</text>
-
-          {/* target polygon */}
-          <polygon points={targetPts}
-            fill="none"
-            stroke="var(--tx3)"
-            strokeWidth="1"
-            strokeDasharray="4 4"
-            opacity="0.6" />
-
-          {/* current polygon */}
-          <polygon points={currentPts}
-            fill="var(--brand)"
-            fillOpacity="0.16"
-            stroke="var(--brand)"
-            strokeWidth="2"
-            strokeLinejoin="round" />
-
-          {/* axis points + labels */}
-          {axes.map((a, i) => {
-            const [px, py] = pt(i, (R * a.score) / 100);
-            const [lx, ly] = pt(i, R + 30);
-            const anchor = lx < CX - 4 ? "end" : lx > CX + 4 ? "start" : "middle";
-            const isSelected = selectedAxis === a.id;
-            // split label on " / " or " & " into 2 lines
-            const parts = a.label.split(/ \/ | & /);
-            const line1 = parts[0];
-            const line2 = parts.slice(1).join(a.label.includes(" / ") ? " / " : " & ");
-            return (
-              <g key={a.id} onClick={() => onSelectAxis(isSelected ? null : a.id)} style={{ cursor: "pointer" }}>
-                <circle cx={px} cy={py} r={isSelected ? 7 : 4.5}
-                  fill="var(--brand)"
-                  stroke="var(--bg)" strokeWidth="2"
-                  className={`radar-dot ${isSelected ? "is-selected" : ""}`} />
-                <text x={lx} y={ly - 6} textAnchor={anchor}
-                  className={`radar-label ${isSelected ? "is-selected" : ""}`}>
-                  {line1}
-                </text>
-                {line2 && (
-                  <text x={lx} y={ly + 5} textAnchor={anchor}
-                    className={`radar-label ${isSelected ? "is-selected" : ""}`}>
-                    {line2}
-                  </text>
-                )}
-                <text x={lx} y={ly + (line2 ? 19 : 9)} textAnchor={anchor}
-                  className="radar-label-score">
-                  {a.score}
-                </text>
+  // La forme du niveau passe devant tout ; l'axe ouvert se lit au bord, sur le
+  // cercle, et à son nom.
+  function Dial({ axes, open, onPick }) {
+    const [box, width] = useWidth();
+    const d = useMemo(() => (width ? layout(axes, width) : null), [axes, width]);
+    const half = Math.PI / axes.length, chosen = d && d.marks.find((m) => m.a.id === open);
+    return (
+      <div ref={box} className="radar-plot">
+        {d ? (
+          <svg width={width} height={d.height} viewBox={`${-width / 2} ${d.top} ${width} ${d.height}`} role="img" aria-label={"Notes sur cent. " + axes.map((a) => `${a.label} : ${a.score}`).join(", ") + "."}>
+            {[25, 50, 75, 100].map((v) => <circle key={v} className={v === 100 ? "radar-ring is-edge" : "radar-ring"} r={(d.r * v) / 100} />)}
+            {d.marks.map((m) => <path key={m.a.id} className="radar-ring" d={`M0 0L${at(m, d.r)}`} />)}
+            {/* Petit cadran : « 100 » se lirait à travers le trait de la cible. */}
+            {(d.r < 130 ? [50] : [50, 100]).map((v) => <text key={v} className="radar-tick" x="6" y={(v === 100 ? 17 : 16) - (d.r * v) / 100}>{v}</text>)}
+            <path className="radar-target" d={ring(d.marks, (a) => (d.r * a.target) / 100)} />
+            <path className="radar-shape" d={ring(d.marks, (a) => (d.r * a.score) / 100)} />
+            {d.marks.filter((m) => m.a.score > 0).map((m) => <circle key={m.a.id} className="radar-dot" r="4.5" cx={(m.cos * d.r * m.a.score) / 100} cy={(m.sin * d.r * m.a.score) / 100} />)}
+            {chosen ? <path className="radar-arc" d={"M" + edge(chosen, d.r, half)} /> : null}
+            {d.marks.map((m) => (
+              <g key={m.a.id} className={m === chosen ? "radar-tag is-on" : "radar-tag"} textAnchor={m.side} onClick={() => onPick(m.a.id)}>
+                <path d={`M0 0L${edge(m, d.r + GAP, half)}Z`} />
+                <rect x={m.from} y={m.top - 4} width={m.to - m.from} height={m.h + 8} />
+                {m.lines.map((s, i) => <text key={i} x={m.x} y={m.top + NAME * i + 13}>{s}</text>)}
+                <text className="radar-score" x={m.x} y={m.top + m.h - 4}>{m.a.score}</text>
               </g>
-            );
-          })}
-        </svg>
-
-        <div className="radar-legend">
-          <span className="radar-legend-item">
-            <span className="radar-legend-swatch radar-legend-swatch--current" />
-            Ton niveau actuel
-          </span>
-          <span className="radar-legend-item">
-            <span className="radar-legend-swatch radar-legend-swatch--target" />
-            Ta cible 12 mois
-          </span>
-          <span className="radar-legend-hint">Clique sur un axe pour le détail</span>
-        </div>
+            ))}
+          </svg>
+        ) : null}
       </div>
+    );
+  }
 
-      {/* Colonne droite : liste des axes ou détail */}
-      <aside className="radar-aside radar-aside--right">
-        {selected ? (
-          <AxisDetail axis={selected} onClose={() => onSelectAxis(null)} />
-        ) : (
-          <AxisList axes={axes} onSelect={onSelectAxis} />
+  // ── À lire dans le wiki ───────────────────────────────────────────────
+  // Quels concepts travaillent quel axe : les catégories du wiki ne suivent pas
+  // les axes, on complète par le nom. Un axe absent d'ici n'a rien à lire.
+  const TOPICS = {
+    agents: { category: /^agents$/, name: /^(?:mcp|langgraph|crewai)/ },
+    code_integration: { category: /^coding$/ },
+    ethics: { category: /^ethics$/ },
+    llm_fundamentals: { name: /transformer|inference|^modele|tokenisation|attention|fenetre de contexte|^moe/ },
+    mlops: { category: /^(?:deployment|training)$/, name: /^(?:llmops|q?lora)/ },
+    prompt_engineering: { name: /prompt|chain-of-thought|-shot|in-context/ },
+    rag_data: { name: /^rag|embedding|vectorielle|grounding|donnees synthetiques/ },
+  };
+  // Le concept qui porte le nom de l'axe d'abord, puis les plus cités : les lignes
+  // du wiki arrivent dans cet ordre.
+  function conceptsFor(axis, rows) {
+    const topic = TOPICS[axis.id];
+    if (!topic) return [];
+    const word = fold(axis.label).split(" ")[0], own = (r) => (fold(r.name).startsWith(word) ? 0 : 1);
+    return rows.filter((r) => r.summary_beginner && ((topic.category && topic.category.test(r.category)) || (topic.name && topic.name.test(fold(r.name)))))
+      .sort((a, b) => own(a) - own(b)).slice(0, 3);
+  }
+
+  // ── Les lignes ────────────────────────────────────────────────────────
+  function Detail({ a, concepts, onRead, onRetry }) {
+    const left = a.target - a.score, alone = a.history.length < 2, reason = (a.history[0] || {}).reason;
+    const read = concepts ? conceptsFor(a, concepts) : TOPICS[a.id] ? null : [];
+    return (
+      <div className="radar-detail">
+        <p>
+          {a.level}, {left > 0 ? `à ${fmt.plural(left, "point")} de la cible` : "cible atteinte"}.
+          {a.delta_30d ? ` ${fmt.signed(a.delta_30d)} en 30 jours.` : ""}
+          {alone && a.apart && longDay(a.rated) ? ` Noté le ${longDay(a.rated)}${reason ? ", " + reason : ""}.` : ""}
+        </p>
+        {[["Forces", a.strengths], ["Lacunes", a.gaps], ["Objectif", a.goals]].map(([title, text]) => (text ? <div key={title}><h3>{title}</h3><p>{text}</p></div> : null))}
+        {alone ? null : (
+          <div>
+            <h3>Historique</h3>
+            <Lines items={a.history.map((h, i) => ({ key: i, label: [longDay(h.date), h.reason].filter(Boolean).join(", "), value: h.score }))} />
+          </div>
         )}
-      </aside>
-    </div>
-  );
-}
+        {read && !read.length ? null : (
+          <div>
+            <h3>À lire dans le wiki</h3>
+            {concepts === false ? <p className="radar-lost">Le wiki n'a pas pu être lu. <Btn size="sm" icon="refresh" onClick={onRetry}>Réessayer</Btn></p> : <ul className="radar-read">{(read || []).map((c) => <li key={c.slug}><Btn size="sm" onClick={() => onRead(c.slug)}>{split(c.name).short}</Btn><span>{brief(c.summary_beginner, c.name)}</span></li>)}</ul>}
+          </div>
+        )}
+      </div>
+    );
+  }
 
-function AxisList({ axes, onSelect }) {
-  return (
-    <>
-      <div className="section-kicker">Les {axes.length} axes</div>
-      <h3 className="radar-aside-title">Détail complet</h3>
-      <ul className="radar-axis-list">
-        {axes.map(ax => {
-          const trend = ax.delta_30d > 0 ? "up" : ax.delta_30d < 0 ? "down" : "flat";
-          return (
-            <li key={ax.id}>
-              <button className="radar-axis-item" onClick={() => onSelect(ax.id)}>
-                <div className="radar-axis-item-head">
-                  <span className="radar-axis-item-label">{ax.label}</span>
-                  <span className="radar-axis-item-score">{ax.score}</span>
-                </div>
-                <div className="radar-axis-item-bar">
-                  <span className="radar-axis-item-bar-track" />
-                  <span className="radar-axis-item-bar-target" style={{ left: `${ax.target}%` }} />
-                  <span className="radar-axis-item-bar-fill" style={{ width: `${ax.score}%` }} />
-                </div>
-                <div className="radar-axis-item-meta">
-                  <span className={`radar-axis-item-level radar-axis-item-level--${ax.level.toLowerCase().split(" ")[0].replace("é","e").replace("à","a")}`}>
-                    {ax.level}
-                  </span>
-                  <span className={`radar-axis-item-delta radar-axis-item-delta--${trend}`}>
-                    {ax.delta_30d > 0 ? `+${ax.delta_30d}` : ax.delta_30d}{" "}pts 30j
-                  </span>
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </>
-  );
-}
+  // `aim` : la cible, écrite une fois, sur la première ligne.
+  function Axis({ a, open, aim, concepts, onToggle, onRead, onRetry }) {
+    return (
+      <li>
+        <details className="radar-axis" open={open} data-axis={a.id}>
+          <summary style={{ "--target": a.target + "%" }} onClick={(e) => { e.preventDefault(); onToggle(a.id); }}>
+            <span className="radar-name">{a.label}</span>
+            {aim ? <small className="radar-aim" aria-hidden="true">{aim}</small> : null}
+            <span className="radar-gauge"><Meter value={a.score} max={100} label={`${a.score} sur cent, cible ${a.target}`} /></span>
+            <b className="radar-value" aria-hidden="true">{a.score}</b>
+            <Icon name="chevron_down" size={18} className="u-fold-mark" />
+          </summary>
+          {open ? <Detail a={a} concepts={concepts} onRead={onRead} onRetry={onRetry} /> : null}
+        </details>
+      </li>
+    );
+  }
 
-// 12-week mini sparkline — SVG polyline of the axis history (post-
-// normalization to 0-100). Silent if history too short to be meaningful.
-function AxisSparkline({ history }) {
-  if (!Array.isArray(history) || history.length < 2) return null;
-  const W = 220, H = 44, PAD = 4;
-  const scores = history.map(h => h.score);
-  const minV = Math.min(...scores, 0);
-  const maxV = Math.max(...scores, 100);
-  const span = Math.max(1, maxV - minV);
-  const step = (W - PAD * 2) / Math.max(1, history.length - 1);
-  const pts = history.map((h, i) => {
-    const x = PAD + i * step;
-    const y = PAD + (H - PAD * 2) * (1 - (h.score - minV) / span);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
-  const last = history[history.length - 1];
-  const lastX = PAD + (history.length - 1) * step;
-  const lastY = PAD + (H - PAD * 2) * (1 - (last.score - minV) / span);
-  return (
-    <div className="radar-detail-spark">
-      <div className="radar-detail-spark-head">
-        <span className="radar-detail-spark-label">Historique · {history.length} points</span>
-        <span className="radar-detail-spark-range">{history[0].date.slice(5)} → {last.date.slice(5)}</span>
-      </div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="radar-detail-spark-svg" preserveAspectRatio="none">
-        <polyline points={pts.join(" ")} fill="none" stroke="var(--brand)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={lastX} cy={lastY} r="2.5" fill="var(--brand)" />
-      </svg>
-    </div>
-  );
-}
+  // ── L'onglet ──────────────────────────────────────────────────────────
+  const rowOf = (id) => document.querySelector(`.radar-axis[data-axis="${CSS.escape(id)}"]`);
+  const heightOf = (id) => rowOf(id).getBoundingClientRect().top;
 
-function AxisDetail({ axis, onClose }) {
-  const trend = axis.delta_30d > 0 ? "up" : axis.delta_30d < 0 ? "down" : "flat";
-  const gap = axis.target - axis.score;
-  return (
-    <div className="radar-detail">
-      <button className="radar-detail-close" onClick={onClose}>← Retour à la liste</button>
-      <div className="section-kicker">Axe sélectionné</div>
-      <h3 className="radar-detail-title">{axis.label}</h3>
-      <div className="radar-detail-score-wrap">
-        <span className="radar-detail-score">{axis.score}</span>
-        <span className="radar-detail-score-unit">/100</span>
-        <span className={`radar-detail-level radar-detail-level--${axis.level.toLowerCase().split(" ")[0].replace("é","e")}`}>{axis.level}</span>
-      </div>
-      <div className="radar-detail-progress">
-        <span className="radar-detail-progress-track" />
-        <span className="radar-detail-progress-target" style={{ left: `${axis.target}%` }} />
-        <span className="radar-detail-progress-fill" style={{ width: `${axis.score}%` }} />
-      </div>
-      <div className="radar-detail-progress-legend">
-        <span>0</span>
-        <span>Cible {axis.target}</span>
-        <span>100</span>
-      </div>
-      <div className="radar-detail-stats">
-        <div>
-          <span className="radar-detail-stat-label">Sur 30j</span>
-          <span className={`radar-detail-stat-val radar-detail-stat-val--${trend}`}>
-            {axis.delta_30d > 0 ? `+${axis.delta_30d}` : axis.delta_30d} pts
-          </span>
-        </div>
-        <div>
-          <span className="radar-detail-stat-label">À la cible</span>
-          <span className="radar-detail-stat-val">
-            {gap > 0 ? `+${gap} pts` : "Atteint"}
-          </span>
-        </div>
-      </div>
-      <AxisSparkline history={axis.history_12w} />
-    </div>
-  );
-}
+  function PanelRadar({ onNavigate }) {
+    const built = window.APPRENTISSAGE_DATA.radar, raw = window.__COCKPIT_RAW.radarRows;
+    const { axes, mean } = useMemo(() => readAxes(built, raw), [built, raw]);
+    const rows = useMemo(() => [...axes].sort((a, b) => a.score - b.score), [axes]);
+    // null : tout est refermé. Tant que rien n'est choisi, le plus bas est
+    // ouvert : c'est là qu'il y a le plus à faire.
+    const [choice, setChoice] = useKept("radar.open");
+    const open = choice === null || rows.some((a) => a.id === choice) ? choice : rows.length ? rows[0].id : null;
+    const [concepts, setConcepts] = useState(null), [tries, setTries] = useState(0);
+    const after = useRef(null);   // à faire une fois l'axe ouvert ou refermé
 
-window.PanelRadar = PanelRadar;
+    const choose = (id, then) => { after.current = then; setChoice(id); };
+    // Ouvrir un axe referme l'autre : la ligne touchée reste sous le doigt.
+    const toggle = (id) => { const top = heightOf(id); choose(id === open ? null : id, () => { scroller().scrollTop += heightOf(id) - top; }); };
+    // Choisi sur le cadran, l'axe est plus bas sur le téléphone : on y va.
+    const bring = (id) => rowOf(id).scrollIntoView({ block: "nearest", behavior: glide() });
+    const pick = (id) => { if (id === open) bring(id); else choose(id, () => bring(id)); };
+    const read = (slug) => onNavigate("wiki", "lien", { wikiSlug: slug });
+    useLayoutEffect(() => { const run = after.current; after.current = null; if (run) run(); }, [open]);
+
+    // Le wiki en bref, lu au démarrage ; relu ici si cette lecture a échoué.
+    useEffect(() => {
+      let gone = false;
+      window.cockpitDataLoader.T2.wiki_terms().catch(() => false).then((list) => { if (!gone) setConcepts(list); });
+      return () => { gone = true; };
+    }, [tries]);
+
+    if (!axes.length) {
+      return (
+        <Page className="radar">
+          <Band>
+            <Head title="Radar compétences" meta="Aucun axe noté pour l'instant" />
+            <Empty icon="radar" title="Le radar se dessine à la première note" />
+          </Band>
+        </Page>
+      );
+    }
+
+    // Des cibles différentes n'ont plus de chiffre commun : leur trait suffit.
+    const targets = [...new Set(axes.map((a) => a.target))], common = targets.length === 1 ? ` ${targets[0]}` : "";
+    return (
+      <Page className="radar is-split">
+        <Band>
+          <Head title="Radar compétences" meta={news(axes)} />
+          {/* Il faut trois axes pour dessiner une forme. */}
+          {axes.length > 2 ? (
+            <Glass label="Cadran" className="radar-glass">
+              <p className="radar-mean">Moyenne <b>{fmt.n(mean)}</b></p>
+              <Dial axes={axes} open={open} onPick={pick} />
+              <Legend className="radar-legend" items={[{ key: "now", label: "Niveau", series: "serie-1" }, { key: "target", label: `Cible${common}` }]} />
+            </Glass>
+          ) : null}
+        </Band>
+        <Band on="paper">
+          <Section title="Du plus bas au plus haut">
+            <ul className="radar-axes">
+              {rows.map((a, i) => <Axis key={a.id} a={a} open={a.id === open} aim={i || !common ? null : `cible${common}`} concepts={concepts} onToggle={toggle} onRead={read} onRetry={() => { setConcepts(null); setTries((n) => n + 1); }} />)}
+            </ul>
+          </Section>
+        </Band>
+      </Page>
+    );
+  }
+
+  window.PanelRadar = PanelRadar;
+})();

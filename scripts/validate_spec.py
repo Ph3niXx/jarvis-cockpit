@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-Valide jarvis/spec.json :
-- Structure conforme au schéma
-- IDs uniques par phase et globalement
-- depends_on référencent des features qui existent
-- progress cohérent avec status (done => 100, backlog => 0)
-- Dates ISO valides
-- Synchro des onglets : les ids de la sidebar (cockpit/nav.js), les dom_id
-  des entrées actives (status différent de "archived") de docs/specs/index.json
-  et les ids de jarvis/spec.json::cockpit_tabs forment le même ensemble
+Valide jarvis/spec.json, le catalogue des onglets lu par Jarvis Lab :
+- structure et rythmes conformes, ids uniques
+- mêmes onglets dans la sidebar (cockpit/nav.js), dans l'index des specs
+  (docs/specs/index.json, dom_id des entrées actives) et dans le catalogue
+- même nom et même groupe que la sidebar, dans la fiche, l'index et le catalogue
+- description et tables recopiées de la fiche de l'onglet (docs/specs/tab-*.md) :
+  la phrase « > » qui l'ouvre, et la première colonne de ses sources de données
+- date de l'index égale à celle de la section « Dernière MAJ » de la fiche
 
-Exit code 0 si tout est OK, 1 sinon.
+    python scripts/validate_spec.py          contrôle, code 1 au premier écart
+    python scripts/validate_spec.py --fix    recopie la sidebar et les fiches dans le catalogue et l'index
 """
 import json
 import re
@@ -20,32 +20,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).parent.parent
 SPEC_PATH = REPO_ROOT / "jarvis" / "spec.json"
-INDEX_PATH = REPO_ROOT / "docs" / "specs" / "index.json"
+SPECS_DIR = REPO_ROOT / "docs" / "specs"
+INDEX_PATH = SPECS_DIR / "index.json"
 NAV_PATH = REPO_ROOT / "cockpit" / "nav.js"
 
-VALID_PHASE_STATUS = {"done", "in_progress", "backlog", "blocked"}
-VALID_FEATURE_STATUS = {"done", "in_progress", "backlog", "blocked"}
-VALID_SCOPE = {"perso", "pro"}
-VALID_TAB_FREQUENCY = {"realtime", "daily", "weekly", "manual", "mixed"}
-
-REQUIRED_FEATURE_FIELDS = {
-    "id", "name", "status", "scope", "progress",
-    "description", "implementation", "depends_on", "updated_at"
-}
-REQUIRED_IMPL_FIELDS = {"files", "dependencies", "key_decisions"}
-REQUIRED_PHASE_FIELDS = {"id", "name", "status", "order", "features"}
-REQUIRED_TAB_FIELDS = {"id", "label", "description", "data_sources", "frequency", "panel_file"}
-REQUIRED_TAB_GROUP_FIELDS = {"id", "label", "tabs"}
+RHYTHMS = {"realtime", "daily", "weekly", "manual", "mixed"}
+TAB_FIELDS = {"id", "label", "description", "data_sources", "frequency", "panel_file"}
+GROUP_FIELDS = {"id", "label", "tabs"}
 
 
-def fail(errors: list[str]) -> None:
-    print("❌ Validation failed:\n")
-    for e in errors:
-        print(f"  - {e}")
-    sys.exit(1)
-
-
-def is_iso_date(s: str) -> bool:
+def is_iso_date(s: object) -> bool:
     try:
         date.fromisoformat(s)
         return True
@@ -53,150 +37,44 @@ def is_iso_date(s: str) -> bool:
         return False
 
 
+def catalogue(spec: dict) -> list[dict]:
+    """Les onglets du catalogue, à plat ; ce qui est mal formé est signalé par validate."""
+    ctabs = spec.get("cockpit_tabs")
+    groups = ctabs.get("groups") if isinstance(ctabs, dict) else None
+    tabs = []
+    for group in groups if isinstance(groups, list) else []:
+        inner = group.get("tabs") if isinstance(group, dict) else None
+        tabs += [t for t in inner if isinstance(t, dict)] if isinstance(inner, list) else []
+    return tabs
+
+
 def validate(spec: dict) -> list[str]:
     errors = []
-
-    # Meta
-    if "meta" not in spec:
-        errors.append("Missing 'meta'")
-    else:
-        for k in ("version", "updated_at"):
-            if k not in spec["meta"]:
-                errors.append(f"Missing meta.{k}")
-        if "updated_at" in spec["meta"] and not is_iso_date(spec["meta"]["updated_at"]):
-            errors.append(f"meta.updated_at is not ISO date: {spec['meta']['updated_at']}")
-
-    # Phases
-    if "phases" not in spec or not isinstance(spec["phases"], list):
-        errors.append("Missing or invalid 'phases' array")
-        return errors
-
-    phase_ids = set()
-    all_feature_refs = set()  # "phase-id.feature-id"
-    orders_seen = []
-
-    for i, phase in enumerate(spec["phases"]):
-        prefix = f"phases[{i}]"
-        missing = REQUIRED_PHASE_FIELDS - phase.keys()
-        if missing:
-            errors.append(f"{prefix} missing fields: {missing}")
+    if not is_iso_date((spec.get("meta") or {}).get("updated_at")):
+        errors.append("meta.updated_at : date ISO attendue")
+    groups = (spec.get("cockpit_tabs") or {}).get("groups")
+    if not isinstance(groups, list) or not groups:
+        return errors + ["cockpit_tabs.groups : liste attendue"]
+    seen = set()
+    for gi, group in enumerate(groups):
+        where = f"cockpit_tabs.groups[{gi}]"
+        missing = GROUP_FIELDS - set(group) if isinstance(group, dict) else GROUP_FIELDS
+        if missing or not isinstance(group["tabs"], list):
+            errors.append(f"{where} : il manque {', '.join(sorted(missing)) or 'une liste tabs'}")
             continue
-
-        if phase["id"] in phase_ids:
-            errors.append(f"{prefix} duplicate phase id: {phase['id']}")
-        phase_ids.add(phase["id"])
-
-        if phase["status"] not in VALID_PHASE_STATUS:
-            errors.append(f"{prefix} invalid status: {phase['status']}")
-
-        if not isinstance(phase["order"], int):
-            errors.append(f"{prefix} order must be int")
-        else:
-            orders_seen.append(phase["order"])
-
-        feature_ids_in_phase = set()
-        for j, feat in enumerate(phase.get("features", [])):
-            fprefix = f"{prefix}.features[{j}]"
-            missing_f = REQUIRED_FEATURE_FIELDS - feat.keys()
-            if missing_f:
-                errors.append(f"{fprefix} missing fields: {missing_f}")
+        for ti, tab in enumerate(group["tabs"]):
+            at = f"{where}.tabs[{ti}]"
+            missing = TAB_FIELDS - set(tab) if isinstance(tab, dict) else TAB_FIELDS
+            if missing:
+                errors.append(f"{at} : il manque {', '.join(sorted(missing))}")
                 continue
-
-            if feat["id"] in feature_ids_in_phase:
-                errors.append(f"{fprefix} duplicate feature id in phase: {feat['id']}")
-            feature_ids_in_phase.add(feat["id"])
-            all_feature_refs.add(f"{phase['id']}.{feat['id']}")
-
-            if feat["status"] not in VALID_FEATURE_STATUS:
-                errors.append(f"{fprefix} invalid status: {feat['status']}")
-            if feat["scope"] not in VALID_SCOPE:
-                errors.append(f"{fprefix} invalid scope: {feat['scope']}")
-
-            if not isinstance(feat["progress"], int) or not (0 <= feat["progress"] <= 100):
-                errors.append(f"{fprefix} progress must be int 0-100")
-            else:
-                if feat["status"] == "done" and feat["progress"] != 100:
-                    errors.append(f"{fprefix} status=done but progress={feat['progress']}")
-                if feat["status"] == "backlog" and feat["progress"] != 0:
-                    errors.append(f"{fprefix} status=backlog but progress={feat['progress']}")
-
-            # Implementation block
-            impl = feat.get("implementation", {})
-            missing_impl = REQUIRED_IMPL_FIELDS - impl.keys()
-            if missing_impl:
-                errors.append(f"{fprefix}.implementation missing: {missing_impl}")
-            for key in ("files", "dependencies", "key_decisions"):
-                if key in impl and not isinstance(impl[key], list):
-                    errors.append(f"{fprefix}.implementation.{key} must be array")
-
-            if not is_iso_date(feat.get("updated_at", "")):
-                errors.append(f"{fprefix}.updated_at invalid ISO date")
-
-            if not isinstance(feat.get("depends_on", []), list):
-                errors.append(f"{fprefix}.depends_on must be array")
-
-    # Phase orders unique
-    if len(orders_seen) != len(set(orders_seen)):
-        errors.append(f"Duplicate phase orders: {orders_seen}")
-
-    # Dependency integrity
-    for phase in spec["phases"]:
-        for feat in phase.get("features", []):
-            for dep in feat.get("depends_on", []):
-                if dep not in all_feature_refs:
-                    errors.append(
-                        f"{phase['id']}.{feat['id']} depends_on unknown ref: '{dep}'"
-                    )
-
-    # Optional: cockpit_tabs catalog
-    ctabs = spec.get("cockpit_tabs")
-    if ctabs is not None:
-        if not isinstance(ctabs, dict):
-            errors.append("cockpit_tabs must be an object")
-        else:
-            groups = ctabs.get("groups")
-            if not isinstance(groups, list):
-                errors.append("cockpit_tabs.groups must be a list")
-            else:
-                tab_ids_seen = set()
-                group_ids_seen = set()
-                for gi, group in enumerate(groups):
-                    gprefix = f"cockpit_tabs.groups[{gi}]"
-                    if not isinstance(group, dict):
-                        errors.append(f"{gprefix} must be an object")
-                        continue
-                    missing_g = REQUIRED_TAB_GROUP_FIELDS - group.keys()
-                    if missing_g:
-                        errors.append(f"{gprefix} missing fields: {missing_g}")
-                        continue
-                    if group["id"] in group_ids_seen:
-                        errors.append(f"{gprefix} duplicate group id: {group['id']}")
-                    group_ids_seen.add(group["id"])
-                    if not isinstance(group["tabs"], list):
-                        errors.append(f"{gprefix}.tabs must be a list")
-                        continue
-                    for ti, tab in enumerate(group["tabs"]):
-                        tprefix = f"{gprefix}.tabs[{ti}]"
-                        if not isinstance(tab, dict):
-                            errors.append(f"{tprefix} must be an object")
-                            continue
-                        missing_t = REQUIRED_TAB_FIELDS - tab.keys()
-                        if missing_t:
-                            errors.append(f"{tprefix} missing fields: {missing_t}")
-                            continue
-                        if tab["id"] in tab_ids_seen:
-                            errors.append(f"{tprefix} duplicate tab id: {tab['id']}")
-                        tab_ids_seen.add(tab["id"])
-                        if tab["frequency"] not in VALID_TAB_FREQUENCY:
-                            errors.append(
-                                f"{tprefix} invalid frequency: {tab['frequency']} "
-                                f"(must be one of {sorted(VALID_TAB_FREQUENCY)})"
-                            )
-                        if not isinstance(tab["data_sources"], list):
-                            errors.append(f"{tprefix}.data_sources must be a list")
-                        elif not tab["data_sources"]:
-                            errors.append(f"{tprefix}.data_sources is empty")
-
+            if tab["id"] in seen:
+                errors.append(f"{at} : onglet « {tab['id']} » en double")
+            seen.add(tab["id"])
+            if tab["frequency"] not in RHYTHMS:
+                errors.append(f"{at}.frequency : « {tab['frequency']} » pas dans {sorted(RHYTHMS)}")
+            if not isinstance(tab["data_sources"], list) or not tab["data_sources"]:
+                errors.append(f"{at}.data_sources : liste non vide attendue")
     return errors
 
 
@@ -244,17 +122,16 @@ def read_nav_ids(nav_path: Path) -> list[str] | None:
     return re.findall(r"\{\s*id\s*:\s*[\"']([^\"']+)[\"']", src[start:])
 
 
-def spec_tab_ids(spec: dict) -> list[str]:
-    """Ids de jarvis/spec.json::cockpit_tabs (les erreurs de structure sont signalées par validate)."""
-    ctabs = spec.get("cockpit_tabs")
-    groups = ctabs.get("groups") if isinstance(ctabs, dict) else None
-    ids = []
-    for group in groups if isinstance(groups, list) else []:
-        tabs = group.get("tabs") if isinstance(group, dict) else None
-        for tab in tabs if isinstance(tabs, list) else []:
-            if isinstance(tab, dict) and isinstance(tab.get("id"), str):
-                ids.append(tab["id"])
-    return ids
+def read_nav(nav_path: Path = NAV_PATH) -> dict[str, tuple[str, str]]:
+    """{ id: (nom, groupe) } de chaque onglet de window.COCKPIT_NAV."""
+    src = strip_js_comments(nav_path.read_text(encoding="utf-8"))
+    tabs, group = {}, ""
+    for found in re.finditer(r"""\bgroup\s*:\s*"([^"]*)"|\{\s*id\s*:\s*"([^"]+)"\s*,\s*label\s*:\s*"([^"]*)\"""", src[src.find("window.COCKPIT_NAV"):]):
+        if found.group(2):
+            tabs[found.group(2)] = (found.group(3), group)
+        else:
+            group = found.group(1)
+    return tabs
 
 
 def compare_to_nav(label: str, ids: list[str], nav_ids: list[str], hint_extra: str, hint_missing: str) -> list[str]:
@@ -268,91 +145,157 @@ def compare_to_nav(label: str, ids: list[str], nav_ids: list[str], hint_extra: s
     return errors
 
 
-def validate_tab_sync(spec: dict, index_path: Path = INDEX_PATH, nav_path: Path = NAV_PATH) -> tuple[list[str], int]:
-    """Compare les onglets de la sidebar, de l'index des specs et du catalogue spec.json.
-
-    cockpit/nav.js est la référence : un onglet retiré y disparaît, son entrée
-    d'index passe au statut "archived" et il sort de cockpit_tabs. Renvoie les
-    erreurs et le nombre d'onglets de la sidebar.
-    """
-    errors = []
-    if not nav_path.exists():
-        return [f"Synchro des onglets impossible : {nav_path.name} introuvable ({nav_path})"], 0
-    nav_ids = read_nav_ids(nav_path)
-    if not nav_ids:
-        return ["cockpit/nav.js : aucun onglet lu dans window.COCKPIT_NAV (format inattendu ?), synchro des onglets impossible"], 0
-    dup_nav = sorted({i for i in nav_ids if nav_ids.count(i) > 1})
-    if dup_nav:
-        errors.append(f"cockpit/nav.js : id(s) en double : {', '.join(dup_nav)}")
-
+def read_index(index_path: Path = INDEX_PATH) -> tuple[dict[str, str], list[str]]:
+    """{ dom_id: slug } des entrées actives de docs/specs/index.json, et les écarts trouvés."""
     try:
-        with open(index_path, encoding="utf-8") as f:
-            index = json.load(f)
+        index = json.loads(index_path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return errors + [f"Synchro des onglets impossible : docs/specs/index.json introuvable ({index_path})"], len(nav_ids)
+        return {}, [f"docs/specs/index.json introuvable ({index_path})"]
     except json.JSONDecodeError as e:
-        return errors + [f"docs/specs/index.json : JSON invalide ({e})"], len(nav_ids)
+        return {}, [f"docs/specs/index.json : JSON invalide ({e})"]
     entries = index.get("tabs") if isinstance(index, dict) else None
     if not isinstance(entries, list):
-        return errors + ["docs/specs/index.json : liste 'tabs' absente"], len(nav_ids)
-
-    active = []
+        return {}, ["docs/specs/index.json : liste 'tabs' absente"]
+    slugs, errors = {}, []
     for k, entry in enumerate(entries):
         if not isinstance(entry, dict):
             errors.append(f"docs/specs/index.json : tabs[{k}] n'est pas un objet")
-            continue
-        if entry.get("status") == "archived":
-            continue
-        dom_id = entry.get("dom_id")
-        if not isinstance(dom_id, str) or not dom_id:
-            errors.append(f"docs/specs/index.json : entrée active « {entry.get('slug', k)} » sans dom_id")
-            continue
-        active.append(dom_id)
-    dup_idx = sorted({i for i in active if active.count(i) > 1})
-    if dup_idx:
-        errors.append(f"docs/specs/index.json : dom_id en double parmi les entrées actives : {', '.join(dup_idx)}")
+        elif entry.get("status") != "archived":
+            dom_id = entry.get("dom_id")
+            if not isinstance(dom_id, str) or not dom_id:
+                errors.append(f"docs/specs/index.json : entrée active « {entry.get('slug', k)} » sans dom_id")
+            elif dom_id in slugs:
+                errors.append(f"docs/specs/index.json : dom_id « {dom_id} » en double parmi les entrées actives")
+            else:
+                slugs[dom_id] = entry.get("slug") or dom_id
+    return slugs, errors
 
+
+def validate_tab_sync(spec: dict, index_path: Path = INDEX_PATH, nav_path: Path = NAV_PATH) -> tuple[list[str], int]:
+    """cockpit/nav.js est la référence : un onglet retiré y disparaît, son entrée d'index
+    passe au statut "archived" et il sort du catalogue. Rend les écarts et le nombre d'onglets."""
+    nav_ids = read_nav_ids(nav_path) if nav_path.exists() else None
+    if not nav_ids:
+        return [f"aucun onglet lu dans window.COCKPIT_NAV ({nav_path}), synchro impossible"], 0
+    errors = []
+    dup = sorted({i for i in nav_ids if nav_ids.count(i) > 1})
+    if dup:
+        errors.append(f"cockpit/nav.js : id(s) en double : {', '.join(dup)}")
+    slugs, index_errors = read_index(index_path)
+    errors += index_errors
+    if slugs:
+        errors += compare_to_nav(
+            "docs/specs/index.json (entrées actives, dom_id)", list(slugs), nav_ids,
+            "onglet retiré : passer son entrée au statut \"archived\"",
+            "ajouter une entrée active dont le dom_id est l'id de nav.js",
+        )
     errors += compare_to_nav(
-        "docs/specs/index.json (entrées actives, dom_id)", active, nav_ids,
-        "onglet retiré : passer son entrée au statut \"archived\"",
-        "ajouter une entrée active dont le dom_id est l'id de nav.js",
-    )
-    errors += compare_to_nav(
-        "jarvis/spec.json (cockpit_tabs)", spec_tab_ids(spec), nav_ids,
+        "jarvis/spec.json (cockpit_tabs)", [t.get("id") for t in catalogue(spec) if t.get("id")], nav_ids,
         "onglet retiré : le sortir de cockpit_tabs",
         "ajouter l'onglet dans cockpit_tabs.groups[].tabs",
     )
     return errors, len(nav_ids)
 
 
-def main() -> None:
-    if not SPEC_PATH.exists():
-        fail([f"Spec file not found: {SPEC_PATH}"])
+def read_sheet(path: Path) -> tuple[str | None, list[str]]:
+    """La phrase qui ouvre une fiche (`> …`), et les tables de sa section « sources de données »."""
+    text = path.read_text(encoding="utf-8")
+    opening = re.search(r"^> (.+)$", text, re.M)
+    section = re.search(r"^## [^\n]*sources de données[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    tables = []
+    for row in re.findall(r"^\|([^|\n]+)\|", section.group(1), re.M) if section else []:
+        tables += [t for t in re.findall(r"`([a-z_][a-z0-9_]*)`", row) if t not in tables]
+    return (opening.group(1).strip() if opening else None), tables
 
+
+def sync_sheets(spec: dict, fix: bool = False, specs_dir: Path = SPECS_DIR, index_path: Path = INDEX_PATH) -> list[str]:
+    """Écarts entre le catalogue et les fiches ; `fix` les corrige dans `spec` et rend une liste vide."""
+    slugs, _ = read_index(index_path)
+    errors = []
+    for tab in catalogue(spec):
+        path = specs_dir / f"tab-{slugs.get(tab.get('id'), tab.get('id'))}.md"
+        if not path.exists():
+            errors.append(f"{tab.get('id')} : fiche {path.name} introuvable")
+            continue
+        opening, tables = read_sheet(path)
+        if not opening:
+            errors.append(f"{path.name} : pas de phrase d'ouverture (« > … ») sous le titre")
+            continue
+        for field, value in (("description", opening), ("data_sources", tables)):
+            if value and tab.get(field) != value:
+                if fix:
+                    tab[field] = value
+                else:
+                    errors.append(f"jarvis/spec.json, onglet « {tab['id']} » : {field} ne reprend plus {path.name} (python scripts/validate_spec.py --fix)")
+    return errors
+
+
+def sync_names(spec: dict, index: dict, fix: bool = False, specs_dir: Path = SPECS_DIR, nav_path: Path = NAV_PATH) -> list[str]:
+    """Nom, groupe et date de chaque onglet, d'un fichier à l'autre ; `fix` corrige `spec` et `index`."""
+    nav, errors = read_nav(nav_path), []
+
+    def same(where: str, holder: dict, field: str, value: str) -> None:
+        if holder.get(field) == value:
+            return
+        if fix:
+            holder[field] = value
+        else:
+            errors.append(f"{where} : {field} « {holder.get(field)} » au lieu de « {value} » (python scripts/validate_spec.py --fix)")
+
+    for group in (spec.get("cockpit_tabs") or {}).get("groups") or []:
+        for tab in group.get("tabs") or []:
+            label, home = nav.get(tab.get("id"), (None, None))
+            if label:
+                same(f"jarvis/spec.json, onglet « {tab['id']} »", tab, "label", label)
+                if group.get("label") != home:
+                    errors.append(f"jarvis/spec.json, onglet « {tab['id']} » : rangé dans « {group.get('label')} » au lieu de « {home} »")
+    for entry in index.get("tabs") or []:
+        label, home = nav.get(entry.get("dom_id"), (None, None))
+        path = specs_dir / f"tab-{entry.get('slug')}.md"
+        if not label or entry.get("status") == "archived" or not path.exists():
+            continue
+        where, text = f"docs/specs/index.json, « {entry['slug']} »", path.read_text(encoding="utf-8")
+        same(where, entry, "title", label)
+        same(where, entry, "group", home)
+        title = re.match(r"# (.+)", text)
+        if not title or title.group(1).strip() != label:
+            errors.append(f"{path.name} : titre « {title.group(1).strip() if title else ''} » au lieu de « {label} »")
+        dated = re.search(r"^## Dernière MAJ\n+\W*(\d{4}-\d{2}-\d{2})", text, re.M)
+        if not dated:
+            errors.append(f"{path.name} : pas de date sous « ## Dernière MAJ »")
+        else:
+            same(where, entry, "last_updated", dated.group(1))
+    return errors
+
+
+def main(argv: list[str]) -> int:
     try:
-        with open(SPEC_PATH, encoding="utf-8") as f:
-            spec = json.load(f)
-    except json.JSONDecodeError as e:
-        fail([f"Invalid JSON: {e}"])
-
-    errors = validate(spec)
-    sync_errors, n_nav_tabs = validate_tab_sync(spec)
+        spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError) as e:
+        print(f"❌ {SPEC_PATH} illisible : {e}")
+        return 1
+    fix = "--fix" in argv
+    errors = sync_sheets(spec, fix=fix)
+    try:
+        index = json.loads(INDEX_PATH.read_text(encoding="utf-8"))
+        errors += sync_names(spec, index, fix=fix)
+    except (FileNotFoundError, json.JSONDecodeError):
+        index = None   # read_index le dit plus bas
+    if fix:
+        for path, data in ((SPEC_PATH, spec), (INDEX_PATH, index)):
+            if data is not None:
+                path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    errors += validate(spec)
+    sync_errors, n = validate_tab_sync(spec)
     errors += sync_errors
     if errors:
-        fail(errors)
-
-    # Summary
-    n_phases = len(spec["phases"])
-    n_features = sum(len(p.get("features", [])) for p in spec["phases"])
-    summary = f"✅ spec.json valid — {n_phases} phases, {n_features} features"
-    ctabs = spec.get("cockpit_tabs")
-    if ctabs and isinstance(ctabs, dict):
-        groups = ctabs.get("groups") or []
-        n_tabs = sum(len(g.get("tabs", [])) for g in groups)
-        summary += f", {len(groups)} cockpit groups, {n_tabs} cockpit tabs"
-    summary += f" ; synchro onglets OK ({n_nav_tabs} ids identiques dans nav.js, index.json et spec.json)"
-    print(summary)
+        print("❌ Catalogue des onglets :\n")
+        for e in errors:
+            print(f"  - {e}")
+        return 1
+    print(f"✅ {n} onglets : mêmes ids, noms et dates dans nav.js, index.json, spec.json et les fiches")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))

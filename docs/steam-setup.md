@@ -1,73 +1,38 @@
-# Steam Integration — Setup Guide
+# Relier Steam
 
-## Prerequisites
+Steam donne ta bibliothèque et tes heures de jeu à l'onglet Mes jeux. Tout se règle dans un navigateur, sur le PC ou le téléphone.
 
-1. Un compte Steam avec un profil **public** (Settings > Privacy > Game details: Public)
-2. Une Steam Web API Key
+## Remettre en marche
 
-## Step 1 — Get your API key
+Ouvre le dernier passage de la collecte (dans Santé, fiche Steam). Trois cas :
 
-1. Va sur https://steamcommunity.com/dev/apikey
-2. Enregistre un nom de domaine (n'importe lequel, ex: `localhost`)
-3. Note ta **Key**
+- **Le passage est vert, mais plus rien n'arrive.** Le journal dit `No games returned` : ton profil Steam est repassé en privé. Sur Steam, ouvre ton profil, « Modifier le profil », puis les paramètres de confidentialité. Mets « Mon profil » et « Détails des jeux » sur Public.
+- **Le passage est rouge, avec `Steam a répondu 401` ou `403`.** Steam refuse sans doute la clé. Copie celle qu'affiche https://steamcommunity.com/dev/apikey, ou demandes-en une nouvelle, puis remplace la valeur de `STEAM_API_KEY` sur GitHub, dans [Settings > Secrets and variables > Actions](https://github.com/Ph3niXx/jarvis-cockpit/settings/secrets/actions).
+- **Le dernier passage date de plusieurs jours.** GitHub coupe une collecte planifiée quand le dépôt est resté 60 jours sans activité. Ouvre la [page de la collecte](https://github.com/Ph3niXx/jarvis-cockpit/actions/workflows/steam-sync.yml) et clique sur **Enable workflow**.
 
-## Step 2 — Find your Steam ID (64-bit)
+Ensuite, relance : sur la [page de la collecte](https://github.com/Ph3niXx/jarvis-cockpit/actions/workflows/steam-sync.yml), clique sur **Run workflow**, puis valide. Compte trois minutes. Dans Mes jeux, la phrase sous le titre ne dit plus que le relevé est arrêté. Santé ne change qu'à son prochain contrôle, une fois par jour.
 
-1. Va sur https://steamid.io/
-2. Entre ton profil Steam URL ou vanity name
-3. Note le **steamID64** (nombre de 17 chiffres, ex: `76561198012345678`)
+Le total d'heures de chaque jeu est juste tout de suite. Le temps joué jour par jour, lui, reprend le lendemain : celui des jours manqués est perdu.
 
-## Step 3 — Ensure profile is public
+## Première installation
 
-1. Steam > Settings > Privacy Settings
-2. **Game details** doit être sur **Public**
-3. Sans ça, l'API retourne une liste vide
+1. Rends publics ton profil et le détail de tes jeux, comme dans le premier cas ci-dessus.
+2. Demande une clé sur https://steamcommunity.com/dev/apikey. Le nom de domaine demandé n'a pas d'importance : `localhost` convient.
+3. Trouve ton identifiant sur https://steamid.io/ : colle l'adresse de ton profil et note le steamID64, un nombre de 17 chiffres.
+4. Sur GitHub, dans [Settings > Secrets and variables > Actions](https://github.com/Ph3niXx/jarvis-cockpit/settings/secrets/actions), crée deux secrets : `STEAM_API_KEY` avec la clé, `STEAM_ID` avec le steamID64. `SUPABASE_URL` et `SUPABASE_SERVICE_KEY` y sont déjà.
+5. Lance la collecte, comme ci-dessus. Le premier passage relève toute la bibliothèque ; le temps joué par jour commence au deuxième, le lendemain.
 
-## Step 4 — Add GitHub Secrets
+Tous les secrets du cockpit sont dans [Clés et secrets](secrets.md).
 
-Go to **Settings > Secrets and variables > Actions** :
+## Si ça ne marche pas
 
-| Secret | Value |
-|---|---|
-| `STEAM_API_KEY` | Ta clé API Steam |
-| `STEAM_ID` | Ton Steam ID 64-bit |
+- **`No games returned`, alors que tout est public** : `STEAM_ID` n'est sans doute pas le bon. Il faut le steamID64, pas le pseudo.
+- **Les jeux arrivent, mais toutes les heures sont à zéro** : dans les paramètres de confidentialité de Steam, vérifie que ton temps de jeu total n'est pas gardé privé.
+- **`Missing required environment variable`** : le secret nommé juste après manque sur GitHub.
+- **`No yesterday snapshot`** : c'est normal au premier passage et après une coupure. Le temps d'un jour se calcule par différence avec la veille.
+- **Il manque des genres ou des dates de sortie** : la collecte complète vingt jeux au plus par passage, et seulement ceux lancés ces deux dernières semaines.
+- **Aucun succès ne s'affiche** : ils ne sont relevés que pour les jeux lancés ces deux dernières semaines. La fin du journal compte ceux qui n'ont rien rendu, avec la raison de Steam. `Profile is not public` se règle comme dans le premier cas ci-dessus ; un jeu sans succès y figure aussi, et c'est normal.
 
-`SUPABASE_URL` et `SUPABASE_SERVICE_KEY` sont déjà configurés.
+## Bon à savoir
 
-## Step 5 — First run
-
-Déclenche manuellement : **Actions > "Steam — Gaming Sync" > Run workflow**
-
-Le premier run snapshot toute ta bibliothèque. Les stats quotidiennes seront disponibles dès le 2ème run (delta vs la veille).
-
-## Step 6 — Verify
-
-```sql
--- Snapshot bibliothèque
-SELECT count(*) as games, max(snapshot_date) as latest FROM steam_games_snapshot;
-
--- Top jeux par temps de jeu
-SELECT name, playtime_forever_minutes / 60 as hours
-FROM steam_games_snapshot
-WHERE snapshot_date = CURRENT_DATE
-ORDER BY playtime_forever_minutes DESC LIMIT 10;
-
--- Stats quotidiennes
-SELECT * FROM gaming_stats_daily ORDER BY stat_date DESC LIMIT 7;
-
--- Achievements récents
-SELECT a.achievement_name, d.name as game, a.unlocked_at
-FROM steam_achievements a
-JOIN steam_game_details d ON a.appid = d.appid
-ORDER BY a.unlocked_at DESC LIMIT 10;
-```
-
-## Schedule
-
-- **Quotidien 5:30 UTC** : snapshot bibliothèque + stats + enrichissement
-- **Lundi** : achievements en plus (ou `--force` pour forcer)
-
-## Rate limits
-
-- Steam Web API : 100k req/jour (aucun risque de dépassement)
-- Store API : ~200 req/5min (le pipeline se limite à 20 enrichissements par run avec 300ms de délai)
+La collecte est prévue à 5 h 30 UTC, soit 7 h 30 à Paris l'été et 6 h 30 l'hiver. GitHub la lance plutôt en début d'après-midi. Santé donne l'alerte au bout de 30 heures sans relevé.

@@ -43,6 +43,8 @@ import requests
 from google import genai
 from google.genai import types as genai_types
 
+from pipelines.media_tracker_common import ask_gemini
+
 # ─── CONFIG ───────────────────────────────────────────────────────────────────
 
 GEMINI_API_KEY   = os.environ["GEMINI_API_KEY"]
@@ -144,7 +146,7 @@ RSS_FEEDS = [
     ("ENTSO-E News",         "https://www.entsoe.eu/rss/news.xml",                          "energy"),
 ]
 
-MAX_ARTICLES_PER_FEED = 4
+MAX_ARTICLES_PER_FEED = 4  # Ma semaine l'affiche : même valeur que PER_RUN dans cockpit/panel-week.jsx
 LOOKBACK_HOURS = 36  # 36h pour couvrir le week-end
 
 # feedparser.parse() n'a pas de délai : un serveur qui n'envoie jamais de
@@ -265,6 +267,10 @@ GEMINI_TIMEOUT_MS = 120_000  # par requête : un appel pendu ne bloque plus le j
 GEMINI_RETRY_DELAYS_S = (5, 15, 45)
 GEMINI_MAX_WAIT_S = 60        # plafond d'une attente, même si Gemini demande plus
 RETRYABLE_GEMINI_CODES = frozenset({429, 500, 502, 503, 504})
+# Refus définitifs : version d'API, clé ou modèle. Demain n'y changera rien, donc
+# le passage rougit au lieu d'avertir : depuis le 2026-11-06, un tel refus a coupé
+# les recherches web chaque jour sans que rien ne le dise.
+REFUSED_GEMINI_CODES = frozenset({400, 401, 403, 404})
 
 # Le job est borné à 15 min (daily_digest.yml). Passé 9 min de run, plus aucun
 # appel Gemini ne démarre et plus aucune attente n'est consentie : le verdict
@@ -279,66 +285,6 @@ class GeminiDeadline(RuntimeError):
 
 def gemini_time_left():
     return GEMINI_DEADLINE_S - (_time.monotonic() - _RUN_T0)
-
-
-# Google AI Studio n'expose pas la consommation par API publique : chaque appel
-# est journalisé ici pour que l'onglet Stacks montre l'usage réel
-# (table gemini_api_calls). Une nouvelle tentative est un appel de plus.
-
-def _gemini_usage(resp):
-    """Extract input/output/total tokens from a Gemini response, best-effort."""
-    try:
-        meta = getattr(resp, "usage_metadata", None)
-        if not meta:
-            return None, None, None
-        return (
-            getattr(meta, "prompt_token_count", None),
-            getattr(meta, "candidates_token_count", None),
-            getattr(meta, "total_token_count", None),
-        )
-    except Exception:
-        return None, None, None
-
-
-def _log_gemini_call(pipeline, step, model_name, prompt, response=None, error=None, latency_ms=None):
-    """Insert one row into gemini_api_calls. Never raises — logging must not break the pipeline."""
-    try:
-        status = "ok"
-        err_msg = None
-        err_str = str(error) if error else ""
-        if error is not None:
-            status = "rate_limit" if ("429" in err_str or "rate" in err_str.lower() or "quota" in err_str.lower()) else "error"
-            err_msg = err_str[:500]
-        input_tok = output_tok = total_tok = None
-        response_chars = None
-        if response is not None:
-            input_tok, output_tok, total_tok = _gemini_usage(response)
-            try:
-                response_chars = len((response.text or "")) if hasattr(response, "text") else None
-            except Exception:
-                response_chars = None
-        payload = {
-            "pipeline": pipeline,
-            "step": step,
-            "model": model_name,
-            "status": status,
-            "prompt_chars": len(prompt) if prompt else None,
-            "response_chars": response_chars,
-            "input_tokens": input_tok,
-            "output_tokens": output_tok,
-            "total_tokens": total_tok,
-            "latency_ms": latency_ms,
-            "error_message": err_msg,
-        }
-        requests.post(
-            f"{SUPABASE_URL}/rest/v1/gemini_api_calls",
-            headers=HEADERS,
-            json=payload,
-            timeout=5,
-        )
-    except Exception as e:
-        # Logging failures must never bubble up.
-        print(f"   [WARN] gemini_api_calls log failed: {e}")
 
 
 _genai_client = None
@@ -423,16 +369,9 @@ def call_gemini(prompt, *, pipeline, step, model_name=GEMINI_MODEL, use_groundin
     for attempt in range(attempts):
         if gemini_time_left() <= 0:
             raise GeminiDeadline(f"{step} : temps du run épuisé, appel Gemini non lancé")
-        t0 = _time.time()
         try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=prompt,
-                config=config,
-            )
+            return ask_gemini(client, SUPABASE_URL, HEADERS, pipeline, step, model_name, prompt, config=config)
         except Exception as e:
-            latency_ms = int((_time.time() - t0) * 1000)
-            _log_gemini_call(pipeline, step, model_name, prompt, error=e, latency_ms=latency_ms)
             if attempt + 1 >= attempts or not is_retryable_gemini_error(e):
                 raise
             wait = gemini_backoff(attempt, e, max_wait_s)
@@ -441,10 +380,6 @@ def call_gemini(prompt, *, pipeline, step, model_name=GEMINI_MODEL, use_groundin
             print(f"   … {step} : {short_error(e, 90)} ; nouvelle tentative dans "
                   f"{wait:.0f} s ({attempt + 2}/{attempts})")
             sleep(wait)
-            continue
-        latency_ms = int((_time.time() - t0) * 1000)
-        _log_gemini_call(pipeline, step, model_name, prompt, response=response, latency_ms=latency_ms)
-        return response
     raise RuntimeError("call_gemini : aucune tentative")  # inatteignable (attempts >= 1)
 
 
@@ -542,6 +477,17 @@ def http_status_kind(status):
     return KIND_DEAD
 
 
+def landing_status(feed):
+    """Code HTTP de la page d'arrivée. feedparser garde celui de la redirection : un
+    flux redirigé vers un 403 passerait pour mort au lieu d'indisponible."""
+    status = getattr(feed, "status", None)
+    if status not in (301, 302, 303, 307, 308) or feed.entries or not getattr(feed, "href", None):
+        return status
+    with requests.get(feed.href, headers={"User-Agent": feedparser.USER_AGENT},
+                      timeout=FEED_TIMEOUT_S, stream=True) as page:
+        return page.status_code
+
+
 def classify_feed(feed):
     """(raison, nature) quand un flux n'a rien rendu d'exploitable, None s'il va bien.
 
@@ -558,7 +504,10 @@ def classify_feed(feed):
         coupure réseau, flux valide mais vide (arXiv le week-end). Demain, il
         y a toutes les chances que ça reparte tout seul.
     """
-    status = getattr(feed, "status", None)
+    try:
+        status = landing_status(feed)
+    except requests.RequestException as exc:
+        return f"réseau ({short_text(exc)})", KIND_TRANSIENT
     if status is not None and status >= 400:
         return f"HTTP {status}", http_status_kind(status)
     if not feed.entries:
@@ -744,10 +693,10 @@ def pipeline_verdict(article_count, issues, known=None, failures=(), warnings=()
       - collecte sous MIN_ARTICLES ;
       - flux réellement mort (404, 410, XML invalide…) absent du socle ;
       - étape bloquante en échec (`failures`) : articles non sauvegardés,
-        compteurs du wiki ou signaux non écrits.
+        compteurs du wiki ou signaux non écrits, refus définitif de Gemini.
     Avertissement seulement : flux indisponible aujourd'hui (429, 5xx, délai,
-    0 entrée), étape non bloquante en échec (`warnings` : recherche web, brief,
-    RTE, fiches, mail).
+    0 entrée), étape non bloquante en échec passager (`warnings` : recherche
+    web, brief, RTE, fiches, mail).
     Information : une clé du socle qui reparle (un cliquet qui ne redescend
     jamais finit par tout autoriser).
     """
@@ -923,8 +872,11 @@ CONCEPT_KEYWORDS = {
     "serving": "Model serving",
     "guardrails": "Guardrails",
     "red teaming": "Red teaming",
+    # « evaluate » n'y est pas : tout article scientifique « evaluates » quelque chose.
     "eval": "Évaluation de modèles",
+    "evaluation": "Évaluation de modèles",
     "benchmark": "Benchmarks",
+    "benchmarking": "Benchmarks",
     "hallucination": "Hallucinations",
     "grounding": "Grounding",
 
@@ -1035,15 +987,15 @@ def concept_category(name):
         return "architecture"
     if any(k in name_lower for k in ["fine-tuning", "distillation", "quantis", "pruning"]):
         return "training"
-    if any(k in name_lower for k in ["agent", "function", "tool", "mcp", "langchain", "orchestr"]):
+    if any(k in name_lower for k in ["agent", "function", "tool", "mcp", "langchain", "langgraph", "llamaindex", "autogen", "crewai", "orchestr"]):
         return "agents"
-    if any(k in name_lower for k in ["mlops", "serving", "inference", "deploy"]):
+    if any(k in name_lower for k in ["mlops", "llmops", "serving", "inference", "deploy"]):
         return "deployment"
     if any(k in name_lower for k in ["act", "ethic", "guardrail", "red team", "hallucin"]):
         return "ethics"
     if any(k in name_lower for k in ["business", "model", "data flywheel", "synthetic"]):
         return "business"
-    if any(k in name_lower for k in ["maintenance", "grid", "energy", "jumeau", "flexib", "charge"]):
+    if any(k in name_lower for k in ["maintenance", "grid", "énerg", "stockage", "demand", "jumeau", "flexib", "charge"]):
         return "energy"
     if any(k in name_lower for k in ["code", "copilot", "cursor", "vibe"]):
         return "coding"
@@ -1194,8 +1146,9 @@ def refresh_week_signals(today=None):
     plus rien, et la semaine en cours est réécrite en entier avec la nouvelle
     méthode, y compris ses premiers jours comptés à l'ancienne (les lignes qui
     ne correspondent plus à aucun article sont retirées). Les semaines passées
-    gardent leurs comptes d'origine (sous-chaînes) : la série a une rupture le
-    2026-11-23. La tendance compare à la semaine précédente recomptée en mémoire
+    gardent leurs comptes d'origine (sous-chaînes) : la série a une rupture la
+    semaine où cette méthode arrive en production, tant qu'elles ne sont pas
+    recomptées. La tendance compare à la semaine précédente recomptée en mémoire
     avec la même méthode, sans la réécrire.
     """
     today = today or today_utc()
@@ -1209,6 +1162,12 @@ def refresh_week_signals(today=None):
     prev_same = [a for a in previous if (a.get("fetch_date") or "") <= cut]
     rows = build_signal_rows(week_start, extract_concepts(current),
                              extract_concepts(prev_same), extract_concepts(previous))
+    if not prev_same:
+        # Aucun passage ces jours-là la semaine d'avant : rien à quoi comparer,
+        # donc aucune hausse à annoncer.
+        for row in rows:
+            if row["trend"] == "rising":
+                row["trend"] = "stable"
     if rows:
         resp = requests.post(
             f"{SUPABASE_URL}/rest/v1/signal_tracking",
@@ -1277,7 +1236,7 @@ def web_search_ai_news():
         except Exception as e:  # noqa: BLE001
             failures.append((query, short_error(e)))
             code = gemini_error_code(e)
-            if isinstance(e, GeminiDeadline) or code in (400, 401, 403, 404):
+            if isinstance(e, GeminiDeadline) or code in REFUSED_GEMINI_CODES:
                 # Requête refusée ou temps épuisé : les suivantes échoueraient pareil.
                 for rest in queries[n + 1:]:
                     failures.append((rest, "sautée (même cause)"))
@@ -1334,10 +1293,10 @@ Structure exacte :
 <div class="user-block">
 <div class="user-title">Ce qui change pour toi aujourd'hui</div>
 <ul class="user-list">
-<li>Item concret sur un nouveau modèle/outil/capability</li>
-<li>Item sur productivité et workflow IA avancé</li>
-<li>Item prompt engineering tip ou agent insight</li>
-<li>Item sur ce qu'un manager en transformation digitale doit surveiller</li>
+<li><strong>Accroche de 2 à 6 mots</strong> : item concret sur un nouveau modèle/outil/capability</li>
+<li><strong>Accroche de 2 à 6 mots</strong> : item sur productivité et workflow IA avancé</li>
+<li><strong>Accroche de 2 à 6 mots</strong> : item prompt engineering tip ou agent insight</li>
+<li><strong>Accroche de 2 à 6 mots</strong> : item sur ce qu'un manager en transformation digitale doit surveiller</li>
 </ul>
 </div>
 
@@ -1454,7 +1413,7 @@ def search_rte_articles():
 
     queries = RTE_SEARCH_QUERIES.get(weekday, RTE_SEARCH_QUERIES[0])
 
-    articles = []
+    articles, errors = [], []
     for tool_label, query in queries:
         try:
             prompt = (
@@ -1478,8 +1437,11 @@ def search_rte_articles():
             articles.extend(parsed)
         except Exception as e:
             print(f"   [WARN] RTE search '{tool_label}': {e}")
+            errors.append(e)
 
     if not articles:
+        if errors:
+            raise errors[0]  # run_step le range dans le verdict
         print("   Aucun article RTE trouvé")
         return 0
 
@@ -1488,6 +1450,7 @@ def search_rte_articles():
     requests.delete(
         f"{SUPABASE_URL}/rest/v1/rte_articles?fetch_date=lt.{cutoff}",
         headers=HEADERS,
+        timeout=30,
     )
 
     # Sauvegarder les nouveaux articles (ignore duplicates sur url)
@@ -1509,13 +1472,13 @@ def search_rte_articles():
         f"{SUPABASE_URL}/rest/v1/rte_articles?on_conflict=url",
         headers=HEADERS,
         json=rows,
+        timeout=30,
     )
-    saved = len(rows) if resp.status_code in (200, 201) else 0
     if resp.status_code not in (200, 201):
-        print(f"   [WARN] RTE articles save: {resp.status_code} {resp.text[:200]}")
+        raise RuntimeError(f"écriture refusée : HTTP {resp.status_code} {short_text(resp.text, 120)}")
 
-    print(f"   → {saved} articles RTE sauvegardés ({', '.join(q[0] for q in queries)})")
-    return saved
+    print(f"   → {len(rows)} articles RTE sauvegardés ({', '.join(q[0] for q in queries)})")
+    return len(rows)
 
 
 def _parse_rte_articles(text, tool_label, query):
@@ -1763,14 +1726,15 @@ def run_step(label, fn, problems, *, blocking, default=None):
     """Exécute une étape sans jamais laisser son échec tuer le run.
 
     L'échec n'est pas avalé : il est imprimé et rangé dans `problems`, puis
-    `pipeline_verdict()` en fait un code 1 (étape bloquante) ou un
-    avertissement, à la toute fin, en nommant l'étape. On rougit après avoir
-    tout écrit, jamais à la place.
+    `pipeline_verdict()` en fait un code 1 (étape bloquante, ou refus définitif
+    de Gemini) ou un avertissement, à la toute fin, en nommant l'étape. On rougit
+    après avoir tout écrit, jamais à la place.
     """
     try:
         return fn()
     except Exception as exc:  # noqa: BLE001 (c'est précisément le but)
         detail = short_error(exc)
+        blocking = blocking or gemini_error_code(exc) in REFUSED_GEMINI_CODES
         print(f"   {'[ÉCHEC]' if blocking else '[AVERT]'} {label} : {detail}")
         problems["failures" if blocking else "warnings"].append((label, detail))
         return default
@@ -1834,7 +1798,8 @@ def main():
     web_results, web_failures = run_step("Recherche web", web_search_ai_news, problems,
                                          blocking=False, default=([], []))
     if web_failures:
-        problems["warnings"].append((
+        refused = not web_results and web_failures[0][1][:3] in map(str, REFUSED_GEMINI_CODES)
+        problems["failures" if refused else "warnings"].append((
             "Recherche web",
             f"{len(web_failures)} requête(s) sans résultat, dont « {web_failures[0][1]} »"))
 

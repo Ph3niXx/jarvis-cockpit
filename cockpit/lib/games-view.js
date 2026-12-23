@@ -1,7 +1,8 @@
 // cockpit/lib/games-view.js
-// Logique de présentation pure de l'onglet Gaming : constitution de la
-// bibliothèque, statuts déclarés, tri, recherche locale, suggestions de tri,
-// rail « À venir », dates de sortie en français, relevé Steam le plus récent.
+// Logique de présentation pure de l'onglet Mes jeux : constitution de la
+// bibliothèque, états déclarés, tri, recherche locale, file de « Classer »,
+// liste « À venir », dates de sortie en français, relevé Steam le plus récent,
+// heures par semaine, phrase d'en-tête, et file des écritures en cours.
 // Script classique compatible Babel standalone : expose window.gamesView.
 // Guard module.exports => testable sous node (tests/test_games_view.mjs).
 //
@@ -12,34 +13,50 @@
     playing: "En cours",
     finished: "Fini",
     dropped: "Lâché",
-    unqualified: "Non qualifié",
+    unqualified: "Non classé",
   };
 
   // `game_titles` porte DEUX populations : les jeux de l'utilisateur (un
   // steam_appid, ou une ligne game_progress qu'il a créée) et les titres
-  // frères remontés des collections par le pipeline — 357 sur 451 au
-  // 2026-08-13. Afficher les seconds rendrait l'onglet illisible.
-  function buildLibrary(titles, progressRows, snapshotRows) {
+  // frères remontés des collections par le pipeline, bien plus nombreux.
+  // Afficher les seconds rendrait l'onglet illisible.
+  //
+  // Un steam_appid sans ligne au relevé : soit un achat que le relevé n'a pas
+  // encore vu (on garde), soit une envie importée de Steam dont l'état vient
+  // d'être retiré. Le titre est alors plus ancien que le relevé, on l'écarte.
+  //
+  // `stats` (facultatif) : les jours relevés sur Steam. Un jour ne nomme que
+  // son jeu principal, `lastDay` est donc la dernière partie CONNUE.
+  function buildLibrary(titles, progressRows, snapshotRows, stats) {
     const progByTitle = new Map((progressRows || []).map((p) => [p.title_id, p]));
     const snapByAppid = new Map((snapshotRows || []).map((s) => [s.appid, s]));
+    const readOn = latestSnapshot(snapshotRows).date;
+    const lastByName = new Map();
+    for (const d of playedDays(stats)) {
+      if (d.top_game_name && !(lastByName.get(d.top_game_name) > d.stat_date)) lastByName.set(d.top_game_name, d.stat_date);
+    }
     const out = [];
     for (const t of titles || []) {
       const prog = progByTitle.get(t.id) || null;
-      if (t.steam_appid == null && !prog) continue;
       const snap = t.steam_appid != null ? snapByAppid.get(t.steam_appid) : null;
+      if (!prog && !snap && (t.steam_appid == null || (readOn && t.created_at && String(t.created_at).slice(0, 10) < readOn))) continue;
       out.push({
         t,
         prog,
         franchiseId: t.franchise_id,
         minutes: (snap && snap.playtime_forever_minutes) || 0,
         minutes2w: (snap && snap.playtime_2weeks_minutes) || 0,
+        // Le relevé Steam contient-il ce jeu ? Une envie importée de Steam porte
+        // un steam_appid sans être possédée : on ne dit pas « jamais lancé ».
+        owned: !!snap,
+        lastDay: (snap && lastByName.get(snap.name)) || null,
       });
     }
     return out;
   }
 
-  // Le statut est DECLARE, jamais deduit. 112 h sur un jeu ne disent pas
-  // s'il est fini ou lâché — aucune API ne le sait, seul l'utilisateur.
+  // Le statut est DECLARE, jamais deduit. Cent heures sur un jeu ne disent pas
+  // s'il est fini ou lâché : aucune API ne le sait, seul l'utilisateur.
   function statusOf(card) {
     return (card && card.prog && card.prog.status) || "unqualified";
   }
@@ -48,10 +65,28 @@
     return (card && card.prog && card.prog.rating != null) ? card.prog.rating : null;
   }
 
-  function sortLibrary(cards, mode) {
+  // `today` (AAAA-MM-JJ) ne sert qu'à « À jouer ».
+  function sortLibrary(cards, mode, today) {
     const list = (cards || []).slice();
     const byName = (a, b) => String(a.t.name || "").localeCompare(String(b.t.name || ""), "fr");
     if (mode === "name") return list.sort(byName);
+    // Ce qui est en cours, puis les envies, la dernière en tête et celles qui ne
+    // sont pas sorties après les autres, puis les jeux sans état par heures. Un jeu
+    // fini ou lâché n'est plus à jouer, une envie annulée non plus : ils ferment la
+    // marche.
+    if (mode === "play") {
+      const group = (c) => {
+        const state = statusOf(c);
+        return state === "playing" ? 0 : state === "wishlist" ? (isCancelled(c.t) ? 4 : isUnreleased(c.t, today) ? 2 : 1) : state === "unqualified" ? 3 : 4;
+      };
+      const wished = (c) => String((c.prog && c.prog.updated_at) || "").slice(0, 10);
+      return sortLibrary(list, "recent").sort((a, b) => {
+        const g = group(a);
+        if (g !== group(b)) return g - group(b);
+        if (g === 0) return 0;
+        return (g > 2 ? b.minutes - a.minutes : wished(b).localeCompare(wished(a))) || byName(a, b);
+      });
+    }
     if (mode === "rating") {
       return list.sort((a, b) => {
         const ra = ratingOf(a), rb = ratingOf(b);
@@ -61,29 +96,58 @@
         return rb - ra;
       });
     }
-    if (mode === "recent") return list.sort((a, b) => b.minutes2w - a.minutes2w || byName(a, b));
+    // Les minutes des 14 derniers jours, puis la dernière partie connue : sans
+    // elle, « joué récemment » rendait l'ordre alphabétique après une pause.
+    if (mode === "recent") {
+      return list.sort((a, b) => b.minutes2w - a.minutes2w
+        || String(b.lastDay || "").localeCompare(String(a.lastDay || "")) || byName(a, b));
+    }
     return list.sort((a, b) => b.minutes - a.minutes || byName(a, b));
   }
 
   function normalize(s) {
     // ̀-ͯ = diacritiques combinants : « Pokémon » et « Pokemon »
-    // doivent matcher. Notation echappee volontaire — les caracteres litteraux
-    // ne survivent pas toujours a un copier-coller.
+    // doivent se trouver l'un l'autre.
     return String(s == null ? "" : s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   }
+  // Steam colle les marques aux noms : « LUNE ROUGE™ ».
+  const unmarked = (s) => String(s == null ? "" : s).replace(/[™®©]/g, "");
 
-  function matchesQuery(card, q) {
-    const n = normalize(q).trim();
-    if (!n) return true;
-    return normalize(card && card.t && card.t.name).includes(n);
+  // La licence d'un jeu, si son titre ne la dit pas déjà. La base écrit la même
+  // licence « Might & Magic » et « Might and Magic ».
+  const spelled = (s) => normalize(unmarked(s)).replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  function licenceBeside(name, licence) {
+    return licence && !(" " + spelled(name) + " ").includes(" " + spelled(licence) + " ") ? licence : null;
+  }
+
+  // Chaque mot tapé doit être dans le titre, dans n'importe quel ordre. Un mot
+  // long peut en enjamber deux (« rouevent » trouve « Roue-Vent »), et un numéro
+  // s'écrire des deux façons (« 3 » trouve « III »).
+  const ROMAN = { ii: "2", iii: "3", iv: "4", v: "5", vi: "6", vii: "7", viii: "8", ix: "9", x: "10", xi: "11", xii: "12", xiii: "13", xiv: "14", xv: "15", xvi: "16" };
+  const numbered = (w) => ROMAN[w] || w;
+  function nameMatches(name, q) {
+    const title = spelled(name), glued = title.replace(/ /g, ""), words = title.split(" ").map(numbered);
+    return spelled(q).split(" ").every((w) => title.includes(w) || (w.length > 4 && glued.includes(w)) || words.includes(numbered(w)));
+  }
+  const matchesQuery = (card, q) => nameMatches(card && card.t && card.t.name, q);
+
+  // Les jeux du relevé Steam que la bibliothèque n'a pas. La synchronisation n'y
+  // met que les jeux lancés : ce sont donc ceux qui ne l'ont jamais été, et de
+  // rares programmes qu'IGDB ne connaît pas.
+  function steamOnly(snapshotRows, cards) {
+    const known = new Set((cards || []).map((c) => c.t.steam_appid));
+    return latestSnapshot(snapshotRows).rows
+      .filter((r) => r && r.name && !known.has(r.appid))
+      .map((r) => ({ name: unmarked(r.name).trim(), minutes: Number(r.playtime_forever_minutes) || 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
   }
 
   // Ou l'utilisateur POSSEDE le jeu, jamais ou le jeu existe.
   // `game_titles.platforms` (IGDB) liste les plateformes de SORTIE : s'en
-  // servir classerait sous « Switch » les 19 jeux possedes sur Steam qui
-  // sortent aussi sur Switch — une reponse a une question que personne ne
-  // pose. La declaration de l'utilisateur en fiche fait foi ; l'appartenance
-  // Steam sert de repli, ce qui classe 86 jeux sans aucune saisie.
+  // servir classerait sous « Switch » des jeux possedes sur Steam qui sortent
+  // aussi sur Switch, une reponse a une question que personne ne pose. La
+  // declaration de l'utilisateur en fiche fait foi ; l'appartenance Steam sert
+  // de repli, ce qui classe ses jeux Steam sans aucune saisie.
   function platformOf(card) {
     const declared = card && card.prog && card.prog.platform;
     if (declared) return declared;
@@ -105,15 +169,9 @@
     return (cards || []).filter((c) => set.has(statusOf(c)));
   }
 
-  // Libellés hérités. Jusqu'au 2026-08-19 les deux producteurs (le pipeline
-  // et announcedRows ci-dessous) écrivaient le type d'événement DANS `title` :
-  // « À venir : Silksong ». Les lignes en base ont été reprises et les deux
-  // producteurs corrigés, mais un client qui n'a pas encore rechargé son JS
-  // peut encore en écrire une — d'où ce filet, gardé côté lecture.
-  //
-  // Il retire les quatre libellés CONNUS et eux seuls. Le `^[^:]+ : ` générique
-  // d'avant amputait « Persona 5 : Royal » en « Royal » : un nom de jeu a tout
-  // à fait le droit de contenir un deux-points.
+  // D'anciennes lignes portent le type d'événement dans leur titre (« À venir :
+  // Silksong »). Seuls ces quatre libellés s'enlèvent : un nom de jeu peut contenir
+  // un deux-points (« Persona 5 : Royal »).
   const EVENT_LABEL = /^(À venir|Date annoncée|Sorti|Annulé) : /;
   function stripEventLabel(title) {
     return String(title || "").replace(EVENT_LABEL, "");
@@ -121,8 +179,8 @@
 
   // ── Dates : calendrier UTC, précision IGDB, français ─────────
   //
-  // IGDB encode une date approximative par UN jour, relevé en base le
-  // 2026-11-24 : « Mar 2016 » -> 2016-03-01 (premier jour du mois),
+  // IGDB encode une date approximative par UN jour :
+  // « Mar 2016 » -> 2016-03-01 (premier jour du mois),
   // « Q1 2023 » -> 2023-03-31 (dernier jour du trimestre), « 2026 » ->
   // 2026-12-31 (ou le 1er janvier quand seule first_release_date est connue,
   // cf. igdb_map.py::_earliest_release). Lire ce jour comme une date exacte
@@ -200,6 +258,38 @@
     return `dans ${n} jours`;
   }
 
+  // Moins de trente jours : c'est la date à remarquer. Au mois près, c'est la fin
+  // du mois qui compte ; un trimestre ou une année ne disent pas « bientôt ».
+  function isNear(item, today) {
+    if (item.precision !== "day" && item.precision !== "month") return false;
+    const n = daysBetween(today, releasePeriodEnd(item.date, item.precision));
+    return n != null && n >= 0 && n <= 30;
+  }
+
+  // Sûrement pas encore sorti : on ne peut qu'en avoir envie. Au moindre doute
+  // (sorti aujourd'hui, ou « mars » quand mars a commencé), les quatre états
+  // restent proposés. Sans date, un jeu d'À venir (`soon`) n'est pas sorti ; annulé,
+  // il ne sortira pas.
+  function isUnreleased(t, today, soon) {
+    const p = parseIso(t && t.first_release_date), precision = t && t.release_precision;
+    if (!p || precision === "tbd") return !!soon || isUpcoming(t, today);
+    if (TERMINAL_STATUS.indexOf(t.igdb_status) !== -1) return !!soon;
+    const month = precision === "year" ? 1 : precision === "quarter" ? Math.ceil(p.m / 3) * 3 - 2 : p.m;
+    return isoOf(p.y, month, precision === "day" || !precision ? p.d : 1) > String(today);
+  }
+
+  // Quand sort un jeu d'À venir, en une ligne : « Sort aujourd'hui »,
+  // « 27 déc., dans 5 jours », « Février 2027 », « Date inconnue », « Annulé ».
+  const NO_DATE = "Date inconnue";
+  const sentence = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
+  const whole = (s) => s.replace(/ /g, "\u00a0");   // d'un seul tenant : la ligne se coupe avant ou après
+  function releaseLine(item, today) {
+    if (item.cancelled) return "Annulé";
+    if (item.countdown === "aujourd'hui") return "Sort aujourd'hui";
+    const when = item.precision === "day" ? shortDay(item.date, today) : sentence(item.when);
+    return [when || NO_DATE, item.countdown].filter(Boolean).join(", ");
+  }
+
   // ── Relevé Steam ─────────────────────────────────────────────
   //
   // Le relevé le plus récent, quel que soit son jour. Le cron Steam prévu à
@@ -215,22 +305,17 @@
     return { date, rows: (rows || []).filter((r) => r && String(r.snapshot_date) === date) };
   }
 
-  // « relevé du jour », « relevé d'hier », « relevé du 20 nov. » : l'âge des
-  // chiffres Steam affichés, dit sans jargon.
-  function snapshotLabel(date, today) {
-    const n = daysBetween(date, today);
-    if (n == null) return null;
-    if (n <= 0) return "relevé du jour";
-    if (n === 1) return "relevé d'hier";
+  // « 20 nov. », « 1er nov. », « 30 déc. 2025 » : l'année seulement quand ce
+  // n'est pas celle d'aujourd'hui. Espaces insécables : une date ne se coupe pas.
+  function shortDay(date, today) {
     const p = parseIso(date), t = parseIso(today);
-    return `relevé du ${dayFr(p.d)} ${MONTHS_SHORT[p.m - 1]}${p.y !== t.y ? " " + p.y : ""}`;
+    if (!p) return null;
+    return `${dayFr(p.d)}\u00a0${MONTHS_SHORT[p.m - 1]}${t && p.y !== t.y ? "\u00a0" + p.y : ""}`;
   }
 
   // Début de la fenêtre de lecture des stats quotidiennes : tout le cumul
   // annuel ET les `days` derniers jours du graphique, quel que soit le jour de
-  // l'année. Une limite en nombre de lignes (180 jusqu'au 2026-11-24) tronquait
-  // le cumul annuel dès que l'historique dépassait 180 jours : 222 jours en
-  // base ce jour-là, soit 42 jours d'avril et mai ignorés par « Heures de jeu ».
+  // l'année.
   function statsWindowStart(today, days) {
     const t = parseIso(today);
     if (!t) return null;
@@ -239,31 +324,136 @@
     return back < jan1 ? back : jan1;
   }
 
-  // Le rail affiche des JEUX, pas des libellés d'événement : « Silksong »
-  // et non « À venir : Silksong ». En sortent : les acquittés, les annulations
-  // (une nouvelle, pas une sortie à venir : le Brief la porte), les titres à
-  // statut terminal (annulé, retiré, serveurs fermés) et les licences qu'on ne
-  // suit plus. Avec `today` (AAAA-MM-JJ, facultatif) en sortent aussi les jeux
-  // dont la période annoncée est passée : au 2026-11-21, 3 cartes sur 6 étaient
-  // fausses (deux jeux sortis, un jeu annulé d'une licence plus suivie).
+  // ── Ce que Steam dit du temps de jeu ─────────────────────────
+  const dayMinutes = (s) => Number(s && s.total_playtime_minutes) || 0;
+  function playedDays(stats) {
+    return (stats || []).filter((s) => s && s.stat_date && dayMinutes(s) > 0);
+  }
+  // Le dernier jour joué, avec son jeu principal. null si aucun.
+  function lastPlayed(stats) {
+    let last = null;
+    for (const s of playedDays(stats)) if (!last || s.stat_date > last.stat_date) last = s;
+    return last ? { date: last.stat_date, name: last.top_game_name || null, minutes: dayMinutes(last) } : null;
+  }
+
+  // La phrase sous le titre. Elle ne dit que ce que le relevé permet d'affirmer :
+  // vieux de deux jours ou plus, il ne permet plus d'écrire « rien joué ».
+  // `snapshot` : les lignes du dernier relevé ; `stats` : les jours relevés.
+  // `stopSaid` : l'arrêt de Steam est déjà signalé à l'écran, on ne le redit pas,
+  // on donne le dernier fait connu.
+  function playHeadline(snapshot, stats, today, stopSaid) {
+    const date = latestSnapshot(snapshot).date;
+    const age = daysBetween(date, today);
+    const last = lastPlayed(stats);
+    if (age == null) return "Pas encore de relevé Steam";
+    if (age >= 2) return stopSaid && last ? `Dernière partie relevée le ${shortDay(last.date, today)}` : `Relevé Steam arrêté au ${shortDay(date, today)}`;
+    const recent = (snapshot || []).reduce((n, r) => n + ((r && Number(r.playtime_2weeks_minutes)) || 0), 0);
+    if (recent > 0) return `${playtimeLabel(recent)} de jeu en 14 jours`;
+    if (last) {
+      const n = daysBetween(last.date, today);
+      return n > 1 ? `Rien joué sur Steam depuis ${n} jours` : `Dernière partie Steam ${n === 1 ? "hier" : "aujourd'hui"}`;
+    }
+    const first = (stats || []).map((s) => s && s.stat_date).filter(Boolean).sort()[0];
+    return first && first < date ? `Aucune partie relevée sur Steam depuis le ${shortDay(first, today)}` : "Rien joué sur Steam ces 14 derniers jours";
+  }
+
+  // À quoi je joue : les jeux lancés ces 14 jours, puis ceux déclarés En cours
+  // (la console n'a pas de relevé). Sans doublon.
+  function nowPlaying(cards) {
+    const recent = (cards || []).filter((c) => c.minutes2w > 0).sort((a, b) => b.minutes2w - a.minutes2w);
+    return recent.concat(sortLibrary((cards || []).filter((c) => !(c.minutes2w > 0) && statusOf(c) === "playing"), "recent"));
+  }
+
+  // Ce que le cadran dit d'un jeu : « 12 h ces 14 jours, 30 h en tout », « En
+  // cours sur Switch », « 30 h, dernière partie le 2 oct. ». `short` : le
+  // premier fait seulement, au plus court (« Sur Switch »).
+  function nowLine(card, today, short) {
+    const total = card.minutes > 0 ? playtimeLabel(card.minutes) : null;
+    const on = platformOf(card);
+    const facts = card.minutes2w > 0
+      ? [`${playtimeLabel(card.minutes2w)} ces 14 jours`, card.minutes > card.minutes2w ? whole(`${total} en tout`) : null]
+      : [
+        statusOf(card) !== "playing" ? null : on && on !== "PC" && on !== "Autre" ? `${short ? "" : "en cours "}sur ${on}` : "en cours",
+        total, card.lastDay ? `dernière partie le\u00a0${shortDay(card.lastDay, today)}` : null,
+      ];
+    return sentence(facts.filter(Boolean).slice(0, short ? 1 : 3).join(", "));
+  }
+
+  // Une barre par semaine, du lundi au dimanche, du premier jour relevé à la
+  // semaine en cours. `minutes` vaut null sans aucun relevé dans la semaine :
+  // « pas de relevé » n'est pas « rien joué ». `game` : le jeu principal.
+  function weeklyPlay(stats, today) {
+    const days = (stats || []).filter((s) => s && parseIso(s.stat_date));
+    if (!days.length) return [];
+    const monday = (iso) => {
+      const p = parseIso(iso);
+      return addDays(iso, -((new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7));
+    };
+    const at = new Map();
+    const end = monday(today);
+    const first = days.reduce((min, s) => (s.stat_date < min ? s.stat_date : min), days[0].stat_date);
+    for (let w = monday(first); w <= end; w = addDays(w, 7)) at.set(w, { from: w, minutes: null, game: null, games: new Map() });
+    for (const s of days) {
+      const week = at.get(monday(s.stat_date));
+      if (!week) continue;
+      week.minutes = (week.minutes || 0) + dayMinutes(s);
+      if (s.top_game_name) week.games.set(s.top_game_name, (week.games.get(s.top_game_name) || 0) + (Number(s.top_game_minutes) || 0));
+    }
+    return Array.from(at.values()).map(({ games, ...week }) => ({ ...week, game: games.size ? Array.from(games).sort((a, b) => b[1] - a[1])[0][0] : null }));
+  }
+  // Ce que disent les barres : « 40 h depuis mars, jusqu'à 8 h par semaine ».
+  // null tant que rien n'a été joué.
+  function weeksLine(stats, weeks, today) {
+    const played = (weeks || []).map((w) => w.minutes || 0), sum = played.reduce((n, m) => n + m, 0);
+    const since = parseIso((stats || []).map((s) => s && s.stat_date).filter(Boolean).sort()[0]), now = parseIso(today);
+    if (!sum || !since) return null;
+    const top = Math.max(...played);
+    return `${playtimeLabel(sum)} depuis ${MONTHS_LONG[since.m - 1]}${now && since.y !== now.y ? " " + since.y : ""}, `
+      + whole(top === sum ? "en une seule semaine" : `jusqu'à ${playtimeLabel(top)} par semaine`);
+  }
+  // Repères de l'axe : un mois sur N, en partant du plus récent, cinq au plus.
+  // [{ at, label }], `at` étant la première semaine qui commence dans le mois.
+  function monthMarks(weeks) {
+    const starts = [];
+    (weeks || []).forEach((w, i) => { const m = parseIso(w.from).m; if (!i || m !== parseIso(weeks[i - 1].from).m) starts.push({ at: i, label: MONTHS_SHORT[m - 1] }); });
+    const step = Math.max(1, Math.ceil(starts.length / 5));
+    return starts.filter((_, i) => (starts.length - 1 - i) % step === 0);
+  }
+
+  // La règle d'« À venir », la même dans Mes jeux et dans le Brief. La liste porte des
+  // JEUX, pas des libellés d'événement : « Lune Rouge » et non « À venir : Lune
+  // Rouge ». En sortent :
+  // - un jeu retiré : retirer une annonce (`acknowledged`) vaut pour le jeu entier.
+  //   La synchronisation en écrit une autre quand une date paraît, puis à la sortie :
+  //   il reviendrait à chaque fois ;
+  // - les licences qu'on ne suit plus, les jeux retirés de la vente, les serveurs fermés ;
+  // - avec `today` (AAAA-MM-JJ, facultatif), une période annoncée qui est passée.
+  // Un jeu annulé reste trente jours, en tête et sans date : sinon il s'en irait sans
+  // que rien ne le dise. Annulé sans avoir jamais été annoncé ici, il n'y entre pas.
   //
-  // Un titre n'apparaît qu'une fois même s'il porte plusieurs événements non
-  // acquittés (« annoncé » puis « daté ») : `eventIds` les liste tous, pour que
-  // « vu » les acquitte d'un coup.
+  // Un titre n'apparaît qu'une fois même s'il porte plusieurs événements (« annoncé »
+  // puis « daté ») : `eventIds` les liste tous, pour les retirer et les rendre ensemble.
   //
   // La date du TITRE prime sur celle de l'événement : event_date est figée à
-  // l'insertion, alors que le pipeline rafraîchit la date du titre chaque nuit.
+  // l'insertion, alors que le pipeline rafraîchit la date du titre chaque nuit. Un jeu
+  // qui a perdu la sienne est « tbd » : celle de l'événement ne vaut plus rien.
+  const CANCELLED_DAYS = 30;
   function buildUpcoming(releases, titlesById, franchisesById, today) {
+    const titlesWith = (test) => new Set((releases || []).filter((r) => r && r.title_id != null && test(r)).map((r) => r.title_id));
+    const retired = titlesWith((r) => r.acknowledged), announced = titlesWith((r) => r.event_type === "announced");
     const byKey = new Map();
     for (const r of releases || []) {
-      if (!r || r.acknowledged || r.event_type === "cancelled") continue;
+      if (!r || r.acknowledged || retired.has(r.title_id)) continue;
       const t = (titlesById || {})[r.title_id] || null;
       const f = (franchisesById || {})[r.franchise_id] || null;
       if (f && f.watched === false) continue;
-      if (t && TERMINAL_STATUS.indexOf(t.igdb_status) !== -1) continue;
-      const titleDated = !!(t && t.first_release_date);
-      const date = (titleDated ? t.first_release_date : r.event_date) || null;
-      const precision = titleDated ? (t.release_precision || null) : null;
+      // Annulé, un jeu ne garde que cette nouvelle ; relancé depuis, il la perd.
+      const cancelled = isCancelled(t), told = String(r.detected_at).slice(0, 10);
+      if (cancelled !== (r.event_type === "cancelled")) continue;
+      if (cancelled && (!announced.has(r.title_id) || daysBetween(told, today) > CANCELLED_DAYS)) continue;
+      if (!cancelled && t && TERMINAL_STATUS.indexOf(t.igdb_status) !== -1) continue;
+      const date = cancelled ? null : (t && t.first_release_date) || r.event_date || null;
+      const precision = cancelled ? null : (t && t.release_precision) || null;
       if (today) {
         const end = releasePeriodEnd(date, precision);
         if (end && end < String(today)) continue;
@@ -279,15 +469,16 @@
         franchiseId: r.franchise_id,
         name: (t && t.name) || stripEventLabel(r.title),
         licence: (f && f.name) || null,
+        cancelled,
         date,
-        when: formatRelease(date, precision) || (t && t.release_human) || null,
+        when: formatRelease(date, precision),
         countdown: today ? releaseCountdown(date, precision, today) : null,
         precision,
         hypes: (t && t.hypes) || 0,
         cover: (t && t.cover_url) || null,
         // Fin de la période annoncée : « 24 nov. » passe avant « novembre »,
         // qui passe avant « T4 » et « 2026 ». Une date « tbd » trie sans date.
-        sortKey: releasePeriodEnd(date, precision),
+        sortKey: cancelled ? told : releasePeriodEnd(date, precision),
       });
     }
     const items = Array.from(byKey.values());
@@ -303,11 +494,9 @@
 
   // ── Boucle « À venir » à l'ajout ─────────────────────────────
   //
-  // Le pipeline ne parcourt les collections qu'à 08:30 UTC : jusqu'au sync
-  // suivant, une licence qu'on vient de suivre n'a aucun événement et le rail
-  // reste vide. Constaté le 2026-08-14 — jeu ajouté, prochaine sortie de la
-  // licence invisible jusqu'au lendemain. Le front refait donc ici, pour la
-  // seule licence concernée, ce que la phase B fera pour toutes cette nuit.
+  // Le pipeline ne parcourt les collections qu'une fois par jour : jusqu'à son
+  // prochain passage, une licence qu'on vient de suivre n'a aucun événement. Le
+  // front refait donc ici, pour elle seule, ce que le pipeline fera pour toutes.
   //
   // Ces trois fonctions RÉPLIQUENT pipelines/igdb_map.py (is_upcoming,
   // to_title_row, upcoming_events). Deux implémentations parce que les deux
@@ -316,6 +505,7 @@
   // toucher l'une sans l'autre les fait diverger en silence.
   const TERMINAL_STATUS = ["cancelled", "delisted", "offline"];
   const UPCOMING_MIN_HYPES = 20;
+  const isCancelled = (t) => !!t && t.igdb_status === "cancelled";
 
   // La DATE fait foi, pas `status` : IGDB laisse status à NULL sur la majorité
   // de son catalogue, y compris les jeux à venir, et le mapping retombe alors
@@ -350,10 +540,10 @@
     };
   }
 
-  // Les lignes game_releases des titres pas encore sortis. `announced` et le
-  // libellé « À venir : » sont ceux du pipeline : l'unicité (title_id,
-  // event_type) fait que le sync de la nuit retombe sur la même ligne au lieu
-  // d'en créer une seconde — et qu'un événement déjà acquitté ne ressuscite pas.
+  // Les lignes game_releases des titres pas encore sortis, telles que le pipeline
+  // les écrit : `announced`, et le nom du jeu, nu. L'unicité (title_id, event_type)
+  // fait que le sync de la nuit retombe sur la même ligne au lieu d'en créer une
+  // seconde, et qu'une annonce retirée le reste.
   function announcedRows(savedTitles, today) {
     return (savedTitles || [])
       .filter((t) => t && t.id && t.franchise_id && isUpcoming(t, today))
@@ -378,22 +568,25 @@
     return Array.from(byId.values());
   }
 
-  function hoursLabel(minutes) {
-    const m = minutes || 0;
-    if (!m) return "jamais lancé";
-    if (m < 60) return `${m} min`;
-    return `${Math.round(m / 60)} h`;
-  }
-
-  function ttbLabel(minutes) {
-    if (!minutes) return null;
-    return `≈ ${Math.round(minutes / 60)} h pour finir`;
+  // « 45 min », « 6 h 30 », « 1 200 h » : les minutes comptent sous dix heures, et
+  // les milliers s'écartent comme dans le total du cadran.
+  function playtimeLabel(minutes) {
+    const m = Math.round(Number(minutes) || 0), h = Math.floor(m / 60);
+    if (!h) return `${m}\u00a0min`;
+    if (h < 10) return `${h}\u00a0h${m % 60 ? "\u00a0" + String(m % 60).padStart(2, "0") : ""}`;
+    return `${String(Math.round(m / 60)).replace(/\B(?=(\d{3})+$)/g, "\u202f")}\u00a0h`;
   }
 
   // Steam sait qu'un jeu a tourné ces 14 jours ; il ne sait pas ce que
-  // l'utilisateur en pense. On propose, on n'écrit pas.
+  // l'utilisateur en pense. On propose, on n'écrit pas. Un jeu déjà classé n'est
+  // redemandé que s'il a été relancé APRÈS : sinon la même question reviendrait
+  // à chaque ouverture, réponse donnée ou non.
   function suggestPlaying(cards) {
-    return (cards || []).filter((c) => c.minutes2w > 0 && statusOf(c) !== "playing");
+    return (cards || []).filter((c) => {
+      const state = statusOf(c);
+      if (!(c.minutes2w > 0) || state === "playing") return false;
+      return state === "unqualified" || String(c.lastDay || "") > String(c.prog.updated_at || "").slice(0, 10);
+    });
   }
 
   // Durée « pour finir » exploitable, ou null. IGDB sert parfois des valeurs
@@ -408,10 +601,9 @@
   // Les deux autres suggestions de tri, calculées depuis ce que la base sait
   // déjà, sur les seuls jeux sans statut. On propose, on n'écrit pas.
   //  - « Presque fini ? » : joué à 70 % au moins de la durée moyenne d'une
-  //    partie (8 jeux au 2026-11-24).
+  //    partie.
   //  - « Lâché ? » : entre 1 et 10 h, pas relancé depuis deux semaines, et pas
-  //    déjà « presque fini » : un jeu court bouclé en 6 h n'a pas été lâché
-  //    (18 jeux au 2026-11-24, 32 sans cette exclusion).
+  //    déjà « presque fini » : un jeu court bouclé en 6 h n'a pas été lâché.
   const ALMOST_DONE_RATIO = 0.7;
   const DROPPED_MIN_MINUTES = 60;
   const DROPPED_MAX_MINUTES = 600;
@@ -430,11 +622,12 @@
     });
   }
 
-  // Les trois suggestions dans l'ordre d'affichage, et leur question.
+  // Les trois suggestions, dans l'ordre où « Classer » les pose : la question
+  // et l'état qu'elle suppose.
   const SUGGESTIONS = [
-    { key: "playing", label: "En cours ?", hint: "Lancés ces deux dernières semaines, sans le statut En cours." },
-    { key: "almost", label: "Presque fini ?", hint: "Joués à 70 % ou plus de la durée moyenne d'une partie, sans statut." },
-    { key: "dropped", label: "Lâché ?", hint: "Entre 1 et 10 h de jeu, pas relancés depuis deux semaines, sans statut." },
+    { key: "playing", status: "playing", ask: "Tu y joues en ce moment\u00a0?" },
+    { key: "almost", status: "finished", ask: "Tu l'as fini\u00a0?" },
+    { key: "dropped", status: "dropped", ask: "Tu l'as lâché\u00a0?" },
   ];
   function suggestionCards(cards, kind) {
     if (kind === "playing") return suggestPlaying(cards);
@@ -443,31 +636,172 @@
     return [];
   }
 
-  // « 12 h sur ≈ 15 h » : ce qui justifie la question « Presque fini ? ».
-  function ttbProgressLabel(card) {
-    const ttb = ttbOf(card);
-    if (ttb == null || !(card.minutes > 0)) return null;
-    return `${hoursLabel(card.minutes)} sur ≈ ${Math.max(1, Math.round(ttb / 60))} h`;
+  // La file de « Classer », un jeu à la fois : ce qu'on vient de lancer, puis les
+  // dernières parties connues (la mémoire est fraîche), puis les questions dont la
+  // réponse est presque sûre, puis le reste par heures de jeu. Les jeux passés une
+  // autre fois (`passed`) ferment la marche. Jamais de compte : un arriéré affiché
+  // produit de la culpabilité, puis de l'évitement.
+  function sortQueue(cards, passed) {
+    const asked = new Map();
+    SUGGESTIONS.forEach((s, rank) => suggestionCards(cards, s.key).forEach((c) => { if (!asked.has(c.t.id)) asked.set(c.t.id, rank); }));
+    const late = new Set(passed || []);
+    const rankOf = (c) => (asked.has(c.t.id) ? asked.get(c.t.id) : SUGGESTIONS.length);
+    const group = (c) => (late.has(c.t.id) ? 9 : rankOf(c) === 0 ? 0 : c.lastDay ? 1 : 2);
+    return sortLibrary(cards, "hours")
+      .filter((c) => asked.has(c.t.id) || statusOf(c) === "unqualified")
+      .sort((a, b) => group(a) - group(b)
+        || (group(a) === 1 ? String(b.lastDay).localeCompare(String(a.lastDay)) : rankOf(a) - rankOf(b)))
+      .map((c) => ({ id: c.t.id, suggestion: asked.has(c.t.id) ? SUGGESTIONS[asked.get(c.t.id)].key : null }));
   }
 
   // Le temps de jeu n'est connu que pour Steam. Un jeu console n'a pas
-  // « jamais été lancé » : on ne sait pas, donc on ne dit rien (un jeu marqué
-  // Fini sur Switch affichait « Fini · jamais lancé »).
+  // « jamais été lancé » : on ne sait pas, donc on ne dit rien.
+  // Même silence pour un jeu Steam absent du relevé : il n'est pas possédé.
   function cardHoursLabel(card) {
-    if (!(card && card.t && card.t.steam_appid != null)) return null;
-    return hoursLabel(card.minutes);
+    if (!(card && card.t && card.t.steam_appid != null) || card.owned === false) return null;
+    return card.minutes > 0 ? playtimeLabel(card.minutes) : "jamais lancé";
   }
 
+  // Ce qu'on sait d'un jeu, en lignes : seulement ce qui est connu. La durée pour
+  // le finir ne dit plus rien d'un jeu joué deux fois plus longtemps.
+  function gameFacts(card, today) {
+    const t = card.t, ttb = ttbOf(card);
+    return [
+      { key: "played", label: "Temps de jeu", value: cardHoursLabel(card) },
+      { key: "recent", label: "Ces 14 jours", value: card.minutes2w > 0 ? playtimeLabel(card.minutes2w) : null },
+      { key: "last", label: "Dernière partie", value: shortDay(card.lastDay, today) },
+      { key: "length", label: "Pour le finir", value: ttb == null || card.minutes >= 2 * ttb ? null : `environ ${Math.max(1, Math.round(ttb / 60))}\u00a0h` },
+      { key: "release", label: "Sortie", value: isCancelled(t) ? "Annulée" : formatRelease(t.first_release_date, t.release_precision) || NO_DATE },
+    ].filter((f) => f.value);
+  }
+
+  // La note tapée, ramenée sur 100 : « 87,6 », « 85 % », « 8/10 », « 16/20 ». Une
+  // décimale jusqu'à dix, « 7,5 », est une note sur 10.
+  // null : champ vidé. undefined : illisible, à redemander.
+  function readRating(text) {
+    const s = String(text == null ? "" : text).replace(/\s+/g, "").replace(",", ".");
+    if (!s) return null;
+    const m = /^(\d+(?:\.\d+)?)(%|\/(?:5|10|20|100))?$/.exec(s);
+    if (!m) return undefined;
+    const given = Number(m[1]), outOf = m[2] ? Number(m[2].slice(1)) || 100 : given <= 10 && m[1].includes(".") ? 10 : 100;
+    return given <= outOf ? Math.round(given * 100 / outOf) : undefined;
+  }
+
+  // La ligne sous la jaquette : le temps de jeu, sinon la plateforme déclarée,
+  // sinon la sortie (l'année, la date annoncée d'un jeu à venir, « Annulé ») ; puis
+  // la note.
+  function coverLine(card, today) {
+    const t = (card && card.t) || {};
+    const date = parseIso(t.first_release_date);
+    const end = releasePeriodEnd(t.first_release_date, t.release_precision);
+    const release = isCancelled(t) ? "annulé" : end && today && end >= today ? formatRelease(t.first_release_date, t.release_precision) : date && end ? String(date.y) : null;
+    const rating = ratingOf(card);
+    const main = cardHoursLabel(card) || (card && card.prog && card.prog.platform) || release;
+    return sentence([main, rating == null ? null : `${rating}/100`].filter(Boolean).join(", ")) || null;
+  }
+
+  // Un titre sur deux ou trois lignes étroites : un numéro ou un signe reste avec le
+  // mot qu'il suit, un dernier mot court avec le précédent, et un petit mot composé
+  // d'un seul tenant. Plus de `most` signes ensemble risqueraient de ne pas tenir :
+  // on les laisse libres. Douze, c'est ce que porte la plus petite jaquette.
+  function tidyName(name, most = 12) {
+    const words = String(name || "").split(/\s+/).map((w) => (w.length < 11 ? w.replace(/-(?=.)/g, "-\u2060") : w));
+    return words.reduce((line, word, i) => {
+      const held = /^(?:\d+|[IVX]+|[-:/])(?![\p{L}\p{N}])/u.test(word) || (i === words.length - 1 && word.length < 5);
+      const group = line.split(/ |-(?!\u2060)/).pop() + " " + word;
+      return line + (held && group.replace(/\u2060/g, "").length <= most ? "\u00a0" : " ") + word;
+    });
+  }
+
+  // ── Vocabulaire d'IGDB, en français ──────────────────────────
+  const GENRES = {
+    "Point-and-click": "pointer-cliquer", Fighting: "combat", Shooter: "tir", Music: "musique", Platform: "plateforme",
+    Puzzle: "réflexion", Racing: "course", "Real Time Strategy (RTS)": "stratégie en temps réel", "Role-playing (RPG)": "jeu de rôle",
+    Simulator: "simulation", Sport: "sport", Strategy: "stratégie", "Turn-based strategy (TBS)": "stratégie au tour par tour", Tactical: "tactique",
+    "Hack and slash/Beat 'em up": "action", "Quiz/Trivia": "quiz", Pinball: "flipper", Adventure: "aventure", Indie: "indépendant",
+    Arcade: "arcade", "Visual Novel": "roman visuel", "Card & Board Game": "cartes et plateau",
+  };
+  // Le plus précis suffit : « stratégie au tour par tour » dit déjà « stratégie ».
+  function genreNames(list) {
+    const names = Array.from(new Set((list || []).map((g) => GENRES[g] || g)));
+    return names.filter((g) => !names.some((other) => other.startsWith(g + " ")));
+  }
+  // Les plateformes où le jeu EXISTE (à ne pas confondre avec platformOf), le PC
+  // et les consoles actuelles d'abord ; les autres gardent l'ordre d'IGDB.
+  const PLATFORM_ORDER = ["PC", "Switch 2", "Switch", "PlayStation 5", "PlayStation 4", "Xbox Series", "Xbox One"];
+  function platformNames(list) {
+    const names = Array.from(new Set((list || []).map((p) => String(p).replace(/^PC \(.*\)$/, "PC").replace(/^Nintendo (?=Switch)/, "").replace(/^Xbox Series.*/, "Xbox Series"))));
+    const rank = (p) => (PLATFORM_ORDER.indexOf(p) + 1) || 99;
+    return names.sort((a, b) => rank(a) - rank(b));
+  }
+
+  // ── Écritures en cours ────────────────────────────────────────
+  // Une file par sujet, { table, id } : l'état d'un jeu, le suivi d'une licence,
+  // une annonce. Un geste s'affiche aussitôt et attend son tour pour s'écrire.
+  // Quand le dernier de la file est passé, l'écran montre ce que la base tient
+  // vraiment : deux gestes rapides dont un échoue n'y laissent pas un état que
+  // personne n'a enregistré.
+  // `show(sujet, valeur)` dessine. `save(tenue)` reçoit la dernière valeur que la
+  // base a confirmée, écrit, et rend celle qu'elle tient désormais (rien : la
+  // valeur demandée).
+  function writeQueue(show) {
+    const files = new Map();
+    const keyOf = (subject) => subject.table + ":" + subject.id;
+    function write(subject, before, next, save) {
+      const key = keyOf(subject);
+      const f = files.get(key) || { saved: before, waiting: 0, lane: Promise.resolve() };
+      files.set(key, f);
+      f.waiting += 1;
+      f.subject = subject;
+      f.shown = next;
+      show(subject, next);
+      const run = f.lane.then(() => save(f.saved)).then((held) => { f.saved = held === undefined ? next : held; });
+      const end = () => {
+        f.waiting -= 1;
+        if (f.waiting) return;
+        files.delete(key);
+        show(f.subject, f.saved);
+      };
+      f.lane = run.then(end, end);
+      return f.lane.then(() => run);
+    }
+    // Ce qui est affiché sans être confirmé : [[sujet, valeur]]. À reposer sur des
+    // lignes fraîchement lues, qui ne le savent pas encore.
+    const pending = () => Array.from(files.values()).map((f) => [f.subject, f.shown]);
+    return { write, pending };
+  }
+
+  // Les lignes du suivi une fois le geste fait. La valeur : la ligne d'un jeu (null,
+  // plus d'état), une licence suivie ou non, des annonces (`ids`) retirées ou non.
+  function withGesture(rows, subject, value) {
+    const { table, id } = subject;
+    const cur = rows[table] || [];
+    const next = table === "progress" ? cur.filter((p) => p.title_id !== id).concat(value ? [value] : [])
+      : table === "franchises" ? cur.map((f) => (f.id === id ? { ...f, watched: value } : f))
+      : cur.map((r) => (subject.ids.includes(r.id) ? { ...r, acknowledged: value } : r));
+    return { ...rows, [table]: next };
+  }
+
+  // ── Ce que le chargeur n'a pas pu lire ────────────────────────
+  // Il le nomme en toutes lettres (data-loader.js, cas "gaming"). Une liste vide
+  // parce que la base n'a pas répondu ne veut pas dire « rien ».
+  const READS = { steam: "tes jeux Steam", titles: "la bibliothèque", franchises: "les licences suivies", progress: "ta progression", releases: "les sorties" };
+  const unreadOf = (lost) => Object.fromEntries(Object.keys(READS).map((k) => [k, (lost || []).indexOf(READS[k]) !== -1]));
+
   const api = {
+    READS, unreadOf,
     STATUS_LABELS, buildLibrary, statusOf, ratingOf, sortLibrary,
-    normalize, matchesQuery, filterByStatus, buildUpcoming, stripEventLabel,
-    platformOf, filterByPlatform,
-    isUpcoming, titleRow, announcedRows, mergeById,
-    hoursLabel, ttbLabel, suggestPlaying,
-    daysBetween, releasePeriodEnd, formatRelease, releaseCountdown,
-    latestSnapshot, snapshotLabel, statsWindowStart,
+    normalize, nameMatches, matchesQuery, steamOnly, filterByStatus, buildUpcoming, stripEventLabel,
+    platformOf, filterByPlatform, licenceBeside,
+    isUpcoming, isUnreleased, isNear, titleRow, announcedRows, mergeById,
+    suggestPlaying,
+    daysBetween, releasePeriodEnd, formatRelease, releaseCountdown, releaseLine,
+    latestSnapshot, statsWindowStart,
     ttbOf, suggestAlmostDone, suggestDropped, SUGGESTIONS, suggestionCards,
-    ttbProgressLabel, cardHoursLabel,
+    cardHoursLabel,
+    shortDay, playtimeLabel, lastPlayed, playHeadline, nowPlaying, nowLine, weeklyPlay, weeksLine, monthMarks,
+    sortQueue, gameFacts, coverLine, tidyName, readRating, genreNames, platformNames,
+    writeQueue, withGesture,
   };
   if (typeof window !== "undefined") window.gamesView = Object.assign(window.gamesView || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;

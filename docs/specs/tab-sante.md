@@ -1,96 +1,127 @@
 # Santé
 
-> État de la machinerie du cockpit, section par section : ce qui tourne, ce qui est cassé, ce qui est en pause, depuis quand, ce que ça coûte et le geste qui répare. Et une copie privée de ses données, en un clic.
+> Ce qui ne se met plus à jour, depuis quand, et comment le réparer. Et une copie complète de tes données.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Répondre en un écran à « est-ce que ce que je lis est à jour ? ». Le bandeau d'alerte du Brief signale les pannes mais ne dit jamais que tout le reste va bien, et la liste des synchronisations de Stacks & Limits était noyée dans un onglet qui parlait alors d'argent. Cet onglet est le seul endroit où l'état complet se lit, organisé par domaine fonctionnel plutôt que par technologie, et où chaque panne est accompagnée du geste qui la répare.
+Répondre à une seule question : ce que je lis ailleurs dans le cockpit est-il à jour ? Chaque collecte automatique a sa case, rangée par domaine et toujours à la même place. Une case ne s'allume que pour une panne récente, celle qui demande un geste ; une panne ancienne et connue reste teintée ; ce qui va bien est éteint. La fiche d'une case traduit la panne en conséquence (quels onglets montrent de vieilles données) et en geste.
 
-Il distingue trois choses que l'ancien affichage confondait : une vraie panne (le pipeline échoue et ce qu'on lit est figé), un pipeline qui échoue alors que ses données arrivent encore (à réparer, mais rien n'est faux à l'écran), et une pause décidée (on sait pourquoi, et comment reprendre).
-
-Depuis le 2026-11-24, il porte aussi « Mes données, chez moi » : la sauvegarde automatique est arrêtée, et son ancien canal était public. Un bouton fait une copie complète, privée, de tout ce que rien ne sait refabriquer, et la dépose sur l'appareil.
+L'onglet surveille aussi son surveillant : si le contrôle quotidien s'arrête, c'est la première chose qu'il dit, parce qu'un « tout va bien » périmé est pire qu'un écran vide. Il porte enfin « Copie de tes données », la copie complète de tout ce que rien ne sait refabriquer : la sauvegarde automatique est en pause.
 
 ## Parcours utilisateur
-1. Clic sidebar "Santé" (groupe Coulisses) — l'écran s'affiche immédiatement, sans attente de chargement.
-2. Lecture du verdict en tête : combien de briques sont en panne ou figées, combien de pipelines échouent alors que leurs données sont à jour, combien sont réellement mesurées sur la fraîcheur de leurs données (le compteur dit « 14 mesurées sur 17 » dès qu'une brique ne l'est pas), combien sont en pause, et à quelle heure remonte le dernier contrôle. Le verdict ne dit « Tout tourne » que si aucun pipeline n'échoue, même ceux dont les données arrivent encore.
-3. Si le contrôle lui-même n'a pas tourné depuis plus de 48 heures, un avertissement le dit avant tout le reste : les états affichés en dessous peuvent être faux.
-4. Lecture du cadre « Mes données, chez moi » : la date de la dernière copie complète faite depuis cet appareil (ou « aucune »), en ambre au-delà de quatorze jours.
-5. Clic sur "Télécharger mes données" : le bouton passe à « Copie en cours… », une barre et un compteur disent combien de tables sont lues ; à la fin, le fichier s'enregistre sur l'appareil et une phrase dit ce qu'il contient (tables, lignes, poids). Si une table est illisible, le fichier est marqué incomplet, la phrase la nomme, et le rappel ne repart pas à zéro. Sans session ouverte, ou en mode démo, le bouton dit pourquoi il ne peut rien faire.
-6. Scan des sept sections, toujours dans le même ordre : Veille IA, Apprentissage, Veille satellite, Médiathèque, Vie perso, Business, Socle. Apprentissage revient avec le Miroir du soir, enfin surveillé. Une section ne dit « tout va bien » que si toutes ses briques sont mesurées ; sinon elle compte les briques au repos, non mesurées, en pause ou en échec. Une section qui contient une panne, ou un pipeline en échec, est ouverte d'office ; une pause ne l'ouvre pas.
-7. Lecture de la phrase d'effet, qui nomme les onglets affichant encore des données figées : sous le titre de la section quand plusieurs briques sont dégradées, sur la ligne de la brique quand elle est seule à l'être. Jamais aux deux endroits à la fois. Une brique en pause dit à la place que ses onglets montrent les données d'avant la pause.
-8. Pour chaque brique à traiter : la cause en une phrase, ce que ça éteint, et la marche à suivre pour réparer. Pour une brique en pause : depuis quand et pourquoi, puis « Pour reprendre ».
-9. Clic sur la flèche d'une brique pour ouvrir le détail de sa dernière exécution.
-10. Clic sur le titre d'une section pour la plier ou la déplier : toute section répond au clic, y compris dégradée. Une section dégradée se rouvre d'elle-même à chaque visite, quel que soit l'état mémorisé : la mémoire ne peut donc pas enterrer une panne, mais elle n'immobilise pas non plus le chevron. Seul le geste explicite de l'utilisateur est mémorisé d'une visite à l'autre, sur cet appareil.
+1. Le titre donne la nouvelle : « 1 source en panne », « 4 sources à l'arrêt », « Aucune panne connue » ou « Le contrôle est arrêté ». La ligne dessous compte le reste et dit l'heure du dernier contrôle.
+2. Coup d'œil au tableau : une case rouge est à traiter, un chiffre teinté est une panne déjà connue, un nom seul, daté sur un ordinateur, veut dire que tout va bien.
+3. Un geste sur une case ouvre sa fiche : à côté du tableau sur PC et sur le téléphone ouvert en largeur, où la panne la plus fraîche est déjà ouverte ; dans une fenêtre sur les autres écrans.
+4. La fiche dit l'état et sa date en une ligne, puis le dernier passage et le nombre d'échecs d'affilée.
+5. « Pour réparer » donne la cause la plus probable, puis une étape par ligne, avec un bouton pour ouvrir le site en cause, copier la commande ou relancer depuis GitHub. Celui de la première étape attend au pied de la fiche.
+6. Quand un mode d'emploi existe, ses étapes sont écrites dans la fiche sur PC ; ailleurs, un bouton y mène. Il s'ouvre en entier dans Jarvis Lab, et « Revenir à Santé » ramène à la même fiche.
+7. « Ce qu'elle alimente » liste les onglets concernés ; un geste ouvre l'un d'eux.
+8. Sous le tableau, « Télécharger tes données » enregistre une copie complète sur l'appareil : une barre compte les tables lues, puis une phrase dit ce que contient le fichier. Changer d'onglet ne l'arrête pas.
 
 ## Fonctionnalités
-- **Verdict global** : nombre de briques en panne et figées, de pipelines en échec dont les données arrivent encore, de briques réellement mesurées sur le total, de briques en pause, et l'heure du dernier contrôle. Répond à "est-ce que je peux faire confiance à ce que je lis ailleurs".
-- **Run en échec, données à jour** : un pipeline qui échoue mais dont les données sont encore fraîches n'est plus présenté comme « figé ». Il s'affiche « run en échec » avec un anneau rouge, sa cause dit que les données sont à jour et depuis combien de temps, et son remède reste visible. Il ne déclenche plus le bandeau du Brief : pendant deux mois, la veille quotidienne y apparaissait chaque jour comme « source figée » alors que ses articles étaient du jour.
-- **Pauses visibles** : une source mise en pause volontairement (Strava, devenu payant) reste à l'écran, « en pause », avec la date et la raison de la pause, l'âge de sa dernière donnée et le geste de reprise. Elle n'est comptée ni comme panne ni comme brique surveillée.
-- **Le non-mesuré ne se déguise pas en vert** : les briques sans sonde de fraîcheur ne sont comptées ni comme saines ni comme dégradées. Le verdict annonce « 14 mesurées sur 17 » et le dit en toutes lettres ; le compteur de section les affiche à part, comme les briques au repos. Sans ça, la section Socle, dont les deux briques sont sans sonde, annoncerait "tout va bien" tous les jours de l'année, repliée par défaut.
-- **Routines distantes surveillées** : Jobs Radar et, depuis le 2026-11-24, le Miroir du soir. Un soir sauté se voit le lendemain, au lieu de passer inaperçu.
-- **Une sauvegarde arrêtée dit pourquoi** : quand un workflow a été désactivé sur GitHub, la brique le dit tel quel (« désactivé à la main », ou « désactivé après 60 jours sans activité ») au lieu de supposer que son déclencheur s'est tu, et le remède dit comment la relancer.
-- **Mes données, chez moi** : un bouton télécharge sur l'appareil une copie complète de tout ce que rien ne sait refabriquer (candidatures et verdicts, médiathèque, jeux, profil, idées, notes, chiffres de la chaîne, historique d'usage, archives des onglets retirés). La copie est lue avec la session de l'utilisateur, rien n'est envoyé ailleurs, et les clés d'API et jetons sont retirés du fichier. Une table lue à moitié rend la copie « incomplète », jamais faussement complète.
-- **Rappel de la dernière copie** : « dernière copie complète il y a N jours », propre à l'appareil, qui passe à l'ambre au-delà de quatorze jours.
-- **Alerte sur le surveillant** : si le contrôle de santé n'a pas tourné depuis plus de 48 heures, l'écran le dit en premier, parce qu'un "tout va bien" périmé est pire qu'un écran vide.
-- **Sections par domaine, ordre fixe** : les sections ne changent jamais de place, ce qui rend la page mémorisable. L'urgence est portée par les pastilles et le verdict, jamais par un tri mouvant. Un domaine sans aucune brique n'a pas de section.
-- **Repli automatique du sain** : un jour normal, la page tient en quelques lignes. Une section qui contient une panne ou un pipeline en échec s'ouvre d'elle-même à chaque visite, même si elle avait été repliée, mais elle reste repliable pendant la session.
-- **Phrase d'effet, dite une seule fois** : elle nomme les onglets du cockpit qui affichent encore des données figées, pour traduire une panne technique en conséquence concrète. Portée par la section quand elle agrège plusieurs briques dégradées, par la ligne quand une seule l'est : le même texte ne s'affiche jamais deux fois à l'écran.
-- **Huit états lisibles** : à jour, au repos (une source pilotée par l'activité qui n'a rien à dire), fraîcheur inconnue (aucune mesure possible), en panne, figé, run en échec (données à jour), en pause, inconnu. Un vert non mesuré ne ressemble jamais à un vert mesuré.
-- **Le geste qui répare** : chaque brique à traiter affiche la marche à suivre, écrite d'avance à côté de la source qu'elle répare ; une brique en pause affiche le geste de reprise.
-- **Lien vers la dernière exécution** : une flèche par brique, pour aller lire le détail technique quand la phrase ne suffit pas.
-- **État vide honnête** : si aucun relevé ne remonte, l'écran dit qu'il n'a rien pu lire — sans trancher entre une table encore vide et une lecture en échec, que le front ne peut pas distinguer — au lieu d'afficher un faux "tout va bien".
+- **Tableau d'alarmes** : une case par collecte, quatre par rangée sur tous les écrans, toutes de la même hauteur, les domaines dans un ordre fixe. Rien ne bouge quand une panne arrive : une case se retrouve de mémoire. Un domaine sans collecte n'apparaît pas.
+- **Allumée, teintée, éteinte** : une panne de moins d'une semaine allume sa case ; au-delà, elle s'éteint et garde son nombre de jours, teinté. Le nombre de cases allumées est celui du Brief et de la navigation.
+- **L'état est écrit** : sous le nombre de jours, « en panne » ou « à l'arrêt » ; la couleur ne le dit jamais seule. Une collecte à jour ne garde que son nom. Sur un ordinateur, la place sert à dater ce qui est éteint : l'heure de la dernière collecte, ou le jour de la mise en pause.
+- **En échec mais à jour** : une collecte dont le passage échoue alors que ses données sont encore à jour dit « en échec », en ambre et sans s'allumer. Elle est comptée à part : ce n'est pas une panne.
+- **Un seul nom par collecte** : celui de sa case, repris en titre de sa fiche et dans Jarvis Lab. Les domaines portent les noms de la navigation.
+- **Contrôle arrêté** : au-delà de deux jours sans relevé, le titre le dit et une seule case reste allumée, celle du contrôle. Celles qui allaient bien passent à « – » : on ne sait plus.
+- **Fiche d'une collecte** : l'état, dans les mots de sa case (« En panne depuis hier », « À l'arrêt depuis le 23 avril », « En échec, 3 passages de suite »), une phrase d'explication s'il en faut une, puis les dates que cette ligne ne dit pas déjà et le nombre d'échecs d'affilée. Le matin, avant le contrôle du jour, elle date son verdict : « À jour au contrôle d'hier, 17 h 30 ».
+- **Le geste qui répare** : la cause probable et des étapes numérotées, écrites d'avance pour chaque collecte ; une étape qui s'ouvre ou se copie porte son bouton, et celui de la première est le seul plein. Sur PC, les étapes du mode d'emploi prennent leur place, commandes à copier comprises, sous la liste des onglets touchés ; s'il ne se lit pas, les étapes courtes restent. Quand tout va bien, la marche à suivre reste repliée. Une collecte en pause montre à la place comment la reprendre.
+- **Retour à la fiche** : ouvrir un mode d'emploi ou un onglet, puis revenir dans les dix minutes, rouvre la fiche qu'on lisait.
+- **Ce qu'elle alimente** : les onglets à ouvrir d'un geste et, en cas de panne ou de pause, une phrase qui dit que leurs données datent d'avant. Si l'onglet concerné a été retiré du cockpit, la fiche le dit : la réparer ne sert plus à rien ici. Une collecte sans onglet donne à la place « Ce qui en dépend ».
+- **Ce qui n'est pas mesuré ne passe pas pour sain** : une collecte dont la fraîcheur ne se mesure pas affiche « inconnu », et sa fiche l'explique. Tant qu'il en reste une, un tableau sans panne s'intitule « Aucune panne connue », ou « État inconnu » quand c'est la majorité, jamais « Tout fonctionne ». Une source qui n'a rien de neuf depuis longtemps, sans délai d'alerte, est dite au repos, pas à jour.
+- **Copie de tes données** : une copie de tout ce que rien ne sait refabriquer (candidatures, médiathèque, jeux, profil, idées, chiffres de la chaîne, historique d'usage). Elle est lue avec la session en cours et n'est envoyée nulle part ; les clés et les jetons en sont retirés. S'il manque des tables, le fichier est marqué incomplet et la phrase les nomme : « 2 tables non lues », puis lesquelles. La copie continue quand on change d'onglet : un message dit alors comment elle a fini et, s'il manque quelque chose, ramène à Santé.
+- **Rappel de la dernière copie** : sa date et son poids, propres à l'appareil ; au bout de quatorze jours, il est temps d'en refaire une. Seule une copie complète compte. Tant que la sauvegarde automatique est en pause ou à l'arrêt, la section le rappelle et, au téléphone, sa fiche propose ce bouton dès l'ouverture, avant la réparation.
+- **Cet appareil** : le compte connecté, et « Se déconnecter », qui demande confirmation et ne ferme que cette session.
+- **Écran honnête sans relevé** : si la base ne répond pas, le titre dit « L'état des collectes n'a pas pu être lu » ; si elle répond sans rien, « Aucun relevé ». Ni l'un ni l'autre ne dit que tout va bien, et « Réessayer » relance la lecture.
 
-## Front — structure UI
-Hero (accroche + sous-titre), bandeau de verdict global, cadre « Mes données, chez moi », puis une section repliable par domaine. Chaque section : bouton de titre (chevron + libellé + compteur), phrase d'effet, corps déplié. Chaque ligne : pastille de couleur (pleine pour ok / panne / figé, anneau rouge pour `degraded`, anneau neutre pour `paused`), libellé, état, âge, lien externe ; puis, si elle demande un geste, cause, effet et remède (préfixé « Pour reprendre » pour une pause). L'état de pli est amorcé au montage (les sections avec alarme ou run rouge ouvertes, les autres selon la mémoire), puis piloté par les clics de la session. Seuls les clics explicites sont persistés, dans `localStorage` sous la clé `cockpit-sante-open` : l'ouverture d'office d'une panne n'y est jamais écrite, sinon une section réparée resterait dépliée pour toujours.
+## Front : structure UI
+Fichiers : [cockpit/panel-sante.jsx](../../cockpit/panel-sante.jsx) (rendu et copie), [cockpit/styles-sante.css](../../cockpit/styles-sante.css) (préfixe `sa-`), [cockpit/lib/sante-view.js](../../cockpit/lib/sante-view.js) (toute la logique, sans DOM). Route `"sante"`.
 
-Cadre d'export : `.sa-export` (`.is-none` / `.is-ok` / `.is-due` selon le rappel), titre `.sa-export-title`, texte `.sa-export-lede`, rappel `.sa-export-last`, bouton `.sa-export-btn` (44 px de haut sous 760 px), statut `.sa-export-status` (`role="status"`, `aria-live="polite"`, classes `is-running` / `is-done` / `is-partial` / `is-error`), barre `.sa-export-bar > .sa-export-fill` pendant la lecture. La dernière copie COMPLÈTE est retenue dans `localStorage` sous `cockpit-export-last` (`{at, bytes, rows, tables}`), lue avec garde (navigation privée, stockage bloqué : le rappel dit alors « aucune copie »).
+`UI.Split` : le tableau dans la liste, la fiche dans le volet (dès 800 px de zone utile) ou dans une fenêtre.
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelSante()` | Composant racine, assemble verdict + export + sections | `cockpit/panel-sante.jsx` |
-| `SaVerdict()` | Bandeau de verdict global + garde 48 h + phrase des runs rouges | `cockpit/panel-sante.jsx` |
-| `SaSection()` | Section repliable d'un domaine (`is-degraded`, `is-watch`) | `cockpit/panel-sante.jsx` |
-| `SaRow()` | Ligne d'une brique, dans ses huit rendus | `cockpit/panel-sante.jsx` |
-| `SaExport()` | Cadre « Mes données, chez moi » : rappel, bouton, progression, résumé, télémétrie | `cockpit/panel-sante.jsx` |
-| `saExportReady()` | Session présente et jeton renouvelé, sinon la raison du refus | `cockpit/panel-sante.jsx` |
-| `saFetchExportTable(table, order)` | Une table entière, page par page, total vérifié (`Prefer: count=exact`) | `cockpit/panel-sante.jsx` |
-| `saExportAll(onProgress)` | Les tables du périmètre, trois en parallèle, secrets retirés | `cockpit/panel-sante.jsx` |
-| `saDownload(text, name)` | Enregistre le fichier sur l'appareil (Blob), rend sa taille | `cockpit/panel-sante.jsx` |
-| `santeView.renderOf()` | Statut en base → rendu à l'écran (huit rendus) | `cockpit/lib/sante-view.js` |
-| `santeView.isDegraded()` / `isRedRun()` / `isPaused()` | Alarme (panne, figé) / run rouge à données fraîches / pause | `cockpit/lib/sante-view.js` |
-| `santeView.rowDetail()` | Cause, geste et libellé du geste d'une ligne | `cockpit/lib/sante-view.js` |
-| `santeView.effectSentence()` / `pausedEffectSentence()` | Gabarits uniques des phrases d'effet | `cockpit/lib/sante-view.js` |
-| `santeView.sectionSummary()` | Phrase d'effet de section — `null` sous 2 briques dégradées | `cockpit/lib/sante-view.js` |
-| `santeView.rowSummary()` | Phrase d'effet de ligne, `null` quand la section l'agrège ; phrase de pause | `cockpit/lib/sante-view.js` |
-| `santeView.sectionStateLabel()` | Compteur du bouton de section, réutilisé en `aria-label` | `cockpit/lib/sante-view.js` |
-| `santeView.groupByDomain()` / `sectionNeedsOpen()` | Sections en ordre fixe + compteurs ; ouverture d'office | `cockpit/lib/sante-view.js` |
-| `santeView.globalVerdict()` | Compteurs (`measured` / `unmeasured` / `paused` / `redRuns` / `watched`) + garde sur `checked_at` | `cockpit/lib/sante-view.js` |
-| `santeView.verdictKicker()` / `verdictTone()` / `verdictCount()` | Titre, ton et compteur du verdict | `cockpit/lib/sante-view.js` |
-| `santeView.EXPORT_TABLES` | Périmètre de l'export, identique à la sauvegarde (test croisé) | `cockpit/lib/sante-view.js` |
-| `santeView.isSecretKey()` / `redactRows()` | Retire les clés d'API et jetons du profil et de son historique | `cockpit/lib/sante-view.js` |
-| `santeView.exportPageQuery()` / `parseContentRange()` / `pageIsLast()` | Pagination déterministe, total annoncé par le serveur | `cockpit/lib/sante-view.js` |
-| `santeView.exportReminder()` / `exportFileName()` / `buildExportEnvelope()` / `exportSummary()` | Rappel, nom du fichier, enveloppe JSON, phrase de fin | `cockpit/lib/sante-view.js` |
+| Zone | Matière | Contenu |
+|---|---|---|
+| liste | tôle | `Head` (titre et ligne de `boardNews` ; sans relevé, « Réessayer », qui recharge la page), `SaBoard`, section `.sa-mine` (copie), section `.sa-session` (compte, sortie) |
+| tableau `.sa-board` | verre noir | quatre colonnes ; un `.sa-group` par domaine (rangée entière au-delà de deux cases, demi-rangée sinon) ; une `UI.Lamp` `.sa-tile` par collecte |
+| fiche `.sa-sheet` | papier | état, `UI.Lines`, copie (« En attendant », sauvegarde en fenêtre seulement), réparation (`SaFix`), onglets alimentés ; au pied, le premier geste de la réparation, seul bouton plein. Dès 1 080 px, avec un mode d'emploi : onglets alimentés, puis ses étapes (`SaGuide`), et « Ouvrir le mode d'emploi entier » au pied |
 
-## Back — sources de données
-Table `pipeline_health`, chargée en entier et sans filtre par le Tier 1 (`cockpit/lib/data-loader.js::bootTier1`). Aucun fetch au montage. La table est écrite par l'observateur externe `pipelines/pipeline_health.py` (cron quotidien 09:00 UTC, parti en pratique l'après-midi), qui lit le contrat `health` de chaque brique dans `docs/architecture/pipelines.yaml`. Statuts : `ok`, `failing` (run rouge, donnée périmée ou non mesurée), `degraded` (run rouge, donnée à jour sous `max_age_hours`), `stale`, `paused` (brique `status: paused` du catalogue, cause = « En pause depuis le … : raison »), `unknown`. Les deux nouveaux exigent la migration `sql/040_pipeline_health_statuts.sql` ; sans elle, le contrôle réécrit dans l'ancien vocabulaire (`degraded` → `failing`, pauses écartées) et l'écran reste tel qu'avant. Pour une brique figée, le contrôle lit aussi l'état GitHub du workflow (`disabled_manually`, `disabled_inactivity`).
+- Tons d'une case : `bad` (allumée), `lost` (chiffre teinté, panne ancienne), `known` (ambre, passage en échec et données à jour), `warn` (contrôle arrêté), aucun (éteinte). `value` : nombre de jours ou mot d'état, vide si tout va bien ; `note` : l'état sous le nombre ; `at` : l'heure ou le jour d'une case éteinte, montré dès 1 080 px.
+- Hauteur d'une case, la même dans tous les états : 67 px, 72 dès 620 px, 87 dès 1 080 px, puis un dixième de la hauteur utile dès 1 500 px. Au téléphone (Duo fermé), le tableau tient dans le premier écran.
+- Sur PC, le tableau prend trois cinquièmes de la largeur ; la fiche, au moins 400 px.
+- Dans une fenêtre, le nom de la collecte n'est écrit que dans l'en-tête.
 
-Export, à la demande seulement : `GET /rest/v1/<table>?select=*&order=<clé>.asc&limit=1000&offset=N` avec le jeton de l'utilisateur (RLS `authenticated`) et `Prefer: count=exact`, pour les 61 tables de `pipelines/backup_supabase.py::TABLES` (même liste dans `santeView.EXPORT_TABLES`, vérifiée par `tests/test_sante_view.mjs`). Lignes de `user_profile` (colonne `key`) et `user_profile_history` (colonne `field_key`) dont le nom désigne un identifiant retirées ; leurs noms vont dans `redacted_keys`. Fichier `cockpit-mes-donnees-AAAA-MM-JJ.json` (`-incomplet` si une table manque) : `{format, version, exported_at, complete, tables_count, rows_total, counts, failed, redacted_keys, note, tables}`. Télémétrie : `data_export_downloaded` (compteurs seulement, cf. `docs/telemetry.md`).
+## Front : fonctions JS
 
-## Limitations
-- Les statuts « run en échec » et « en pause » ne s'affichent qu'une fois la migration `sql/040` appliquée en base ; avant, la veille quotidienne reste « en panne » et Strava reste absent, comme avant le 2026-11-24.
-- La fraîcheur de la veille quotidienne ne se mesure que sur ses articles : un brief non écrit le jour même alors que les articles le sont donnerait « run en échec, données à jour ». En pratique le brief est écrit dans la foulée, même en cas d'erreur de génération (avec le message d'erreur à la place du texte), ce que la sonde ne voit pas non plus.
-- Le rappel de la dernière copie est propre à l'appareil et au navigateur : une copie faite depuis le PC ne rassure pas le téléphone, et vider les données du site l'efface.
-- Le fichier exporté est en clair (la sauvegarde automatique, elle, chiffre) : le garder hors du dépôt public. Il pèse une vingtaine de mégaoctets ; sur téléphone, la lecture prend plusieurs dizaines de secondes.
-- Le rappel n'apparaît pas encore dans le Brief au-delà de quatorze jours : seul l'onglet Santé le montre.
-- Trois briques sur dix-sept surveillées ne sont mesurées sur aucune fraîcheur et s'affichent « fraîcheur inconnue » : `igdb_tracker_sync` (le cockpit écrit lui aussi dans ses tables, une mesure y serait fausse), `backup_supabase` et `pipeline_health` (surveillées sur leur seul verdict de run). La page le dit au lieu de les verdir, mais elle ne les mesure pas pour autant.
-- Les quotas d'API et les garde-fous de développement sont hors périmètre : les quotas restent dans Stacks & Limits.
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelSante({ data, onNavigate })` | L'onglet ; `data.failed` et `data.offline` distinguent une lecture en échec d'une table vide | panel-sante.jsx |
+| `SaBoard`, `SaSheet`, `SaFix`, `buttonOf` | Tableau, fiche, étapes de réparation, bouton d'un geste | panel-sante.jsx |
+| `useGuide(name)`, `SaGuide` | La partie « Remettre en marche » d'un mode d'emploi, demandée à `PanelJarvisLab.part` à chaque ouverture et écrite dans la fiche ; absente ou non lue, les étapes du relevé restent | panel-sante.jsx |
+| `useBackup()`, `setJob()`, `CopyBtn`, `CopyState` | Une seule copie en cours, gardée hors de l'écran (`copying`) : elle survit au changement d'onglet, et un message bref en dit alors la fin. Montrée sous le tableau et dans la fiche de la sauvegarde ; une seule zone annoncée à voix haute | panel-sante.jsx |
+| `whyNot()`, `readTable()`, `readAll()` | Session vérifiée ; tables lues par `sb.fetch` (jeton renouvelé), page par page, trois en parallèle, total contrôlé ; fichier enregistré par `UI.download` | panel-sante.jsx |
+| `SaSession` | Le compte connecté et la sortie, par `cockpitAuth.handleLogout` (`lib/auth.js`) : cet appareil seulement | panel-sante.jsx |
+| `askedTile()` | La fiche demandée par un autre onglet ; sans demande, `UI.useKept` rouvre celle qu'on lisait il y a moins de dix minutes | panel-sante.jsx |
+| `renderOf(row)`, `isFresh(row, now)` | L'état d'une ligne ; un `failing` dont les données étaient à jour au moment du relevé se lit `degraded`, même avant `sql/040` | lib/sante-view.js |
+| `boardModel(rows, now)`, `TILE_NAMES` | Le tableau : domaines, cases, tons, valeurs, fiche ouverte d'office ; le nom court de chaque collecte | lib/sante-view.js |
+| `fixOf(row, hasGuide)` | La réparation : `{ cause, steps: [{ parts, acts }] }`, depuis un texte en étapes ou un ancien paragraphe | lib/sante-view.js |
+| `bannerModel(rows, panelId, now)` | Pannes récentes (moins de 7 jours) et anciennes, contrôle arrêté (48 h). Partagé avec la coque (Brief, navigation, bandeau des onglets) et Mes jeux | lib/sante-view.js |
+| `boardNews()`, `storyOf()`, `pauseOf()`, `factsOf()`, `feedsOf()` | Titre et ligne de l'onglet ; état, pause (date et raison), données clés et onglets d'une fiche | lib/sante-view.js |
+| `textParts()`, `plainText()`, `whenFr()`, `spanFr()`, `typo()` | Textes du relevé réécrits pour l'écran (commande, site, traitement et document repérés) ; dates et délais en français | lib/sante-view.js |
+| `EXPORT_TABLES`, `redactRows()`, `exportPageQuery()`, `buildExportEnvelope()`, `exportReminder()` | Périmètre, filtre des secrets, pagination, fichier et rappel de la copie | lib/sante-view.js |
+
+Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des fiches, réparation, copie).
+
+## Back : sources de données
+
+| Table | Usage | Volumétrie |
+|-------|-------|------------|
+| `pipeline_health` | lue en entier au démarrage (`lib/data-loader.js`, `bootTier1`) ; aucune lecture à l'ouverture de l'onglet | une ligne par collecte, 18 au 2026-12-22 |
+| les 61 tables de `pipelines/backup_supabase.py::TABLES` | lues au clic sur « Télécharger tes données », par pages de 1 000 lignes triées par clé, avec `Prefer: count=exact` | toute la base, plusieurs mégaoctets |
+
+- Statuts en base : `ok`, `failing` (passage en échec, données périmées ou non mesurées ; relu `degraded` si elles étaient à jour), `degraded` (passage en échec, données à jour), `stale` (données figées sans passage en échec), `paused`, `unknown`. `ok` se lit de trois façons : à jour, au repos (sans `max_age_hours`), fraîcheur inconnue (sans `data_last_seen`).
+- Fichier de la copie : `cockpit-mes-donnees-AAAA-MM-JJ.json` (`-incomplet` si une table manque), avec `complete`, `counts`, `failed`, `redacted_keys` et `tables`. Même périmètre que la sauvegarde automatique, vérifié par le test.
+- `localStorage` : `cockpit-export-last` (dernière copie complète), `sante-open` (fiche demandée par un autre onglet, effacée à la lecture), `jarvis-lab-open` (document demandé à Jarvis Lab, `{ page, from }`).
+
+## Back : pipelines qui alimentent
+- **Contrôle** ([pipelines/pipeline_health.py](../../pipelines/pipeline_health.py), chaque jour à 9 h UTC, parti en pratique l'après-midi) : lit le contrat `health` de chaque collecte dans [docs/architecture/pipelines.yaml](../../docs/architecture/pipelines.yaml) (domaine, onglets, délais, réparation), interroge GitHub et la base, écrit le relevé et élague ce qui n'est plus au catalogue. Un passage est daté de son départ (`run_date`) : GitHub réécrit la date de fin quand il purge les journaux.
+- **Alerte** : le même contrôle tient une issue GitHub à jour et la commente quand la liste des pannes change (ADR-45).
+
+## Appels externes
+- **Supabase REST** : seulement pour la copie, avec le jeton de l'utilisateur (RLS `authenticated`). Aucune écriture.
+- **Supabase Auth** : le compte affiché, et la déconnexion.
+- **Liens sortants** (`UI.Ext`) : dernier passage et page du traitement sur GitHub, consoles des services cités par la marche à suivre.
+- **Télémétrie** : `data_export_downloaded`, compteurs seulement ([docs/telemetry.md](../../docs/telemetry.md)).
+
+## Dépendances
+- **Onglets** : tous ceux que cite un relevé ; Jarvis Lab dans les deux sens (mode d'emploi, écrit dans la fiche ou ouvert là-bas ; état d'une collecte). Stacks ouvre ici la fiche de la veille IA, Forme celle de Withings.
+- **Pipelines** : `pipeline-health.yml`. Sans lui, l'onglet se déclare périmé au bout de 48 heures.
+- **Variables d'env / secrets** : aucune côté front.
+
+## États & edge cases
+- **Contrôle arrêté** : les fiches parlent au passé (« En panne au relevé du 18 décembre ») et disent que l'état d'aujourd'hui est inconnu.
+- **Aucune panne** : tableau éteint ; le volet invite à toucher une case.
+- **Collecte inconnue de `TILE_NAMES`** : elle porte son libellé, raccourci, et se range en fin de domaine ; sans domaine connu, sous « Non classé ».
+- **Quinze échecs ou plus** : « au moins 15 », car le contrôle ne relit que les quinze derniers passages. L'arrêt reste daté des dernières données, à défaut du dernier passage réussi.
+- **Collecte qui n'a jamais réussi** : sa panne compte comme récente et allume sa case, jusqu'à quinze échecs ; la fiche dit qu'aucun passage réussi n'a été retrouvé au lieu d'inventer une date.
+- **GitHub ne répond pas au contrôle** : après trois essais, il s'arrête sans rien écrire (ADR-71). Le relevé d'avant reste ; passé 48 heures, le titre dit « Le contrôle est arrêté ».
+- **Mode d'emploi retiré du dépôt** : l'étape se lit sans bouton. S'il est au catalogue mais ne se lit pas, la fiche garde les étapes du relevé et le redemande à l'ouverture suivante.
+- **Copie sans session** : refusée avec sa raison. Sinon la base rendrait des tables vides sans erreur, et le fichier se croirait complet.
+- **Deux clics rapprochés** : une seule copie part.
+- **Stockage du navigateur bloqué** : la copie marche, mais son rappel est perdu au rechargement de la page.
+- **Déconnexion sans réseau** : la session reste ouverte, et un message le dit.
+
+## Limitations connues / TODO
+- [ ] **Migration `sql/040`** : tant qu'elle n'est pas appliquée, le statut `paused` n'arrive pas : une collecte en pause (Strava, la sauvegarde) sort du tableau au contrôle suivant, et le rappel lié à la sauvegarde avec elle. Le statut `degraded`, lui, est déduit à la lecture.
+- [ ] **Anciens textes de réparation** : jusqu'au premier contrôle après la mise en ligne, le relevé garde les textes d'une seule phrase ; la fiche les lit, en moins bien rangés.
+- [ ] **Trois collectes sans mesure de fraîcheur** : le suivi des jeux (le cockpit écrit aussi dans ses tables), la sauvegarde et le contrôle. À cause du premier, un tableau sans panne ne s'intitule jamais « Tout fonctionne ».
+- [ ] **Fichier en clair** : la copie est à garder hors du dépôt, qui est public.
+- [ ] **Rappel de la copie** : propre à l'appareil et au navigateur, et montré ici seulement.
+- [ ] **Relancer depuis le cockpit** : la fiche ouvre la page GitHub du traitement ; elle ne le lance pas.
 
 ## Dernière MAJ
-2026-11-24 (soir) : **Santé dit vrai, et garde une copie.** (1) Nouveau statut « run en échec » (`degraded`) : un run rouge dont les données sont à jour sous leur seuil n'est plus « en panne » ; il reste visible ici, sort du bandeau du Brief et de l'issue d'alerte. (2) Les briques en pause (`paused`, Strava) s'affichent avec leur raison et leur geste de reprise au lieu d'être élaguées. (3) Le Miroir du soir (routine distante, table `daily_mirror`, seuil 36 h) entre au catalogue, dans la section Apprentissage, qui revient. (4) L'issue d'alerte distingue « repassés au vert » de « sortis du catalogue », « mis en pause » et « run rouge, données à jour ». (5) Une brique figée dit si GitHub a désactivé son workflow. (6) Le remède de la veille quotidienne ne renvoie plus d'office au quota Gemini. (7) Cadre « Mes données, chez moi » : export complet, paginé et vérifié, secrets retirés, rappel de la dernière copie. Migration `sql/040` à appliquer.
+2026-12-23 : **refonte (ADR-69).** Un tableau d'annonciateurs sur verre noir remplace les sections à déplier ; la fiche à côté réunit l'état, les dates, la réparation et les onglets touchés. Seules les pannes de moins d'une semaine s'allument. Ajoutés : l'état écrit sous le nombre de jours, la réparation en étapes avec leurs boutons, le mode d'emploi écrit dans la fiche sur PC ou ouvert dans Jarvis Lab, le retour à la fiche, la copie proposée dans la fiche de la sauvegarde et qui continue quand on change d'onglet, la date des cases éteintes sur ordinateur, la déconnexion. Changés : un passage en échec aux données fraîches n'est plus compté comme une panne, une collecte à jour ne montre plus que son nom, et un état non mesuré ne passe plus pour « Tout fonctionne ». Retirés : le compteur « mesurées sur total », le pli mémorisé des sections, les phrases d'effet par section.
 
-2026-11-24 : le catalogue surveillé de `docs/architecture/pipelines.yaml` passe de 18 à 16 briques actives : `weekly_analysis` (ADR-58) et `lastfm_sync` (ADR-60) en sortent, et leurs lignes sont élaguées au contrôle suivant par `prune_health` ; `tft_sync` (ADR-59), déjà en manuel et élagué depuis le 2026-08-21, disparaît du catalogue. Le verdict dit désormais « 13 mesurées sur 16 ». La section Apprentissage, qui ne contenait que l'analyse hebdo, n'est plus affichée : la page compte six sections. Le code de l'onglet ne change pas.
-
-2026-08-21 — trois changements visibles. (1) **L'alerte notifie enfin** : l'issue GitHub « Pipelines dégradés » était réécrite chaque jour sans jamais être commentée, or GitHub ne notifie que sur création et sur commentaire — quatre jours de panne n'ont prévenu personne. Un commentaire unique est désormais posté quand l'ensemble des pipelines dégradés CHANGE, pas à chaque contrôle. (2) **Une nouvelle cause de dégradation** apparaît : « Aucun run depuis X h » (`max_run_age_hours`), qui surveille le DÉCLENCHEMENT et non la sortie — seul signal possible pour la sauvegarde, qui n'écrit aucune table. (3) **La table est élaguée** : un pipeline sorti du catalogue actif disparaît du relevé au lieu d'y rester « en panne » indéfiniment — sans quoi `tft_sync`, passé en manuel le même jour, serait resté rouge pour toujours. Corollaire : le compteur d'échecs ne renvoie plus `last_success_at` à vide quand la fenêtre d'inspection est saturée. Cf. ADR-45.
+Avant : voir l'historique git de ce fichier.

@@ -1,1070 +1,813 @@
-// ═══════════════════════════════════════════════════════════════
-// PANEL CARNET D'IDÉES : l'incubateur
-// ─────────────────────────────────────────────
-// Hero → barre de capture → suggestions → idée phare → vues :
-//   · Pipeline : kanban 5 colonnes par maturité
-//   · Galerie  : mur de post-its
-// Toute écriture réussie invalide le cache du loader : revenir sur l'onglet
-// relit la base au lieu de ressusciter la liste d'avant l'écriture.
-// ═══════════════════════════════════════════════════════════════
+// cockpit/panel-ideas.jsx
+// Carnet d'idées : je note vite, et je retrouve.
+//
+// À gauche, la bande vierge où l'on écrit, puis les idées ; à droite, la fiche
+// de l'idée choisie (une fenêtre quand la place manque), où l'on change d'étape
+// et où l'on écrit ses notes. Deux façons de ranger : par étape (P) ou par date
+// (G). Par étape, les idées passent en colonnes sur grand écran quand la liste
+// ne tient plus d'un coup d'œil.
+//
+// Une écriture réussie met window.IDEAS_DATA à jour, vide le cache du chargeur
+// et redessine l'onglet s'il est à l'écran. Une écriture ratée ne change rien,
+// le dit, et garde le texte.
+(function () {
+  const { useState, useReducer, useEffect, useLayoutEffect, useMemo, useRef } = React;
+  const {
+    cx, fmt, toast, track, useKeys, useMedia, useRoom, useStored, useKept,
+    Split, Sheet, Head, Section, Strips, Strip, List, Row, Facts, Seg, Chips, Chip, Search, Btn, Rest, Ext, Notice, Empty,
+  } = window.UI;
 
-const { useState: useStateId, useMemo: useMemoId, useEffect: useEffectId } = React;
+  const FEW = 6;          // jusque-là tout se voit d'un coup : ni recherche, ni colonnes
+  const FIRST = 5;        // idées montrées d'emblée par étape, dans une liste
+  const BATCH = 40;       // lignes affichées par paquet
+  const LABELS = 6;       // libellés proposés d'emblée, les plus utilisés
+  const TITLE_LONG = 110; // au-delà, une note dictée se coupe en titre et description
+  const PAUSE = 500;      // ms sans flèche avant d'écrire l'étape choisie au clavier
 
-const IDEA_STAGE_LABEL = {
-  seed: "Graine",
-  incubating: "Incubation",
-  maturing: "Maturation",
-  ready_to_promote: "Prête",
-  parked: "Parquée",
-  archived: "Archivée",
-};
+  // ── Lire ──────────────────────────────────────────────────────────────
+  const READY = "ready_to_promote";
+  const nav = () => window.cockpitNav;
+  const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const write = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+  const parsed = (key, none) => { try { return JSON.parse(read(key)) || none; } catch { return none; } };
 
-function idStoreGet(key, fallback) {
-  try { const v = localStorage.getItem(key); return v == null ? fallback : v; } catch { return fallback; }
-}
-function idStoreSet(key, value) {
-  try { localStorage.setItem(key, value); } catch {}
-}
-function idPlural(n, one, many) { return n > 1 ? many : one; }
+  // Ce qu'on tape survit à tout : au remontage de l'onglet après un chargement
+  // (le curseur aussi, s'il y était) et à la fermeture de l'application.
+  const DRAFT_KEY = "idea.draft";
+  const kept = { text: read(DRAFT_KEY) || "", focusAt: -1e6 };
+  const keep = (text) => { kept.text = text; write(DRAFT_KEY, text); };
 
-// Libellé libre normalisé : minuscules, sans accents ni caractères spéciaux.
-function normalizeLabel(s) {
-  return String(s || "")
-    .toLowerCase()
-    .normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/^#+/, "")
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 32);
-}
+  // Les notes tapées dans une fiche et pas encore en base : { id: texte }.
+  const NOTES_KEY = "idea.notes";
+  const notes = parsed(NOTES_KEY, {});
+  const holdNotes = (id, text) => { if (text === null) delete notes[id]; else notes[id] = text; write(NOTES_KEY, JSON.stringify(notes)); };
 
-// "Lance un LoRA #jarvis #apprentissage" -> { title: "Lance un LoRA", labels: ["jarvis","apprentissage"] }
-function parseHashtags(text) {
-  const raw = String(text || "");
-  const labels = [];
-  const cleaned = raw.replace(/#([a-zA-ZÀ-ÿ0-9_-]{2,32})/g, (_m, tag) => {
-    const norm = normalizeLabel(tag);
-    if (norm && !labels.includes(norm)) labels.push(norm);
-    return "";
-  }).replace(/\s+/g, " ").trim();
-  return { title: cleaned, labels };
-}
-
-// Teinte stable dérivée du libellé (même libellé, même couleur partout).
-function labelTint(label) {
-  let h = 0;
-  const s = String(label || "");
-  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
-  return Math.abs(h) % 360;
-}
-
-function IdLabelChip({ label, active, onClick, onRemove }) {
-  const hue = labelTint(label);
-  const style = {
-    "--lab-h": hue,
-    background: `hsl(${hue} 20% var(--lab-bg-l, 92%) / 0.35)`,
-    borderColor: `hsl(${hue} 30% 65% / 0.4)`,
-  };
-  const inner = (
-    <>
-      <span className="id-lab-chip-dot" style={{ background: `hsl(${hue} 55% 50%)` }} />
-      <span>{label}</span>
-    </>
-  );
-  if (onClick) {
-    return (
-      <button type="button" className={`id-lab-chip ${active ? "is-active" : ""}`} style={style} onClick={onClick} aria-pressed={!!active}>
-        {inner}
-      </button>
-    );
+  // L'idée à ouvrir en arrivant, demandée par un autre écran.
+  const OPEN_KEY = "ideas-open-entry";
+  function arrival() {
+    const id = read(OPEN_KEY);
+    try { localStorage.removeItem(OPEN_KEY); } catch {}
+    return id;
   }
-  return (
-    <span className={`id-lab-chip ${active ? "is-active" : ""}`} style={style}>
-      {inner}
-      {onRemove && (
-        <button
-          type="button"
-          className="id-lab-chip-x"
-          onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          aria-label={`Retirer ${label}`}
-        >×</button>
-      )}
-    </span>
-  );
-}
 
-// Jours écoulés depuis une date
-function daysSince(iso) {
-  if (!iso) return 0;
-  const captured = new Date(iso);
-  if (isNaN(captured.getTime())) return 0;
-  return Math.max(0, Math.floor((Date.now() - captured.getTime()) / (24 * 3600 * 1000)));
-}
-function ageLabel(iso) {
-  if (!iso) return "date inconnue";
-  const d = daysSince(iso);
-  if (d < 2) return "aujourd'hui";
-  if (d < 8) return `${d} j`;
-  if (d < 60) return `${Math.round(d / 7)} sem.`;
-  return `${Math.round(d / 30)} mois`;
-}
+  // Deux-points et guillemets ne restent pas seuls au bord d'une ligne.
+  const typo = (s) => fmt.typo(s);
 
-// Pastille d'un signal lié à l'idée : sa tendance de la semaine, et un clic
-// qui ouvre ce signal précis dans l'onglet Signaux.
-function IdSignalChip({ name, onClick }) {
-  const sig = (window.SIGNALS_DATA?.signals || []).find(s => s.name === name);
-  const trend = sig?.trend || "stable";
-  return (
-    <button type="button" className="id-sig-chip" onClick={() => onClick && onClick(name)} title={`Ouvrir le signal « ${name} »`}>
-      <span className={`id-sig-chip-dot id-sig-chip-dot--${trend}`} />
-      <span>{name}</span>
-    </button>
-  );
-}
+  // Le curseur au bout du texte, prêt à continuer.
+  const toEnd = (el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); };
 
-// Barres d'impact / effort : affichées seulement quand une donnée existe.
-// Aucune valeur par défaut : un 3/5 inventé ne mesure rien.
-function IdeaScores({ idea, className }) {
-  const scores = [
-    { k: "impact", label: "Impact", val: idea.impact },
-    { k: "effort", label: "Effort", val: idea.effort, reverse: true },
-  ].filter(s => Number.isFinite(s.val) && s.val > 0);
-  if (!scores.length) return null;
-  return (
-    <div className={className || "id-flagship-scores"}>
-      {scores.map(s => (
-        <div key={s.k} className="id-flagship-score">
-          <span className="id-flagship-score-label">{s.label}</span>
-          <span className="id-flagship-score-bar">
-            <span className={`id-flagship-score-fill ${s.reverse ? "id-flagship-score-fill--effort" : ""}`}
-                  style={{ width: `${(s.val / 5) * 100}%` }} />
-          </span>
-          <span className="id-flagship-score-val">{s.val}/5</span>
-        </div>
-      ))}
-    </div>
-  );
-}
+  // Coupé au mot, jamais au milieu.
+  function brief(text, max) {
+    if (text.length <= max) return text;
+    const at = text.lastIndexOf(" ", max);
+    return text.slice(0, at > max / 4 ? at : max).replace(/[\s,;:]+$/, "") + "…";
+  }
 
-// ─── Idée phare : celle qui attend une décision ──────────
-function FlagshipIdea({ idea, onOpenSignal, onDig, onArchive, pending }) {
-  const isPending = pending && pending[idea.id];
-  return (
-    <article className="id-flagship">
-      <div className="id-flagship-main">
-        <div className="id-flagship-kicker">{idea.kicker} · L'idée qui attend</div>
-        <h2 className="id-flagship-title">{idea.title}</h2>
-        {idea.one_liner && <p className="id-flagship-oneliner">« {idea.one_liner} »</p>}
-        {idea.body && idea.body !== idea.one_liner && <p className="id-flagship-body">{idea.body}</p>}
-        <div className="id-flagship-actions">
-          <button type="button" className="btn btn--ghost" onClick={() => onDig && onDig(idea)} disabled={isPending}>
-            <Icon name="file_text" size={14} stroke={1.75} /> Modifier
-          </button>
-          {idea.status !== "parked" && (
-            <button type="button" className="btn btn--ghost" onClick={() => onArchive && onArchive(idea.id)} disabled={isPending}>
-              <Icon name="archive" size={14} stroke={1.75} /> Parquer
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="id-flagship-side">
-        <div className="id-flagship-age">
-          <div className="id-flagship-age-label">Captée il y a</div>
-          <div className="id-flagship-age-val">{ageLabel(idea.captured_at)}</div>
-          <div className="id-flagship-age-sub">dernière modification : {ageLabel(idea.last_touched)}</div>
-        </div>
-
-        <IdeaScores idea={idea} />
-
-        {(idea.signals || []).length > 0 && (
-          <div className="id-flagship-signals">
-            <div className="id-flagship-signals-label">Signaux liés</div>
-            <div>
-              {idea.signals.map(s => (
-                <IdSignalChip key={s} name={s} onClick={onOpenSignal} />
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </article>
-  );
-}
-
-// Carte cliquable au clavier comme à la souris.
-function cardKeys(onOpen) {
-  return (e) => {
-    if (e.target !== e.currentTarget) return;
-    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); }
-  };
-}
-
-// ─── Pipeline (5 colonnes par maturité) ──────────────────
-// Glisser-déposer HTML5 natif : sur écran tactile, le déplacement passe par
-// le menu « Déplacer vers » de la fiche.
-function PipelineView({ ideas, stages, categories, onOpen, onMoveStatus, pending }) {
-  const catLabel = (id) => ((categories || []).find(c => c.id === id) || {}).label || id;
-  const [dragId, setDragId] = React.useState(null);
-  const [hoverCol, setHoverCol] = React.useState(null);
-
-  const byStage = {};
-  stages.forEach(st => { byStage[st.id] = []; });
-  ideas.forEach(i => { if (byStage[i.status]) byStage[i.status].push(i); });
-  Object.values(byStage).forEach(arr => arr.sort((a, b) => new Date(b.last_touched) - new Date(a.last_touched)));
-
-  const onDragStart = (e, id) => {
-    setDragId(id);
-    try { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; } catch {}
-  };
-  const onDragEnd = () => { setDragId(null); setHoverCol(null); };
-  const onColDragOver = (e, stId) => {
-    e.preventDefault();
-    try { e.dataTransfer.dropEffect = "move"; } catch {}
-    if (hoverCol !== stId) setHoverCol(stId);
-  };
-  const onColDragLeave = (e, stId) => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {
-      if (hoverCol === stId) setHoverCol(null);
-    }
-  };
-  const onColDrop = (e, stId) => {
-    e.preventDefault();
-    const id = (() => { try { return e.dataTransfer.getData("text/plain"); } catch { return dragId; } })() || dragId;
-    setDragId(null); setHoverCol(null);
-    if (!id) return;
-    const idea = ideas.find(i => i.id === id);
-    if (!idea || idea.status === stId) return;
-    onMoveStatus && onMoveStatus(id, stId);
-  };
-
-  return (
-    <div className="id-pipe">
-      {stages.map(st => {
-        const isHover = hoverCol === st.id;
-        return (
-          <div
-            key={st.id}
-            className={`id-pipe-col id-pipe-col--${st.id} ${isHover ? "id-pipe-col--drophover" : ""}`}
-            onDragOver={(e) => onColDragOver(e, st.id)}
-            onDragLeave={(e) => onColDragLeave(e, st.id)}
-            onDrop={(e) => onColDrop(e, st.id)}
-          >
-            <div className="id-pipe-col-head">
-              <div className="id-pipe-col-title">
-                <span>{st.label}</span>
-                <span className="id-pipe-col-count">{byStage[st.id].length}</span>
-              </div>
-              <div className="id-pipe-col-sub">{st.sub}</div>
-            </div>
-            {byStage[st.id].map(i => {
-              const isPending = pending && pending[i.id];
-              const isDragging = dragId === i.id;
-              return (
-                <article key={i.id}
-                  className={`id-pipe-card ${i.status === "ready_to_promote" ? "id-pipe-card--ready" : ""} ${i.status === "parked" ? "id-pipe-card--parked" : ""} ${isDragging ? "id-pipe-card--dragging" : ""} ${isPending ? "id-pipe-card--pending" : ""}`}
-                  draggable={!isPending}
-                  onDragStart={(e) => onDragStart(e, i.id)}
-                  onDragEnd={onDragEnd}
-                  onClick={() => onOpen(i.id)}
-                  onKeyDown={cardKeys(() => onOpen(i.id))}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`${i.title}, ${st.label}`}>
-                  <div className="id-pipe-card-kicker">
-                    <span className="id-pipe-card-cat" data-cat={i.category} />
-                    <span>{catLabel(i.category)}</span>
-                  </div>
-                  <h4 className="id-pipe-card-title">{i.title}</h4>
-                  {(i.labels && i.labels.length > 0) && (
-                    <div className="id-pipe-card-labels">
-                      {i.labels.slice(0, 3).map(l => <IdLabelChip key={l} label={l} />)}
-                      {i.labels.length > 3 && <span className="id-pipe-card-labels-more">+{i.labels.length - 3}</span>}
-                    </div>
-                  )}
-                  <div className="id-pipe-card-meta">
-                    <span className="id-pipe-card-age">captée · {ageLabel(i.captured_at)}</span>
-                  </div>
-                </article>
-              );
-            })}
-            {byStage[st.id].length === 0 && (
-              <div className="id-pipe-col-empty">
-                {isHover ? "→ déposer ici" : "vide"}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Galerie (mur de post-its) ───────────────────────────
-function GalleryView({ ideas, onOpen }) {
-  const sorted = [...ideas].sort((a, b) => {
-    const ra = a.status === "ready_to_promote" ? 0 : 1;
-    const rb = b.status === "ready_to_promote" ? 0 : 1;
-    if (ra !== rb) return ra - rb;
-    return new Date(b.last_touched) - new Date(a.last_touched);
-  });
-  return (
-    <div className="id-gallery">
-      {sorted.map(i => {
-        const cls = [
-          "id-note",
-          i.status === "ready_to_promote" && "id-note--ready",
-          i.status === "parked" && "id-note--parked",
-        ].filter(Boolean).join(" ");
-        return (
-          <article key={i.id} className={cls} data-cat={i.category}
-            onClick={() => onOpen(i.id)}
-            onKeyDown={cardKeys(() => onOpen(i.id))}
-            role="button" tabIndex={0} aria-label={i.title}>
-            <div className="id-note-kicker">{i.kicker}</div>
-            <h3 className="id-note-title">{i.title}</h3>
-            {i.one_liner && <p className="id-note-oneliner">{i.one_liner}</p>}
-            {(i.labels && i.labels.length > 0) && (
-              <div className="id-note-labels">
-                {i.labels.slice(0, 4).map(l => <IdLabelChip key={l} label={l} />)}
-              </div>
-            )}
-            <div className="id-note-foot">
-              <span className={`id-note-stage ${i.status === "ready_to_promote" ? "id-note-stage--ready" : ""} ${i.status === "parked" ? "id-note-stage--parked" : ""}`}>
-                {IDEA_STAGE_LABEL[i.status] || i.status}
-              </span>
-              <span>{ageLabel(i.captured_at)}</span>
-            </div>
-          </article>
-        );
-      })}
-    </div>
-  );
-}
-
-// ─── Suggestions depuis les signaux de la semaine ────────
-function SuggestionsSection({ allIdeas, onAccept, onDismiss, dismissedIds }) {
-  const suggestions = React.useMemo(() => {
-    const out = [];
-    const existingTitles = new Set(allIdeas.map(i => String(i.title || "").toLowerCase()));
-    const hasTitle = (s) => existingTitles.has(String(s).toLowerCase());
-
-    // Termes nouveaux ou en hausse cette semaine (un terme absent de la
-    // semaine n'est jamais proposé), pas encore couverts par une idée.
-    const signals = (window.SIGNALS_DATA?.signals || []);
-    const rising = signals
-      .filter(s => s && (s.trend === "rising" || s.trend === "new"))
-      .sort((a, b) => (b.mention_count || 0) - (a.mention_count || 0))
-      .slice(0, 4);
-    rising.forEach(s => {
-      const key = `sig:${s.name}`;
-      if (dismissedIds.includes(key)) return;
-      if (hasTitle(`signal ${s.name}`)) return;
-      if (allIdeas.some(i => (i.signals || []).includes(s.name))) return;
-      const n = s.mention_count || 0;
-      out.push({
-        key,
-        source: "signal",
-        sourceLabel: s.trend === "new" ? "Signal nouveau" : "Signal en hausse",
-        title: `Produit ou contenu autour de « ${s.name} »`,
-        description: s.trend === "new"
-          ? `Absent la semaine dernière, ce terme compte ${n} ${idPlural(n, "mention", "mentions")} cette semaine. Aucune de tes idées ne l'aborde.`
-          : `En progression d'une semaine à l'autre : ${n} ${idPlural(n, "mention", "mentions")} cette semaine. Aucune de tes idées ne l'aborde.`,
-        labels: [normalizeLabel(s.name)].filter(Boolean),
-        signals: [s.name],
-      });
-    });
-
-    return out.slice(0, 5);
-  }, [allIdeas, dismissedIds]);
-
-  if (suggestions.length === 0) return null;
-
-  return (
-    <section className="id-suggests" aria-label="Suggestions">
-      <div className="id-suggests-head">
-        <div className="id-suggests-eyebrow">Suggestions</div>
-        <h3 className="id-suggests-title">Pourraient devenir des idées</h3>
-        <div className="id-suggests-sub">{suggestions.length} {idPlural(suggestions.length, "piste", "pistes")} : accepte pour l'ajouter au carnet, ignore pour ne plus la voir.</div>
-      </div>
-      <div className="id-suggests-list">
-        {suggestions.map(s => (
-          <article key={s.key} className={`id-suggest id-suggest--${s.source}`}>
-            <div className="id-suggest-kicker">{s.sourceLabel}</div>
-            <h4 className="id-suggest-title">{s.title}</h4>
-            {s.description && <p className="id-suggest-desc">{s.description.slice(0, 220)}{s.description.length > 220 ? "…" : ""}</p>}
-            {s.labels.length > 0 && (
-              <div className="id-suggest-labs">
-                {s.labels.map(l => <IdLabelChip key={l} label={l} />)}
-              </div>
-            )}
-            <div className="id-suggest-actions">
-              <button type="button" className="btn btn--primary" onClick={() => onAccept(s)}>
-                <Icon name="plus" size={13} stroke={2} /> Ajouter au carnet
-              </button>
-              <button type="button" className="btn btn--ghost" onClick={() => onDismiss(s.key)}>Ignorer</button>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-// ═══════════════════════════════════════════════════════════════
-//  MAIN PANEL
-// ═══════════════════════════════════════════════════════════════
-function PanelIdeas({ data, onNavigate }) {
-  const ID = window.IDEAS_DATA || { ideas: [], stages: [], categories: [] };
-  // Le statut historique « promoted » (promotion en opportunité, retirée) n'a
-  // plus de colonne : ces idées s'affichent avec les prêtes. `status_db`
-  // garde le statut réel, celui que la télémétrie doit rapporter.
-  const allIdeas = useMemoId(
-    () => (ID.ideas || []).map(i => i.status === "promoted" ? { ...i, status: "ready_to_promote", status_db: "promoted" } : i),
-    [ID.ideas]
-  );
-  const stages = ID.stages || [];
-  const categories = ID.categories || [];
-
-  const [view, setView] = useStateId(() => {
-    const v = idStoreGet("idea.view", "pipeline");
-    return v === "gallery" ? "gallery" : "pipeline";
-  });
-  const [cat, setCat] = useStateId(() => idStoreGet("idea.cat", "all"));
-  const [labelFilter, setLabelFilter] = useStateId(() => {
-    try { const v = JSON.parse(idStoreGet("idea.labels", "[]")); return Array.isArray(v) ? v : []; } catch { return []; }
-  });
-  const [captureValue, setCaptureValue] = useStateId("");
-  const [capturing, setCapturing] = useStateId(false);
-  const [captureMsg, setCaptureMsg] = useStateId(null);
-  const [suggestDismissed, setSuggestDismissed] = useStateId(() => {
-    try { const v = JSON.parse(idStoreGet("idea.suggestDismissed", "[]")); return Array.isArray(v) ? v : []; } catch { return []; }
-  });
-  // Modale d'édition/création : { open, mode: "create"|"edit", ideaId, initial: Ticket, idea }
-  const [modal, setModal] = useStateId({ open: false, mode: "create", ideaId: null, initial: null, idea: null });
-  const [, forceRender] = useStateId(0);
-  const captureRef = React.useRef(null);
-
-  useEffectId(() => idStoreSet("idea.view", view), [view]);
-  useEffectId(() => idStoreSet("idea.cat", cat), [cat]);
-  useEffectId(() => idStoreSet("idea.labels", JSON.stringify(labelFilter)), [labelFilter]);
-  useEffectId(() => idStoreSet("idea.suggestDismissed", JSON.stringify(suggestDismissed)), [suggestDismissed]);
-
-  useEffectId(() => {
-    window.__ideasFocusCapture = () => {
-      if (captureRef.current) {
-        captureRef.current.focus();
-        captureRef.current.select && captureRef.current.select();
+  // « Lance un LoRA #jarvis » : le titre et ses libellés, comme dans la palette
+  // (nav.js). Une longue dictée donne en plus une description : la première
+  // phrase fait le titre, et rien n'est coupé.
+  function readNote(text) {
+    const parse = nav().ideaFromText;
+    const lines = String(text || "").split(/\n+/).map((l) => parse(l).title).filter(Boolean);
+    const { labels } = parse(text);
+    let title = lines.shift() || "", body = lines.join("\n");
+    if (title.length > TITLE_LONG) {
+      const all = title;
+      const stop = /[.!?:;…](?=\s)/.exec(all);
+      if (stop && stop.index > 12 && stop.index < TITLE_LONG) {
+        title = all.slice(0, stop.index + (/[!?…]/.test(stop[0]) ? 1 : 0)).trim();
+        body = [all.slice(stop.index + 1).trim(), body].filter(Boolean).join("\n");
+      } else {
+        title = brief(all, 80);
+        body = [all, body].filter(Boolean).join("\n");
       }
-    };
-    return () => { if (window.__ideasFocusCapture) delete window.__ideasFocusCapture; };
-  }, []);
-
-  // Alt+Maj+N (géré par app.jsx) ouvre la modale de création complète. Sans
-  // tableau de dépendances : la fonction exposée voit toujours l'état courant.
-  useEffectId(() => {
-    window.__ideasOpenCreate = () => openCreateModal();
-    return () => { if (window.__ideasOpenCreate) delete window.__ideasOpenCreate; };
-  });
-
-  // Raccourcis propres au panel (Alt+N et Alt+Maj+N sont gérés par app.jsx :
-  // Chrome réserve Ctrl+N, qui n'arrivait jamais jusqu'ici) :
-  //   P / G             → Pipeline / Galerie
-  useEffectId(() => {
-    const onKey = (e) => {
-      const tag = (e.target && e.target.tagName || "").toLowerCase();
-      const inInput = tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable);
-      if (inInput || e.ctrlKey || e.metaKey || e.altKey || modal.open) return;
-      if (e.key === "p" || e.key === "P") { e.preventDefault(); setView("pipeline"); return; }
-      if (e.key === "g" || e.key === "G") { e.preventDefault(); setView("gallery"); return; }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [modal.open]);
-
-  // Libellés présents + compte, pour les pastilles dynamiques.
-  const labelCounts = useMemoId(() => {
-    const m = new Map();
-    allIdeas.forEach(i => (i.labels || []).forEach(l => m.set(l, (m.get(l) || 0) + 1)));
-    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [allIdeas]);
-
-  const filtered = useMemoId(() => {
-    let out = allIdeas;
-    if (cat !== "all") out = out.filter(i => i.category === cat);
-    if (labelFilter.length > 0) {
-      // Union : une idée passe si elle porte au moins un des libellés choisis.
-      out = out.filter(i => (i.labels || []).some(l => labelFilter.includes(l)));
     }
-    return out;
-  }, [allIdeas, cat, labelFilter]);
+    return { title, body, labels };
+  }
 
-  const counts = useMemoId(() => {
-    const c = { all: allIdeas.length };
-    categories.forEach(ct => { c[ct.id] = allIdeas.filter(i => i.category === ct.id).length; });
-    return c;
-  }, [allIdeas, categories]);
+  // Où l'idée se range. « promoted » (ancienne promotion) va avec les prêtes, un
+  // statut inconnu avec les parquées ; status_db garde celui de la base, que la
+  // télémétrie rapporte. `target` : l'étape visée pendant l'écriture. « other »,
+  // secteur par défaut de la base, a pu être recopié en libellé : on l'écarte.
+  function seat(idea, stages, target) {
+    const status = target || idea.status;
+    const known = stages.some((s) => s.id === status);
+    return {
+      ...idea, labels: idea.labels.filter((l) => l !== "other"),
+      status: known ? status : status === "promoted" ? READY : "parked", status_db: idea.status,
+    };
+  }
+  const byRecent = (a, b) => String(b.updated_iso || "").localeCompare(String(a.updated_iso || ""));
 
-  const readyCount = allIdeas.filter(i => i.status === "ready_to_promote").length;
-  const freshCount = allIdeas.filter(i => daysSince(i.captured_at) <= 7).length;
-  const incubatingCount = allIdeas.filter(i => i.status === "incubating" || i.status === "maturing").length;
+  // « il y a 5 h », « il y a 12 j », « il y a 8 mois », « il y a 2 ans ».
+  function age(iso) {
+    const days = (Date.now() - Date.parse(iso)) / 864e5;
+    if (!(days >= 45)) return fmt.ago(iso);
+    return "il y a " + fmt.tie(days < 365 ? fmt.plural(Math.round(days / 30.4), "mois", "mois") : fmt.plural(Math.floor(days / 365), "an"));
+  }
+  // « aujourd'hui », « hier », « le 27 avril ».
+  function when(iso) {
+    const d = new Date(iso || NaN), now = new Date();
+    if (isNaN(d)) return null;
+    const eve = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return "aujourd'hui";
+    if (d.toDateString() === eve.toDateString()) return "hier";
+    return "le " + fmt.date(d);
+  }
+  const touched = (i) => !!i.updated_iso && new Date(i.updated_iso).toDateString() !== new Date(i.created_iso).toDateString();
 
-  // Idée phare : la prête la plus récemment travaillée, à défaut la plus
-  // récente en maturation.
-  const flagship = useMemoId(() => {
-    const byRecent = (a, b) => String(b.last_touched || "").localeCompare(String(a.last_touched || ""));
-    const ready = allIdeas.filter(i => i.status === "ready_to_promote").sort(byRecent);
-    if (ready.length) return ready[0];
-    return allIdeas.filter(i => i.status === "maturing").sort(byRecent)[0];
-  }, [allIdeas]);
+  // La ligne sous le titre : combien, et ce qui compte dans le tas. Les prêtes
+  // attendent une décision, les parquées n'attendent plus rien.
+  function news(ideas) {
+    const n = ideas.length;
+    if (!n) return "Rien de noté pour l'instant";
+    const count = (status) => ideas.filter((i) => i.status === status).length;
+    const ready = count(READY), parked = count("parked");
+    const last = [...ideas].sort(byRecent)[0], day = when(last.updated_iso);
+    const lately = day ? `${touched(last) ? "retouchée" : "notée"} ${day}` : "";
+    if (n === 1) return parked ? "1 idée, parquée" : ["1 idée" + (ready ? " prête" : ""), lately].filter(Boolean).join(", ");
+    const some = (many, word) => many && `${many} ${word}${many > 1 ? "s" : ""}`;
+    const parts = [some(ready, "prête"), some(parked, "parquée")].filter(Boolean);
+    if (ready === n || parked === n) return `${n} idées, toutes ${ready ? "prêtes" : "parquées"}`;
+    if (parts.length) return `${n} idées, dont ${parts.join(" et ")}`;
+    return `${n} idées${lately ? ", la dernière " + lately : ""}`;
+  }
 
-  const [pending, setPending] = React.useState({});
+  const groupName = (stage, n) => (n > 1 && !/^En /.test(stage.label) ? stage.label + "s" : stage.label);
+  const shortName = (stage) => stage.label.replace(/^En (.)/, (_, c) => c.toUpperCase());
+  // Le début du texte, coupé par le CSS selon la place ; à défaut, les libellés,
+  // ou d'où vient l'idée.
+  const excerpt = (i) => (i.body || i.notes).replace(/\s+/g, " ").trim().slice(0, 400) || i.labels.join(", ") || (i.signals.length ? "Repéré dans les signaux" : "");
 
-  // ─── Écritures ────────────────────────────────────────
-  const DL = () => window.cockpitDataLoader || null;
-  const fresh = async () => {
-    if (window.sb && typeof window.sb.freshHeaders === "function") {
-      try { await window.sb.freshHeaders(); } catch {}
-    }
-  };
-  // Après une écriture réussie : la liste en mémoire suit, la date « mis à
-  // jour » aussi, et le cache du loader est vidé pour la prochaine visite.
-  const afterWrite = (rawRows, ideas) => {
+  // Un signal, dans les mots de l'onglet Signaux et par le même calcul.
+  const TREND = { new: "Nouveau", up: "En hausse", steady: "Stable", down: "En baisse", rare: "Rare" };
+  const signals = () => window.signalsView.readSignals(window.SIGNALS_DATA || {}, { health: (window.COCKPIT_DATA || {}).pipeline_health });
+  function signalNews(name) {
+    const lens = signals(), t = lens.terms.find((x) => x.name === name);
+    if (t && lens.stale) return "Relevé des signaux arrêté";
+    return t ? `${TREND[t.trend]}, ${fmt.tie(fmt.plural(t.now, "mention"))} ${fmt.tie(t.over)}` : "Pas cité depuis trois mois";
+  }
+
+  // Les deux premiers termes nouveaux ou en hausse qu'aucune idée n'aborde. Notée,
+  // une piste reste reliée à son signal : pas de phrase toute faite à effacer.
+  function leadsFrom(ideas, dismissed) {
+    const titles = new Set(ideas.map((i) => i.title.toLowerCase())), lens = signals();
+    return (lens.stale ? [] : lens.rising)
+      .map((s) => ({
+        key: `sig:${s.name}`, source: "signal", name: s.name, title: s.name, labels: [], signals: [s.name],
+      }))
+      .filter((s) => !dismissed.includes(s.key) && !titles.has(s.name.toLowerCase()) && !titles.has(`signal ${s.name}`.toLowerCase())
+        && !ideas.some((i) => i.signals.includes(s.name)))
+      .slice(0, 2);
+  }
+
+  // ── Écrire ────────────────────────────────────────────────────────────
+  const loader = () => window.cockpitDataLoader || {};
+  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  const why = () => (navigator.onLine === false ? "Hors connexion" : "La base n'a pas répondu");
+
+  // L'onglet à l'écran, vide s'il n'y est pas : une base lente répond parfois
+  // après qu'on l'a quitté, ou remonté. Il y pose redraw, put, focus, blame et
+  // shown (l'idée dont on voit la fiche).
+  const onScreen = {};
+  const redraw = () => { if (onScreen.redraw) onScreen.redraw(); };
+  // L'idée est notée : la bande se vide, à l'écran ou pour la prochaine fois.
+  const emptied = (text) => { if (kept.text === text) (onScreen.put || keep)(""); };
+
+  function afterWrite(raw, ideas) {
     const D = window.IDEAS_DATA;
     if (!D) return;
-    D._raw = rawRows;
-    D.ideas = ideas;
+    Object.assign(D, { _raw: raw, ideas });
+    loader().invalidateCache("ideas");
+    redraw();
+  }
+  async function patchIdea(id, fields) {
+    const patch = { ...fields, updated_at: new Date().toISOString() };
+    await window.sb.write("PATCH", `business_ideas?id=eq.${encodeURIComponent(id)}&select=id`, patch);
+    const D = window.IDEAS_DATA, raw = D._raw.map((row) => (row.id === id ? { ...row, ...patch } : row));
+    afterWrite(raw, D.ideas.map((i) => (i.id === id ? loader().ideaFromRow(raw.find((row) => row.id === id)) : i)));
+  }
+  function addRow(row) {
+    const D = window.IDEAS_DATA || {}, idea = loader().ideaFromRow(row);
+    afterWrite([row, ...(Array.isArray(D._raw) ? D._raw : [])], [idea, ...(D.ideas || [])]);
+    return idea;
+  }
+  async function createIdea({ title, body = "", notes: more = "", labels = [], signals: linked = [] }) {
     const nowIso = new Date().toISOString();
-    D.updated_iso = nowIso;
-    const dl = DL();
-    D.updated = dl && dl.ideasUpdatedLabel ? dl.ideasUpdatedLabel(nowIso) : "à l'instant";
-    if (dl && typeof dl.invalidateCache === "function") dl.invalidateCache("ideas");
-    forceRender(v => v + 1);
-  };
+    const payload = { title, description: body, status: "seed", sector: "other", labels, related_trends: linked, created_at: nowIso, updated_at: nowIso };
+    if (more) payload.notes = more;
+    const [row] = await window.sb.write("POST", "business_ideas", payload);
+    if (!row || !row.id) throw new Error("aucune ligne rendue");
+    return addRow(row);
+  }
 
-  const patchIdea = async (id, patch) => {
-    if (!window.sb || !window.SUPABASE_URL) throw new Error("no client");
-    await fresh();
-    const url = `${window.SUPABASE_URL}/rest/v1/business_ideas?id=eq.${encodeURIComponent(id)}`;
-    const r = await window.sb.patchJSON(url, patch);
-    if (!r.ok) throw new Error("patch " + r.status);
-    const D = window.IDEAS_DATA || {};
-    const dl = DL();
-    const raw = Array.isArray(D._raw) ? D._raw : [];
-    let base = raw.find(row => row && row.id === id);
-    if (!base) {
-      // Ligne absente du cache brut (cas limite) : on part de l'idée affichée.
-      const shown = (D.ideas || []).find(i => i.id === id) || {};
-      base = { id, title: shown.title, description: shown.body, notes: shown.notes, labels: shown.labels, status: shown.status, created_at: shown.captured_at, related_trends: shown.signals };
-    }
-    const merged = { ...base, ...patch };
-    const nextRaw = raw.some(row => row && row.id === id) ? raw.map(row => (row && row.id === id ? merged : row)) : [merged, ...raw];
-    const rebuilt = dl && dl.ideaFromRow ? dl.ideaFromRow(merged) : null;
-    const nextIdeas = (D.ideas || []).map(i => (i.id === id ? (rebuilt || { ...i, ...patch }) : i));
-    afterWrite(nextRaw, nextIdeas);
-  };
+  // Les écritures d'une même idée passent l'une après l'autre.
+  const lanes = {};
+  const inTurn = (id, job) => (lanes[id] = (lanes[id] || Promise.resolve()).catch(() => {}).then(job));
+  // L'idée telle qu'on la voit : son étape visée, même si elle n'est pas écrite.
+  const aims = {};         // { id: { to, typed, at } }
+  function ideaNow(id) {
+    const D = window.IDEAS_DATA || {}, idea = (D.ideas || []).find((i) => i.id === id);
+    return idea ? seat(idea, D.stages || [], aims[id] && aims[id].to) : null;
+  }
+  // Un échec se lit où l'on vient de toucher, dans la fiche si on la voit encore ;
+  // sinon dans un message, qui nomme l'idée et permet de réessayer.
+  function fail(id, where, said, retry) {
+    if (onScreen.shown === id) { onScreen.blame({ id, where, text: typo(`${why()} : ${said("l'idée")}.`) }); return; }
+    const idea = ideaNow(id);
+    toast(typo(`${why()} : ${said(idea ? `« ${brief(idea.title, 40)} »` : "l'idée")}.`), { kind: "error", duration: 8000, action: { label: "Réessayer", onClick: retry } });
+  }
 
-  // Centralise la création d'une idée (capture + suggestions + modale).
-  const createIdea = async ({ title, body = "", notes = "", labels = [], signals = [] }) => {
-    if (!window.sb || !window.SUPABASE_URL) throw new Error("no client");
-    await fresh();
-    const nowIso = new Date().toISOString();
-    const payload = {
-      title,
-      description: body,
-      status: "seed",
-      sector: "other",
-      labels,
-      related_trends: signals,
-      created_at: nowIso,
-      updated_at: nowIso,
-    };
-    if (notes) payload.notes = notes;
-    const rows = await window.sb.postJSON(`${window.SUPABASE_URL}/rest/v1/business_ideas`, payload);
-    const row = Array.isArray(rows) ? rows[0] : rows;
-    if (!row || !row.id) throw new Error("no row returned");
-    const dl = DL();
-    const newIdea = dl && dl.ideaFromRow ? dl.ideaFromRow(row) : {
-      id: row.id, category: "business", labels: row.labels || labels, kicker: "Idée", title: row.title || title,
-      one_liner: "", body: row.description || body, notes: row.notes || "", status: "seed",
-      captured_at: nowIso.slice(0, 10), last_touched: nowIso.slice(0, 10), signals,
-    };
-    const D = window.IDEAS_DATA || {};
-    afterWrite([row, ...(Array.isArray(D._raw) ? D._raw : [])], [newIdea, ...(D.ideas || [])]);
-    return newIdea;
-  };
+  // L'étape quittée en parquant, pour y revenir même des mois après. La base ne
+  // retient que « parquée », l'appareil garde le reste : { id: étape }.
+  const PARKED_KEY = "idea.parkedFrom";
+  const parkedFrom = { ...parsed(PARKED_KEY, {}) };
+  const holdStage = (id, stage) => { if (stage) parkedFrom[id] = stage; else delete parkedFrom[id]; write(PARKED_KEY, JSON.stringify(parkedFrom)); };
 
-  const withPending = async (id, fn) => {
-    setPending(p => ({ ...p, [id]: true }));
-    try { return await fn(); }
-    finally { setPending(p => { const n = { ...p }; delete n[id]; return n; }); }
-  };
-
-  // Déplacement vers une autre colonne (glisser-déposer, menu de la fiche,
-  // bouton Parquer). Télémétrie au format lu par le Miroir du soir.
-  // Rend true (écrit), false (échec) ou null (rien à faire : déjà à ce
-  // stade, ou une écriture de cette idée est en cours).
-  const handleMoveStatus = async (id, nextStatus) => {
-    if (pending[id]) return null;
-    const current = allIdeas.find(i => i.id === id);
-    if (!current || current.status === nextStatus) return null;
-    const fromStatus = current.status_db || current.status;
-    try {
-      await withPending(id, () => patchIdea(id, { status: nextStatus, updated_at: new Date().toISOString() }));
-      try { window.track && window.track("idea_moved", { id, from_status: fromStatus, to_status: nextStatus }); } catch {}
-      return true;
-    } catch (e) {
-      console.error(e);
-      setCaptureMsg({ kind: "err", text: "Déplacement impossible, réessaie." });
-      setTimeout(() => setCaptureMsg(null), 2500);
-      return false;
-    }
-  };
-
-  const handleArchive = async (id) => {
-    if (pending[id]) return;
-    const ok = typeof window.cockpitConfirm === "function"
-      ? await window.cockpitConfirm("Parquer cette idée ? Elle passera dans la colonne « Parquée » du pipeline.", { confirmLabel: "Parquer" })
-      : true;
-    if (!ok) return;
-    const moved = await handleMoveStatus(id, "parked");
-    if (moved === false && typeof window.cockpitToast === "function") {
-      window.cockpitToast("Échec de la sauvegarde, réessaie.", { kind: "error" });
-    }
-  };
-
-  // ─── Modale ticket : création et édition ──────────────
-  const openCreateModal = (prefillTitle = "", prefillLabels = []) => {
-    setModal({
-      open: true,
-      mode: "create",
-      ideaId: null,
-      initial: { title: prefillTitle, description: "", labels: prefillLabels, notes: "" },
-      idea: null,
-    });
-  };
-  // La description et les notes sont deux champs : l'édition ne remplace
-  // plus jamais la description par les notes.
-  const openEditModal = (idea) => {
-    setModal({
-      open: true,
-      mode: "edit",
-      ideaId: idea.id,
-      initial: {
-        title: idea.title || "",
-        description: idea.body || "",
-        labels: Array.isArray(idea.labels) ? [...idea.labels] : [],
-        notes: idea.notes || "",
-      },
-      idea,
-    });
-  };
-  const closeModal = () => setModal(m => ({ ...m, open: false }));
-
-  const handleOpen = (id) => {
-    const idea = allIdeas.find(i => i.id === id);
-    if (idea) openEditModal(idea);
-  };
-
-  const handleModalSave = async (ticket) => {
-    // ticket : { title, description, labels, notes }. En cas d'échec, la
-    // modale reste ouverte et affiche un message lisible (rien n'a changé).
-    try {
-      if (modal.mode === "create") {
-        const newIdea = await createIdea({ title: ticket.title, body: ticket.description, notes: ticket.notes || "", labels: ticket.labels });
-        try { window.track && window.track("idea_captured", { id: newIdea.id, labels: (ticket.labels || []).length }); } catch {}
-      } else if (modal.mode === "edit" && modal.ideaId) {
-        const id = modal.ideaId;
-        await withPending(id, () => patchIdea(id, {
-          title: ticket.title,
-          description: ticket.description,
-          notes: ticket.notes || "",
-          labels: ticket.labels,
-          updated_at: new Date().toISOString(),
-        }));
-        try { window.track && window.track("idea_edited", { id }); } catch {}
+  // Changer d'étape. Celle qu'on demande se voit tout de suite et, pendant une
+  // écriture, la dernière demandée est écrite à la suite. Aux flèches du clavier
+  // (`typed`), on attend qu'elles s'arrêtent : traverser n'est pas s'arrêter.
+  // Rend vrai si l'étape demandée est en base.
+  function handleMoveStatus(id, nextStatus, { where = "lever", typed = false } = {}) {
+    const now = ideaNow(id);
+    if (!now || now.status === nextStatus) return Promise.resolve(false);
+    if (nextStatus === "parked") holdStage(id, aims[id] ? aims[id].to : now.status_db);
+    aims[id] = { to: nextStatus, typed, at: performance.now() };
+    if (onScreen.blame) onScreen.blame(null);
+    redraw();
+    return inTurn(id, async () => {
+      const wait = () => (aims[id] && aims[id].typed ? aims[id].at + PAUSE - performance.now() : 0);
+      while (wait() > 0) await sleep(wait());
+      const aim = aims[id], from = (ideaNow(id) || {}).status_db;
+      if (aim && aim.to !== from) {
+        try {
+          await patchIdea(id, { status: aim.to });
+          track("idea_moved", { id, from_status: from, to_status: aim.to });
+          if (aim.to !== "parked" && aims[id] === aim) holdStage(id, null);
+        } catch (e) {
+          console.error(e);
+          const kept = aim.to === "parked" ? "n'est pas parquée" : from === "parked" ? "reste parquée" : "reste à son étape";
+          if (aims[id] === aim) fail(id, where, (it) => `${it} ${kept}`, () => handleMoveStatus(id, aim.to));
+        }
       }
-    } catch (e) {
-      console.error(e);
-      throw new Error(window.sb ? "Échec de l'enregistrement : rien n'a été modifié, réessaie." : "Hors connexion : rien n'a été enregistré.");
-    }
-    closeModal();
-  };
+      if (aims[id] === aim) { delete aims[id]; redraw(); }
+      return (ideaNow(id) || {}).status_db === nextStatus;
+    });
+  }
+  // Une idée parquée reprend à l'étape qu'elle avait, au début si l'appareil ne la
+  // connaît pas.
+  const handleResume = (id) => handleMoveStatus(id, parkedFrom[id] || "seed", { where: "foot" });
 
-  // Pastille de signal : ouvre ce signal précis dans l'onglet Signaux.
-  const handleOpenSignal = (name) => {
-    if (name) idStoreSet("signals-focus-name", String(name));
-    if (onNavigate) onNavigate("signals");
-  };
+  // Enregistre les notes tapées dans la fiche. Rend faux en cas d'échec, null s'il
+  // n'y avait rien à écrire. Ce qu'on tape pendant ce temps attend son tour, et un
+  // même texte ne part pas deux fois (quitter le champ, puis la fiche).
+  const sending = {};      // { id: texte en route }
+  function saveNotes(id) {
+    const text = notes[id];
+    if (text === undefined || sending[id] === text) return Promise.resolve(null);
+    sending[id] = text;
+    return inTurn(id, async () => {
+      const idea = ideaNow(id);
+      try {
+        if (!idea) return null;
+        if (onScreen.blame) onScreen.blame((was) => (was && was.where === "notes" ? null : was));
+        if (text.trim() !== idea.notes.trim()) {
+          await patchIdea(id, { notes: text.trim() });
+          track("idea_edited", { id });
+        }
+        if (notes[id] === text) holdNotes(id, null);
+        return true;
+      } catch (e) {
+        console.error(e);
+        fail(id, "notes", () => "tes notes ne sont pas enregistrées", () => saveNotes(id));
+        return false;
+      } finally {
+        delete sending[id];
+        redraw();
+      }
+    });
+  }
 
-  const handleCapture = async () => {
-    const rawText = captureValue.trim();
-    if (!rawText || capturing) return;
-    if (!window.sb || !window.SUPABASE_URL) {
-      setCaptureMsg({ kind: "err", text: "Hors connexion : l'idée n'a pas été enregistrée." });
-      return;
-    }
-    const { title, labels } = parseHashtags(rawText);
-    if (!title) {
-      setCaptureMsg({ kind: "err", text: "Il faut au moins un titre avant les #libellés." });
-      return;
-    }
-    setCapturing(true);
-    setCaptureMsg(null);
-    try {
-      const newIdea = await createIdea({ title, labels });
-      setCaptureValue("");
-      setCaptureMsg({ kind: "ok", text: labels.length ? `Idée captée avec ${labels.length} ${idPlural(labels.length, "libellé", "libellés")}.` : "Idée captée." });
-      try { window.track && window.track("idea_captured", { id: newIdea.id, labels: labels.length }); } catch {}
-      setTimeout(() => setCaptureMsg(null), 2500);
-    } catch (e) {
-      console.error(e);
-      setCaptureMsg({ kind: "err", text: "Échec de la capture, réessaie." });
-    } finally {
-      setCapturing(false);
-    }
-  };
+  // Les pistes écartées, par leur clé.
+  const ASIDE_KEY = "idea.suggestDismissed";
+  let aside = [].concat(parsed(ASIDE_KEY, []));
+  const setAside = (keys) => { aside = keys; write(ASIDE_KEY, JSON.stringify(keys)); redraw(); };
 
-  const handleAcceptSuggestion = async (sugg) => {
-    try {
-      const newIdea = await createIdea({
-        title: sugg.title,
-        body: sugg.description || "",
-        labels: sugg.labels || [],
-        signals: sugg.signals || [],
-      });
-      setSuggestDismissed(prev => [...prev, sugg.key]);
-      try { window.track && window.track("suggestion_accepted", { key: sugg.key, source: sugg.source }); } catch {}
-      openEditModal(newIdea);
-    } catch (e) {
-      console.error(e);
-      if (typeof window.cockpitToast === "function") window.cockpitToast("Impossible d'ajouter la suggestion, réessaie.", { kind: "error" });
-    }
-  };
-  const handleDismissSuggestion = (key) => {
-    setSuggestDismissed(prev => prev.includes(key) ? prev : [...prev, key]);
-  };
+  // ── La bande vierge ───────────────────────────────────────────────────
+  // Entrée note ; Maj+Entrée va à la ligne. Dès qu'on écrit, les libellés déjà
+  // utilisés se posent d'un toucher ; un #libellé commencé ne garde que ceux
+  // qu'il annonce.
+  function Capture({ known, onNoted, onDetail }) {
+    const [text, setText] = useState(kept.text);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const [done, setDone] = useState("");       // le titre qu'on vient de noter
+    const field = useRef(null), gone = useRef(false);
+    const put = (value) => { keep(value); setText(value); setError(null); };
+    const focus = () => toEnd(field.current);
 
-  const onCaptureKey = (e) => {
-    if (e.key === "Enter") { e.preventDefault(); handleCapture(); }
-    else if (e.key === "Escape") { setCaptureValue(""); e.target.blur(); }
-  };
+    useLayoutEffect(() => {
+      const el = field.current;
+      gone.current = false;
+      Object.assign(onScreen, { put, focus });
+      if (performance.now() - kept.focusAt < 1500) focus();
+      return () => {
+        gone.current = true;
+        delete onScreen.put;
+        delete onScreen.focus;
+        if (document.activeElement === el) kept.focusAt = performance.now();
+      };
+    }, []);
 
-  const total = allIdeas.length;
-  const eyebrowWhen = ID.updated ? `mis à jour ${ID.updated}` : (total ? "" : "vide pour l'instant");
+    const note = readNote(text);
+    const submit = async () => {
+      if (busy) return;
+      if (!note.title) {
+        if (note.labels.length) setError("Ajoute quelques mots avant les libellés.");
+        focus();
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const made = await createIdea(note);
+        track("idea_captured", { id: made.id, labels: note.labels.length });
+        emptied(text);
+        setDone(note.title);
+        onNoted(made);
+      } catch (e) {
+        console.error(e);
+        const said = typo(`${why()} : l'idée n'est pas notée. Ton texte est gardé.`);
+        if (gone.current) toast(said, { kind: "error" }); else setError(said);
+      } finally {
+        setBusy(false);
+      }
+    };
 
-  return (
-    <div className="panel-page" data-screen-label="Carnet d'idées">
-      {/* ── HERO ───────────────────────────────────── */}
-      <div className="panel-hero">
-        <div className="panel-hero-eyebrow">
-          Carnet d'idées{eyebrowWhen ? ` · ${eyebrowWhen}` : ""}
-        </div>
-        <h1 className="panel-hero-title">
-          Ton <em>carnet d'idées</em>.<br/>
-          Le brouillon du futur, avant que ça devienne un projet.
-        </h1>
-        <p className="panel-hero-sub">
-          {total === 0
-            ? "Aucune idée pour l'instant. Tape un titre dans la barre ci-dessous, ajoute des #libellés si tu veux, puis Entrée : elle est enregistrée."
-            : `${total} ${idPlural(total, "idée", "idées")} au carnet. Capturées au fil de l'eau, relues quand elles mûrissent. Pas de deadline ici, juste un lent processus de sédimentation.`}
-        </p>
-
-        {total > 0 && (
-          <div className="id-herometa">
-            <div className="id-herometa-stat">
-              <span className="id-herometa-val">{total}</span>
-              <span>{idPlural(total, "idée", "idées")}</span>
-            </div>
-            <div className="id-herometa-stat">
-              <span className="id-herometa-val id-herometa-val--fresh">{freshCount}</span>
-              <span>{idPlural(freshCount, "captée", "captées")} cette semaine</span>
-            </div>
-            <div className="id-herometa-stat">
-              <span className="id-herometa-val">{incubatingCount}</span>
-              <span>en maturation</span>
-            </div>
-            <div className="id-herometa-stat">
-              <span className="id-herometa-val id-herometa-val--ready">{readyCount}</span>
-              <span>{idPlural(readyCount, "prête", "prêtes")}</span>
-            </div>
+    const begun = /(?:^|\s)#([a-zA-ZÀ-ÿ0-9_-]*)$/.exec(text);
+    const offers = known.filter((l) => !note.labels.includes(l) && (!begun || l.startsWith(nav().normalizeIdeaLabel(begun[1])))).slice(0, 5);
+    const pick = (label) => {
+      put(`${(begun ? text.slice(0, -1 - begun[1].length) : text).trimEnd()} #${label} `.trimStart());
+      if (document.activeElement !== document.body) focus();
+    };
+    return (
+      <form className="idea-note on-paper" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <textarea ref={field} className="idea-note-text" rows={1} value={text} readOnly={busy} aria-label="Nouvelle idée"
+          placeholder={done ? "Idée notée. Une autre ?" : "Une idée, un #libellé"} enterKeyHint="done"
+          onChange={(e) => { setDone(""); put(e.target.value); }} onBlur={() => setDone("")}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+            else if (e.key === "Escape") e.target.blur();
+          }} />
+        {/* Ces boutons ne prennent pas le curseur : le clavier du téléphone reste
+            ouvert pour l'idée suivante. */}
+        <Btn type="submit" kind="solid" busy={busy} onMouseDown={(e) => e.preventDefault()}>Noter</Btn>
+        {error ? <Notice tone="bad" title={error} className="idea-note-line" /> : null}
+        {text.trim() ? (
+          <div className="idea-note-line idea-note-foot" onMouseDown={(e) => e.preventDefault()}>
+            {offers.length ? (
+              <Chips label="Ajouter un libellé">
+                {offers.map((l) => <Chip key={l} icon="plus" aria-pressed={undefined} onClick={() => pick(l)}>{l}</Chip>)}
+              </Chips>
+            ) : null}
+            <Btn size="sm" kind="bare" icon="edit" onClick={() => onDetail(note)}>Détailler</Btn>
           </div>
-        )}
-      </div>
+        ) : null}
+        {note.body ? <p className="u-note idea-note-line">{typo(`Titre : « ${note.title} ». Le reste ira dans la description.`)}</p> : null}
+        <p className="u-sr" role="status">{done ? `Idée notée : ${done}` : ""}</p>
+      </form>
+    );
+  }
 
-      {/* ── BARRE DE CAPTURE ─────────────────────── */}
-      <div className="id-capture">
-        <div className="id-capture-icon" aria-hidden="true">
-          <Icon name="plus" size={18} stroke={1.75} />
+  // ── La fiche ──────────────────────────────────────────────────────────
+  // Texte tapé à la main : les retours à la ligne comptent (en CSS), une
+  // adresse devient un lien dit par son site.
+  const LINK = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]])/;
+  function Site({ url }) {
+    const name = url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+    return <Ext href={url}>{name.length > 44 ? name.slice(0, 43) + "…" : name}</Ext>;
+  }
+  function Words({ text }) {
+    return text.trim().split(/\n{2,}/).map((p, i) => <p key={i}>{p.split(LINK).map((bit, j) => (j % 2 ? <Site key={j} url={bit} /> : typo(bit)))}</p>);
+  }
+
+  // Les notes s'écrivent sur place. Elles partent en base quand on quitte le
+  // champ, la fiche ou l'application, avec Ctrl+Entrée ou « Enregistrer ».
+  function Notes({ idea, problem, onTouch }) {
+    const { id } = idea;
+    const [, draw] = useReducer((n) => n + 1, 0);
+    const [state, setState] = useState("");      // "", "busy" ou "done"
+    const field = useRef(null);
+    const text = id in notes ? notes[id] : idea.notes;
+    const links = [...new Set(text.split(LINK).filter((_, i) => i % 2))];
+    const save = async () => {
+      if (!(id in notes)) return;
+      setState("busy");
+      setState(await saveNotes(id) === false ? "" : "done");
+    };
+    useEffect(() => {
+      const onHide = () => { if (document.visibilityState === "hidden") saveNotes(id); };
+      document.addEventListener("visibilitychange", onHide);
+      return () => { document.removeEventListener("visibilitychange", onHide); saveNotes(id); };
+    }, []);
+    // Le blanc sous les notes fait partie de la page : y cliquer, c'est continuer.
+    return (
+      <section className="idea-notes" onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); toEnd(field.current); } }}>
+        <div className="idea-notes-head">
+          <h3 className="u-h3"><label htmlFor="idea-notes">Notes</label></h3>
+          {id in notes ? <Btn size="sm" kind="bare" busy={state === "busy"} title="Ctrl+Entrée" onClick={save}>Enregistrer</Btn>
+            : state === "done" ? <Btn size="sm" kind="bare" aria-disabled="true">Enregistrées</Btn> : null}
+          <span className="u-sr" role="status">{state === "done" && !(id in notes) ? "Notes enregistrées" : ""}</span>
         </div>
-        <input
-          ref={captureRef}
-          className="id-capture-input"
-          placeholder="Capturer une idée : titre #libellé1 #libellé2, puis Entrée"
-          aria-label="Capturer une idée"
-          value={captureValue}
-          maxLength={200}
-          onChange={(e) => setCaptureValue(e.target.value)}
-          onKeyDown={onCaptureKey}
-          disabled={capturing}
-        />
-        {captureValue.trim() && (
-          <button
-            type="button"
-            className="btn btn--primary id-capture-go"
-            onClick={handleCapture}
-            disabled={capturing}
-          >
-            {capturing ? "…" : "Capturer"}
-          </button>
-        )}
-        <button
-          type="button"
-          className="btn btn--ghost id-capture-detailed"
-          onClick={() => {
-            const { title, labels } = parseHashtags(captureValue);
-            openCreateModal(title, labels);
-            setCaptureValue("");
-          }}
-          disabled={capturing}
-          title="Ouvrir le formulaire complet (Alt+Maj+N)"
-        >
-          <Icon name="file_text" size={13} stroke={1.75} /> Détails
-        </button>
-        {captureMsg && (
-          <span className={`id-capture-msg id-capture-msg--${captureMsg.kind}`} role={captureMsg.kind === "err" ? "alert" : "status"}>
-            {captureMsg.text}
-          </span>
-        )}
-        <span className="id-capture-hint">
-          <span className="id-capture-kbd">Alt</span>+<span className="id-capture-kbd">N</span> rapide · <span className="id-capture-kbd">Alt</span>+<span className="id-capture-kbd">⇧</span>+<span className="id-capture-kbd">N</span> formulaire
-        </span>
-      </div>
+        <textarea ref={field} id="idea-notes" className="u-area" value={text} placeholder="Sources, remarques, suites" onFocus={onTouch} onBlur={save}
+          onChange={(e) => { holdNotes(id, e.target.value === idea.notes ? null : e.target.value); setState(""); draw(); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+            else if (e.key === "Escape" && !e.target.closest("dialog")) e.target.blur();   // dans une fenêtre, il la ferme
+          }} />
+        {/* Appuyer sur un lien ne quitte pas le champ : il se resserrerait, et le
+            lien fuirait sous le doigt. */}
+        {links.length ? <p className="u-prose idea-links" onMouseDown={(e) => e.preventDefault()}>{links.map((url) => <Site key={url} url={url} />)}</p> : null}
+        {problem ? <Notice tone="bad" title={problem} actions={<Btn size="sm" icon="refresh" onClick={save}>Réessayer</Btn>} /> : null}
+      </section>
+    );
+  }
 
-      {/* ── SUGGESTIONS ──────────────────────────── */}
-      <SuggestionsSection
-        allIdeas={allIdeas}
-        onAccept={handleAcceptSuggestion}
-        onDismiss={handleDismissSuggestion}
-        dismissedIds={suggestDismissed}
-      />
-
-      {total === 0 ? (
-        <div className="id-empty">
-          <div className="id-empty-kicker">Carnet vide</div>
-          <p className="id-empty-body">
-            Les idées captées ici mûrissent en cinq étapes, de la graine à « Prête ». Rien n'est inventé pour remplir
-            l'écran : la première carte sera la tienne.
-          </p>
+  function Fiche({ idea, stages, shared, problem = {}, onStage, onTouch, onLabel, onSignal }) {
+    const stage = stages.find((s) => s.id === idea.status) || {};
+    const parked = idea.status === "parked";
+    const noted = when(idea.created_iso);
+    const scores = [["Impact", idea.impact], ["Effort", idea.effort]].filter(([, v]) => v > 0);
+    const typed = useRef(false);     // l'étape change aux flèches, ou d'un toucher
+    const box = useRef(null);
+    useLayoutEffect(() => {
+      onScreen.shown = idea.id;
+      return () => { if (onScreen.shown === idea.id) delete onScreen.shown; };
+    }, []);
+    // Un échec ne reste pas caché sous le pied.
+    useEffect(() => {
+      const bad = box.current.querySelector('[role="alert"]');
+      if (bad) bad.scrollIntoView({ block: "nearest" });
+    }, [problem.lever, problem.notes]);
+    return (
+      <div className="idea-fiche" ref={box}>
+        <header>
+          <h2 className="u-h2 idea-title">{fmt.apos(typo(idea.title))}</h2>
+          <p className="u-note">{noted ? `Notée ${noted}` : "Date inconnue"}{touched(idea) ? `, retouchée ${when(idea.updated_iso)}` : ""}</p>
+        </header>
+        <div className="idea-step" onKeyDownCapture={() => { typed.current = true; }} onPointerDownCapture={() => { typed.current = false; }}>
+          <Seg className="idea-lever" label="Étape" value={idea.status} onChange={(to) => onStage(to, typed.current)}
+            options={stages.filter((s) => s.id !== "parked").map((s) => ({ value: s.id, label: shortName(s) }))} />
+          <p className="u-note" role="status">{parked ? `Parquée. ${stage.sub}` : stage.sub}</p>
+          {problem.lever ? <Notice tone="bad" title={problem.lever} /> : null}
         </div>
-      ) : (
-        <>
-          {/* ── IDÉE PHARE ───────────────────────── */}
-          {flagship && (
-            <FlagshipIdea
-              idea={flagship}
-              onOpenSignal={handleOpenSignal}
-              onDig={openEditModal}
-              onArchive={handleArchive}
-              pending={pending}
-            />
-          )}
+        {scores.length ? <Facts items={scores.map(([label, v]) => ({ key: label, label, value: `${v} sur 5` }))} /> : null}
+        {idea.body ? <div className="u-prose idea-words"><Words text={idea.body} /></div> : null}
+        {idea.labels.length ? (
+          <Chips label="Libellés">
+            {idea.labels.map((l) => <Chip key={l} count={shared[l] > 1 ? shared[l] : null} aria-pressed={undefined} title={`Voir les idées « ${l} »`} onClick={() => onLabel(l)}>{l}</Chip>)}
+          </Chips>
+        ) : null}
+        {idea.signals.length ? (
+          <section>
+            <h3 className="u-h3">{idea.signals.length > 1 ? "Signaux liés" : "Signal lié"}</h3>
+            <List>{idea.signals.map((name) => <Row key={name} title={name} meta={signalNews(name)} onClick={() => onSignal(name)} />)}</List>
+          </section>
+        ) : null}
+        <Notes idea={idea} problem={problem.notes} onTouch={onTouch} />
+      </div>
+    );
+  }
 
-          {/* ── CHOIX DE LA VUE ──────────────────── */}
-          <div className="id-viewswitch">
-            <div className="id-viewswitch-label" id="id-view-label">Vue</div>
-            <div className="id-viewswitch-group" role="group" aria-labelledby="id-view-label">
-              {[
-                { id: "pipeline", label: "Pipeline" },
-                { id: "gallery",  label: "Galerie" },
-              ].map(v => (
-                <button key={v.id}
-                  type="button"
-                  className={`id-viewswitch-btn ${view === v.id ? "is-active" : ""}`}
-                  aria-pressed={view === v.id}
-                  onClick={() => setView(v.id)}>
-                  {v.label}
-                </button>
+  // Une liste longue s'affiche par paquets. L'idée ouverte en fait toujours
+  // partie, et une dernière ligne ne se cache pas derrière un bouton.
+  function Pile({ ideas, first, openId, label, strip }) {
+    const [more, setMore] = useKept("ideas.pile." + label, 0);
+    const n = Math.max(first + more, 1 + ideas.findIndex((i) => i.id === openId));
+    const rest = ideas.length - n;
+    return (
+      <>
+        <Strips label={label}>{ideas.slice(0, rest === 1 ? ideas.length : n).map(strip)}</Strips>
+        {rest > 1 ? <Rest left={rest} by={BATCH} fem onMore={() => setMore(n - first + BATCH)} /> : null}
+      </>
+    );
+  }
+
+  // ── L'onglet ──────────────────────────────────────────────────────────
+  function PanelIdeas({ onNavigate }) {
+    const D = window.IDEAS_DATA || {};
+    const stages = D.stages || [];
+    const room = useRoom();
+    const mouse = useMedia("(hover: hover) and (pointer: fine)");
+    const [tick, draw] = useReducer((n) => n + 1, 0);
+    const [view, setView] = useState(() => (read("idea.view") === "gallery" ? "gallery" : "pipeline"));
+    const [filter, setFilter] = useStored("idea.labels", []);
+    const [asked] = useState(arrival);
+    const [query, setQuery] = useKept("ideas.query", "", !!asked);
+    const [openId, setOpenId] = useKept("ideas.open", asked, !!asked);
+    const [ticket, setTicket] = useState(null);    // { mode, id, initial, focus, fromField, draftKey }
+    const [blame, setBlame] = useState(null);      // { id, where, text } : un échec à dire dans la fiche, ou sous la piste
+    const [taking, setTaking] = useState(null);    // la piste qu'on est en train de noter
+    const [drag, setDrag] = useState(null);        // { id, from, over }
+    const [allLabels, setAllLabels] = useKept("ideas.labels", false);
+    useEffect(() => write("idea.view", view), [view]);
+    useLayoutEffect(() => {
+      Object.assign(onScreen, { redraw: draw, blame: setBlame });
+      return () => { delete onScreen.redraw; delete onScreen.blame; };
+    }, []);
+
+    const ideas = useMemo(() => (D.ideas || []).map((i) => seat(i, stages, aims[i.id] && aims[i.id].to)).sort(byRecent), [D.ideas, stages, tick]);
+    const shared = useMemo(() => {
+      const n = {};
+      ideas.forEach((i) => i.labels.forEach((l) => { n[l] = (n[l] || 0) + 1; }));
+      return n;
+    }, [ideas]);
+    const labels = useMemo(() => Object.keys(shared).sort((a, b) => shared[b] - shared[a] || a.localeCompare(b)), [shared]);
+    const wanted = (Array.isArray(filter) ? filter : []).filter((l) => shared[l]);
+    const plenty = labels.length > LABELS + 1;     // pas de bouton pour un seul libellé caché
+    const offered = labels.filter((l, n) => !plenty || allLabels || n < LABELS || wanted.includes(l));
+    const found = useMemo(() => {
+      const words = nav().foldText(query).split(/\s+/).filter(Boolean);
+      return ideas.filter((i) => (!wanted.length || i.labels.some((l) => wanted.includes(l)))
+        && (!words.length || (() => { const hay = nav().foldText([i.title, i.body, i.notes, ...i.labels, ...i.signals].join(" ")); return words.every((w) => hay.includes(w)); })()));
+    }, [ideas, query, wanted.join()]);
+    const leads = useMemo(() => leadsFrom(ideas, aside), [ideas, aside]);
+    // Le libellé choisi se voit dans sa rangée, même quand il l'est depuis une fiche.
+    useEffect(() => {
+      const chip = wanted.length ? document.querySelector('.idea-labels > [aria-pressed="true"]') : null;
+      if (chip) chip.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [wanted.join()]);
+
+    // Le nombre d'idées décide de la forme, pas le filtre : la page n'en change
+    // pas pendant qu'on cherche.
+    const many = ideas.length > FEW, byStage = view === "pipeline", sifted = !!query || !!wanted.length;
+    const columns = (list, how = view) => how === "pipeline" && room >= 3 && list.length > FEW && new Set(list.map((i) => i.status)).size > 1;
+    const cols = columns(ideas);
+    const paned = room >= 2 && !cols;
+    // Quand la liste passe en colonnes, la fiche d'à côté ne vient pas se poser
+    // dessus en fenêtre.
+    const arrange = (how) => { if (paned && columns(ideas, how)) setOpenId(null); setView(how); };
+    useKeys({ p: () => arrange("pipeline"), g: () => arrange("gallery") });
+    // Peu d'idées : dans l'ordre des étapes, mais sans un titre pour chacune.
+    const flat = !byStage || !many;
+    // Une liste montre d'abord ce qui attend une décision ; les colonnes suivent
+    // la maturation, de gauche à droite.
+    const order = cols ? stages : [...stages].sort((a, b) => (b.id === READY) - (a.id === READY));
+    const groups = order.map((stage) => ({ stage, ideas: found.filter((i) => i.status === stage.id) })).filter((g) => g.ideas.length);
+    const line = byStage ? groups.flatMap((g) => g.ideas) : found;
+
+    // La fiche d'à côté n'est jamais vide. Montrée d'office, elle garde son idée
+    // même si la liste change d'ordre sous elle.
+    const last = useRef(null);
+    const idea = ideas.find((i) => i.id === openId) || (paned && (line.find((i) => i.id === last.current) || line[0])) || null;
+    useEffect(() => { if (paned && idea) last.current = idea.id; });
+
+    const seeAll = () => { setQuery(""); setFilter([]); };
+    // Une idée qu'on vient de noter se voit dans la liste, et à côté dans sa
+    // fiche ; jamais dans une fenêtre, qui prendrait la frappe suivante.
+    const showNew = (made) => {
+      if (query || (wanted.length && !made.labels.some((l) => wanted.includes(l)))) seeAll();
+      const beside = room >= 2 && !columns([...ideas.filter((i) => i.id !== made.id), made]);
+      if (beside || paned) setOpenId(beside ? made.id : null);
+      return beside;
+    };
+    // Notée depuis une fenêtre ou une piste : quand la fiche ne le montre pas, un
+    // message le dit.
+    const sayNew = (made) => { if (!showNew(made)) toast("Idée notée", { action: { label: "Voir", onClick: () => live.current.show(made.id) } }); };
+
+    // ── Gestes ──
+    // Parquer se défait d'un geste, au même endroit, donc sans question avant. Une
+    // fois l'idée parquée, sa fenêtre se ferme, sauf si l'on y écrit, et un message
+    // prend le relais. Jamais avant une demi-seconde : le second appui d'un double
+    // toucher tomberait sur ce qui est derrière.
+    const handleArchive = async (target) => {
+      if (paned) setOpenId(target.id);
+      const [done] = await Promise.all([handleMoveStatus(target.id, "parked", { where: "foot" }), sleep(500)]);
+      if (!done || (onScreen.shown === target.id && !live.current.leave(target.id))) return;
+      toast(typo(`Idée parquée : ${brief(target.title, 44)}`), { duration: 6000, action: { label: "Annuler", onClick: () => handleResume(target.id) } });
+    };
+    const pressed = useRef(-1e6);
+    // « Reprendre » prend la place de « Parquer » : un double appui n'en fait qu'un.
+    const once = (run) => { const now = performance.now(); if (now - pressed.current > 600) { pressed.current = now; run(); } };
+
+    const openCreate = (note) => setTicket({
+      mode: "create", draftKey: note ? "note:" + note.title : "new", fromField: !!note, focus: note ? "description" : undefined,
+      initial: note ? { title: note.title, description: note.body, labels: note.labels } : null,
+    });
+    const openEdit = (i) => {
+      if (paned) setOpenId(i.id);
+      setTicket({ mode: "edit", id: i.id, draftKey: "edit:" + i.id, initial: { title: i.title, description: i.body, labels: i.labels, notes: i.id in notes ? notes[i.id] : i.notes } });
+    };
+    // En cas d'échec, l'erreur s'affiche dans la fenêtre, qui garde le texte.
+    const handleModalSave = async (made) => {
+      let next;
+      try {
+        if (ticket.mode === "create") {
+          next = await createIdea({ title: made.title, body: made.description, notes: made.notes, labels: made.labels });
+          track("idea_captured", { id: next.id, labels: made.labels.length });
+        } else {
+          await inTurn(ticket.id, () => patchIdea(ticket.id, { title: made.title, description: made.description, notes: made.notes, labels: made.labels }));
+          holdNotes(ticket.id, null);
+          setBlame(null);
+          track("idea_edited", { id: ticket.id });
+        }
+      } catch (e) {
+        console.error(e);
+        throw new Error(typo(`${why()} : rien n'est enregistré.`));
+      }
+      setTicket((t) => (t === ticket ? null : t));   // une autre fenêtre a pu s'ouvrir entre-temps
+      if (next && ticket.fromField) emptied(kept.text);
+      if (next) sayNew(next);
+    };
+
+    // La piste s'en va avec son bouton : au clavier, on passe à la suivante, sinon au champ.
+    const nextLead = () => requestAnimationFrame(() => {
+      const next = document.activeElement === document.body && document.querySelector(".idea-leads .u-row button, .idea-note-text");
+      if (next) next.focus({ preventScroll: true });
+    });
+    const handleAcceptSuggestion = async (lead, keys) => {
+      if (ideas.some((i) => i.signals.includes(lead.name))) return;   // « Réessayer » d'un vieux message
+      setTaking(lead.key);
+      setBlame(null);
+      try {
+        const made = await createIdea(lead);
+        setAside([...aside, lead.key]);
+        track("suggestion_accepted", { key: lead.key, source: lead.source });
+        sayNew(made);
+        if (keys) nextLead();
+      } catch (e) {
+        console.error(e);
+        const text = typo(`${why()} : la piste n'est pas notée.`);
+        if (onScreen.blame) onScreen.blame({ id: lead.key, text });
+        else toast(text, { kind: "error", duration: 8000, action: { label: "Réessayer", onClick: () => live.current.take(lead) } });
+      } finally {
+        setTaking(null);
+      }
+    };
+    const dismiss = (lead, keys) => {
+      setAside([...aside, lead.key]);
+      if (keys) nextLead();
+      toast(typo(`Piste écartée : ${lead.name}`), { duration: 6000, action: { label: "Annuler", onClick: () => setAside(aside.filter((k) => k !== lead.key)) } });
+    };
+    useEffect(() => {
+      const bad = document.querySelector('.idea-leads [role="alert"]');
+      if (bad) bad.scrollIntoView({ block: "nearest" });
+    }, [blame]);
+    // Ouvre ce signal précis dans l'onglet Signaux.
+    const openSignal = (name) => { write("signals-focus-name", String(name)); if (onNavigate) onNavigate("signals"); };
+
+    // Alt+N et Alt+Maj+N viennent de app.jsx, « ouvrir » et « ajouter » de la
+    // palette, « Ouvrir » et « Réessayer » d'un message : tous appellent la
+    // version du dernier rendu.
+    const live = useRef({});
+    live.current = {
+      take: handleAcceptSuggestion,
+      leave: (id) => {                          // faux si la fiche reste à l'écran
+        if (paned || (document.activeElement || {}).id === "idea-notes") return false;
+        setOpenId((was) => (was === id ? null : was));
+        return true;
+      },
+      create: () => { if (!ticket) openCreate(); },
+      write: () => {
+        if (ticket) return;
+        if (idea && !paned) setOpenId(null);
+        setTimeout(() => { if (onScreen.focus) onScreen.focus(); }, 0);
+      },
+      show: (id, row) => {
+        if (row && !ideas.some((i) => i.id === id)) addRow(row);      // notée ailleurs depuis
+        setTicket(null);
+        setBlame(null);
+        setOpenId(id);
+        if (!found.some((i) => i.id === id)) seeAll();
+      },
+      add: (row) => { const made = addRow(row); if (!ticket) showNew(made); },
+    };
+    useEffect(() => {
+      window.__ideasFocusCapture = () => live.current.write();
+      window.__ideasOpenCreate = () => live.current.create();
+      window.__ideasShow = (id, row) => live.current.show(id, row);
+      window.__ideasAdd = (row) => live.current.add(row);
+      if (asked) live.current.show(asked);
+      Object.keys(notes).forEach(saveNotes);     // restées en route la dernière fois
+      return () => { delete window.__ideasFocusCapture; delete window.__ideasOpenCreate; delete window.__ideasShow; delete window.__ideasAdd; };
+    }, []);
+
+    // ── Glisser, à la souris ──
+    // Au doigt, l'étape se change dans la fiche. L'état se pose un instant après
+    // le départ : toucher au DOM pendant dragstart annule le glissement (Chrome).
+    const grab = (i) => (mouse ? {
+      draggable: true,
+      onDragStart: (e) => { e.dataTransfer.setData("text/plain", i.id); e.dataTransfer.effectAllowed = "move"; setTimeout(() => setDrag({ id: i.id, from: i.status, over: null }), 0); },
+      onDragEnd: () => setDrag(null),
+    } : null);
+    const drop = (to) => (mouse && drag ? {
+      onDragOver: (e) => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; if (drag.over !== to) setDrag({ ...drag, over: to }); },
+      onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDrag((d) => (d && d.over === to ? { ...d, over: null } : d)); },
+      onDrop: (e) => { e.preventDefault(); setDrag(null); handleMoveStatus(drag.id, to); },
+    } : null);
+    const aimed = (to) => drag && drag.over === to && drag.from !== to && "is-aimed";
+
+    // ── Rendu ──
+    const stageOf = (i) => (stages.find((s) => s.id === i.status) || {}).label;
+    const strip = (i) => (
+      <Strip key={i.id} title={typo(i.title)} meta={cols ? i.labels.join(", ") : typo(excerpt(i))}
+        trail={flat ? <><b>{stageOf(i)}</b>{ideas.length > 1 ? `, ${age(i.updated_iso)}` : null}</> : age(i.updated_iso)}
+        on={!!idea && idea.id === i.id} dim={i.status === "parked"} className={cx(drag && drag.id === i.id && "is-held")}
+        onClick={() => { setBlame(null); setOpenId(i.id); }} {...grab(i)} />
+    );
+    const pile = (list, label, first) => <Pile ideas={list} first={first} openId={idea && idea.id} label={label} strip={strip} />;
+
+    const blank = <Empty title="Ton carnet est vide">{typo("Une ligne suffit : écris ton idée, puis « Noter ».")}</Empty>;
+    const problem = blame && idea && blame.id === idea.id ? { [blame.where]: blame.text } : {};
+    const fiche = idea ? (
+      <Fiche key={idea.id} idea={idea} stages={stages} shared={shared} problem={problem} onTouch={() => setOpenId(idea.id)} onSignal={openSignal}
+        onStage={(to, typed) => { setOpenId(idea.id); handleMoveStatus(idea.id, to, { typed }); }}
+        onLabel={(l) => { setFilter([l]); if (!paned) setOpenId(null); }} />
+    ) : null;
+    const foot = idea ? (
+      <div className="idea-acts">
+        {problem.foot ? <Notice tone="bad" title={problem.foot} /> : null}
+        <Btn icon="edit" onClick={() => openEdit(idea)}>Modifier</Btn>
+        {idea.status === "parked"
+          ? <Btn icon="undo" onClick={() => once(() => { setOpenId(idea.id); handleResume(idea.id); })}>Reprendre</Btn>
+          : <Btn icon="archive" onClick={() => once(() => handleArchive(idea))}>Parquer</Btn>}
+      </div>
+    ) : null;
+    // Élargir la fenêtre pendant qu'on écrit poserait la fiche de côté devant
+    // celle de la saisie : elle attend son tour.
+    const side = cols && !!idea, before = useRef(false);
+    const waits = side && !!ticket && !before.current;
+    useEffect(() => { before.current = side && !waits; });
+
+    return (
+      <>
+        <Split className={cx("idea", cols && "is-cols", !many && "is-few")} title={idea && typo(idea.title)} itemKey={idea && idea.id} onClose={() => setOpenId(null)} onHold={() => { if (idea) setOpenId(idea.id); }}
+          detail={cols ? null : fiche} foot={foot} empty={cols ? null : ideas.length ? <Empty title="Aucune idée ouverte" /> : blank}>
+          <Head title="Carnet d'idées" meta={news(ideas)} />
+          <Capture known={labels} onNoted={showNew} onDetail={openCreate} />
+
+          {many || query || (!byStage && ideas.length > 1) ? (
+            <div className="idea-tools">
+              <Search value={query} onChange={setQuery} label="Chercher une idée" placeholder="Chercher" />
+              <Seg label="Ranger par" value={view} onChange={arrange} options={[{ value: "pipeline", label: "Étape" }, { value: "gallery", label: "Date" }]} />
+            </div>
+          ) : null}
+          {(many && labels.length > 1) || wanted.length ? (
+            <Chips label="Libellés" className={cx("idea-labels", !allLabels && "is-scroll")}>
+              {offered.map((l) => (
+                <Chip key={l} count={shared[l]} on={wanted.includes(l)} onClick={() => setFilter(wanted.includes(l) ? wanted.filter((x) => x !== l) : [...wanted, l])}>{l}</Chip>
+              ))}
+              {plenty ? <Rest size="sm" kind="bare" left={labels.length - offered.length} open={allLabels} onMore={() => setAllLabels(!allLabels)} /> : null}
+            </Chips>
+          ) : null}
+
+          {!ideas.length ? (paned ? null : blank) : !found.length ? (
+            <Empty title={query ? typo(`Aucune idée pour « ${query.trim()} »`) : "Aucune idée avec ces libellés"} action={<Btn onClick={seeAll}>{query ? "Effacer la recherche" : "Effacer les filtres"}</Btn>} />
+          ) : flat ? pile(line, "Idées", BATCH) : (
+            <div className="idea-board">
+              {groups.map((g) => (
+                <Section key={g.stage.id} title={groupName(g.stage, g.ideas.length)} count={g.ideas.length} className={cx("idea-stage", aimed(g.stage.id))}
+                  fold={g.stage.id === "parked" && groups.length > 1 && !query ? "closed" : undefined} {...drop(g.stage.id)}>
+                  {pile(g.ideas, g.stage.label, cols || sifted || groups.length === 1 ? BATCH : FIRST)}
+                </Section>
               ))}
             </div>
-            <div className="id-viewswitch-count">
-              {cat === "all" ? `${total} ${idPlural(total, "idée", "idées")}` : `${counts[cat] || 0} · ${categories.find(c => c.id === cat)?.label || ""}`}
+          )}
+
+          {leads.length ? (
+            <Section title="Pistes des signaux" className="idea-leads">
+              <List>
+                {leads.map((s) => (
+                  <Row key={s.key} title={s.name} meta={signalNews(s.name)} onClick={() => openSignal(s.name)} actions={(
+                    <>
+                      <Btn size="sm" busy={taking === s.key} label={`Noter : ${s.name}`} onClick={(e) => handleAcceptSuggestion(s, e.detail === 0)}>Noter</Btn>
+                      <Btn kind="bare" icon="x" label={`Écarter ${s.name}`} onClick={(e) => dismiss(s, e.detail === 0)} />
+                    </>
+                  )}>
+                    {blame && blame.id === s.key ? <Notice tone="bad" title={blame.text} /> : null}
+                  </Row>
+                ))}
+              </List>
+            </Section>
+          ) : null}
+
+          {/* Les étapes qui n'ont pas de titre à l'écran, le temps d'un glissement. */}
+          {drag ? (
+            <div className="idea-drops">
+              {stages.filter((s) => s.id !== drag.from && (flat || !groups.some((g) => g.stage.id === s.id))).map((s) => (
+                <div key={s.id} className={cx("idea-drop", aimed(s.id))} {...drop(s.id)}>{s.label}</div>
+              ))}
             </div>
-          </div>
+          ) : null}
+        </Split>
 
-          {/* ── FILTRES PAR CATÉGORIE ────────────── */}
-          <div className="id-cats">
-            <button type="button" className={`pill ${cat === "all" ? "is-active" : ""}`} aria-pressed={cat === "all"} onClick={() => setCat("all")}>
-              <span>Toutes</span>
-              <span className="pill-count">{counts.all}</span>
-            </button>
-            {categories.map(c => (
-              <button key={c.id}
-                type="button"
-                className={`pill ${cat === c.id ? "is-active" : ""}`}
-                aria-pressed={cat === c.id}
-                onClick={() => setCat(c.id)}>
-                <span>{c.label}</span>
-                <span className="pill-count">{counts[c.id] || 0}</span>
-              </button>
-            ))}
-          </div>
+        {side && !waits ? <Sheet open size="side" on="paper" className="idea-side" title={typo(idea.title)} onClose={() => setOpenId(null)} footer={foot}>{fiche}</Sheet> : null}
+        <window.TicketModal open={!!ticket} {...ticket} title={ticket && ticket.mode === "edit" ? "Modifier l'idée" : "Nouvelle idée"}
+          withNotes labelSuggestions={labels} onSave={handleModalSave} onCancel={() => setTicket(null)} />
+      </>
+    );
+  }
 
-          {/* ── FILTRES PAR LIBELLÉ ──────────────── */}
-          {labelCounts.length > 0 && (
-            <div className="id-labfilters">
-              <div className="id-labfilters-label">Libellés</div>
-              <div className="id-labfilters-list">
-                {labelCounts.slice(0, 20).map(([l, n]) => {
-                  const active = labelFilter.includes(l);
-                  return (
-                    <IdLabelChip
-                      key={l}
-                      label={`${l} · ${n}`}
-                      active={active}
-                      onClick={() => setLabelFilter(prev => active ? prev.filter(x => x !== l) : [...prev, l])}
-                    />
-                  );
-                })}
-                {labelFilter.length > 0 && (
-                  <button type="button" className="id-labfilters-clear" onClick={() => setLabelFilter([])}>× effacer</button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* ── VUES ─────────────────────────────── */}
-          {view === "pipeline" && (
-            <PipelineView
-              ideas={filtered}
-              stages={stages}
-              categories={categories}
-              onOpen={handleOpen}
-              onMoveStatus={handleMoveStatus}
-              pending={pending}
-            />
-          )}
-          {view === "gallery" && (
-            <GalleryView ideas={filtered} onOpen={handleOpen} />
-          )}
-        </>
-      )}
-
-      {/* ── MODALE TICKET (création / édition) ───── */}
-      <TicketModalSlot
-        state={modal}
-        onSave={handleModalSave}
-        onCancel={closeModal}
-        suggestions={labelCounts.map(([l]) => l)}
-        onArchive={handleArchive}
-        onMoveStatus={handleMoveStatus}
-        onOpenSignal={handleOpenSignal}
-        stages={stages}
-        pending={pending}
-      />
-    </div>
-  );
-}
-
-// Slot qui lit window.TicketModal à l'exécution (composant chargé avant
-// panel-ideas.jsx via <script type="text/babel">).
-function TicketModalSlot({ state, onSave, onCancel, suggestions, onArchive, onMoveStatus, onOpenSignal, stages, pending }) {
-  const Mod = window.TicketModal;
-  if (!Mod) return null;
-  const idea = state.idea;
-  const isEdit = state.mode === "edit";
-  const busy = idea && pending && pending[idea.id];
-
-  const metadata = isEdit && idea ? (
-    <React.Fragment>
-      <div className="tk-metadata-row">
-        <span className="tk-metadata-label">Stade</span>
-        <span className="tk-metadata-value tk-metadata-value--big">{IDEA_STAGE_LABEL[idea.status] || idea.status}</span>
-      </div>
-      <div className="tk-metadata-row">
-        <span className="tk-metadata-label">Âge</span>
-        <span className="tk-metadata-value">captée il y a {ageLabel(idea.captured_at)} · modifiée : {ageLabel(idea.last_touched)}</span>
-      </div>
-      {(Number.isFinite(idea.impact) || Number.isFinite(idea.effort)) && (
-        <div className="tk-metadata-row">
-          <span className="tk-metadata-label">Scores</span>
-          <div className="tk-metadata-scores">
-            {[
-              { k: "impact", label: "Impact", val: idea.impact },
-              { k: "effort", label: "Effort", val: idea.effort },
-            ].filter(s => Number.isFinite(s.val) && s.val > 0).map(s => (
-              <div key={s.k} className="tk-metadata-score">
-                <span className="tk-metadata-score-name">{s.label}</span>
-                <span className="tk-metadata-score-bar">
-                  <span className="tk-metadata-score-fill" style={{ width: `${(s.val / 5) * 100}%` }} />
-                </span>
-                <span className="tk-metadata-score-num">{s.val}/5</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      {(idea.signals || []).length > 0 && (
-        <div className="tk-metadata-row">
-          <span className="tk-metadata-label">Signaux</span>
-          <div>
-            {idea.signals.map(s => (
-              <IdSignalChip key={s} name={s} onClick={(n) => { onCancel(); onOpenSignal && onOpenSignal(n); }} />
-            ))}
-          </div>
-        </div>
-      )}
-    </React.Fragment>
-  ) : null;
-
-  // Menu rapide de changement de statut dans la modale.
-  const statusMenu = isEdit && idea && stages ? (
-    <div className="id-modal-moves">
-      <span className="id-modal-moves-label">Déplacer&nbsp;→</span>
-      {stages.filter(s => s.id !== idea.status).map(s => (
-        <button
-          key={s.id}
-          type="button"
-          className="btn btn--ghost id-modal-move"
-          disabled={busy}
-          onClick={() => { onMoveStatus && onMoveStatus(idea.id, s.id); onCancel(); }}
-        >{s.label}</button>
-      ))}
-    </div>
-  ) : null;
-
-  const extraActions = isEdit && idea ? (
-    <React.Fragment>
-      {statusMenu}
-      {idea.status !== "parked" && (
-        <div className="id-modal-park">
-          <button type="button" className="btn btn--ghost" disabled={busy}
-            onClick={() => { onArchive && onArchive(idea.id); onCancel(); }}>
-            <Icon name="archive" size={13} stroke={1.75} /> Parquer
-          </button>
-        </div>
-      )}
-    </React.Fragment>
-  ) : null;
-
-  return (
-    <Mod
-      open={state.open}
-      mode={state.mode}
-      initial={state.initial}
-      title={isEdit ? "Modifier l'idée" : "Nouvelle idée"}
-      hint={state.mode === "create"
-        ? "Titre, description, notes et libellés. Tu pourras enrichir plus tard."
-        : "Titre, description, notes et libellés sont éditables ; la description et les notes restent deux champs distincts."
-      }
-      onSave={onSave}
-      onCancel={onCancel}
-      labelSuggestions={suggestions}
-      metadata={metadata}
-      extraActions={extraActions}
-      withNotes={true}
-    />
-  );
-}
-
-window.PanelIdeas = PanelIdeas;
+  window.PanelIdeas = PanelIdeas;
+})();

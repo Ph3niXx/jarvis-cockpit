@@ -1,13 +1,9 @@
 {
   "meta": {
-    "version": "2.0.0",
-    "updated_at": "2026-11-24",
-    "description": "Catalogue des onglets du cockpit, lu par Jarvis Lab et vérifié par scripts/validate_spec.py. Tenu à jour par Claude Code à chaque modification. La roadmap des phases de l'assistant local est partie avec lui (ADR-57) : phases reste une liste vide, que le validateur exige."
+    "updated_at": "2026-12-22",
+    "description": "Catalogue des onglets du cockpit, lu par Jarvis Lab. Description et tables sont recopiées des fiches docs/specs/tab-*.md par scripts/validate_spec.py --fix ; seuls le nom, le pictogramme, le fichier et le rythme se tiennent ici."
   },
-  "phases": [],
   "cockpit_tabs": {
-    "summary": "Rôle, sources de données et cadence de mise à jour de chaque onglet du cockpit.",
-    "updated_at": "2026-11-24",
     "groups": [
       {
         "id": "aujourdhui",
@@ -16,62 +12,94 @@
           {
             "id": "brief",
             "label": "Brief du jour",
-            "icon": "sun",
-            "description": "Écran d'atterrissage : poste de pilotage en tête (cartes Chaîne, Jobs Radar, Ce soir, Agenda des sorties, Miroir de la veille, chargées après l'affichage), puis la synthèse du dernier brief valide, la dernière sélection datée et les signaux de la semaine sur huit semaines.",
+            "icon": "horizon",
+            "description": "Écran d'atterrissage : ce qui attend un geste aujourd'hui, ce qui change dans la veille, quoi regarder ce soir.",
             "panel_file": "cockpit/home.jsx",
-            "data_sources": ["daily_briefs", "articles", "daily_picks", "signal_tracking", "article_feedback", "daily_mirror", "creator_posts", "creator_episodes", "creator_post_readings", "creator_public_readings", "jobs", "job_scans", "media_franchises", "media_entries", "media_progress", "media_releases", "game_releases", "game_titles", "game_franchises"],
-            "frequency": "daily",
-            "update_details": "Brief Gemini Flash-Lite du pipeline quotidien, planifié à 03:23 UTC (GitHub le retarde souvent : l'écran affiche l'heure réelle du dernier brief) ; sélection par veille_picks à la fin de ce pipeline ; cartes du poste de pilotage lues à chaque ouverture"
+            "data_sources": [
+              "articles",
+              "daily_briefs",
+              "daily_picks",
+              "signal_tracking",
+              "wiki_concepts",
+              "article_feedback",
+              "pipeline_health",
+              "creator_posts",
+              "creator_episodes",
+              "creator_post_readings",
+              "creator_public_readings",
+              "jobs",
+              "media_franchises",
+              "media_entries",
+              "media_progress",
+              "media_releases",
+              "game_releases",
+              "game_titles",
+              "game_franchises",
+              "daily_mirror"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "evening",
             "label": "Miroir du soir",
             "icon": "moon",
-            "description": "Récap réflexif quotidien du soir : 3-4 paragraphes générés par Claude qui croisent sections visitées, articles lus, idées dynamiques, recherches, sport, poids, brief du matin. Contrepartie réflexive du brief du matin.",
+            "description": "Le retour écrit chaque soir sur la journée passée dans le cockpit, à lire le soir même ou le lendemain.",
             "panel_file": "cockpit/panel-evening.jsx",
-            "data_sources": ["daily_mirror"],
-            "frequency": "daily",
-            "update_details": "Écrit chaque soir vers 19:10 UTC (20 h 10 à Paris l'hiver) par la routine distante Miroir du soir ; surveillé par Santé (daily_mirror_routine, 36 h)"
+            "data_sources": [
+              "daily_mirror",
+              "articles"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "review",
             "label": "Revue du jour",
-            "icon": "play",
-            "description": "Flow séquentiel unread-first : un seul article à la fois, 3 actions (passer/garder/idée), raccourcis clavier K/S/I, écran de clôture. Vide la pile en quelques minutes.",
+            "icon": "cards",
+            "description": "Tous les articles du jour, un par un : passer, garder ou en faire une idée.",
             "panel_file": "cockpit/panel-review.jsx",
-            "data_sources": ["articles (via data.top + data.week)", "localStorage (read-articles)"],
-            "frequency": "daily",
-            "update_details": "Aucun pipeline dédié — consomme les Tier 1 déjà chargés"
+            "data_sources": [
+              "articles",
+              "daily_picks"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "top",
             "label": "Top du jour",
             "icon": "star",
-            "description": "Magazine éditorial : articles top scorés (impact RTE/IA), filtrables par section, export markdown, marque-page localStorage.",
+            "description": "La sélection de la veille en version à lire : pourquoi chaque article a été choisi, son résumé, et le vote qui règle les suivantes.",
             "panel_file": "cockpit/panel-top.jsx",
-            "data_sources": ["articles", "daily_picks", "localStorage (read/pin)"],
-            "frequency": "daily",
-            "update_details": "Sélection Gemini (veille_picks), lancée à la fin de chaque run du pipeline quotidien"
+            "data_sources": [
+              "daily_picks",
+              "articles",
+              "article_feedback",
+              "pipeline_health"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "week",
             "label": "Ma semaine",
             "icon": "calendar",
-            "description": "Mini-heatmap personnelle : articles lus, séances sport, heures de gaming par jour. Comparaison avec la semaine précédente.",
+            "description": "Ce que la veille a rapporté cette semaine, en une phrase et deux graphiques, face à la semaine d'avant au même point.",
             "panel_file": "cockpit/panel-week.jsx",
-            "data_sources": ["articles", "localStorage (read-articles)"],
-            "frequency": "realtime",
-            "update_details": "Agrégation côté front des articles des 30 derniers jours ; sport et gaming ne sont pas branchés (toujours à zéro)"
+            "data_sources": [
+              "articles"
+            ],
+            "frequency": "realtime"
           },
           {
             "id": "search",
             "label": "Recherche",
             "icon": "search",
-            "description": "Recherche unifiée : full-text ilike sur les articles, les fiches du wiki et les idées du Carnet, recherches récentes et sauvegardées.",
+            "description": "Un champ qui cherche dans les articles, le wiki et les idées, et montre ce qui répond, terme surligné.",
             "panel_file": "cockpit/panel-search.jsx",
-            "data_sources": ["articles", "wiki_concepts", "business_ideas", "localStorage (recent and saved queries)"],
-            "frequency": "realtime",
-            "update_details": "Live search"
+            "data_sources": [
+              "articles",
+              "wiki_concepts",
+              "business_ideas"
+            ],
+            "frequency": "realtime"
           }
         ]
       },
@@ -82,76 +110,95 @@
           {
             "id": "updates",
             "label": "Veille IA",
-            "icon": "sparkles",
-            "description": "Feed éditorial des actualités IA : articles regroupés par section (LLMs, Agents, Régulation, FinServ, Outils...) et période. Pulse sparklines par thème.",
+            "icon": "antenna",
+            "description": "Ce qui est nouveau en IA depuis hier, et quoi lire d'abord, parmi une quarantaine de sources.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=updates)"],
+            "data_sources": [
+              "articles",
+              "daily_picks"
+            ],
             "frequency": "daily"
           },
           {
             "id": "claude",
             "label": "Claude",
-            "icon": "bot",
-            "description": "Section dédiée Anthropic : modèles, Claude Code, SDK Python/TypeScript, Agent SDK, skills officiels. 6 flux RSS Anthropic (anthropic.com + 5 repos GitHub).",
+            "icon": "terminal",
+            "description": "Ce qui change chez Claude : les versions de Claude Code et des SDK, les billets du blog, les skills officiels.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=claude)"],
+            "data_sources": [
+              "articles"
+            ],
             "frequency": "daily"
           },
           {
             "id": "veille-outils",
             "label": "Veille outils",
             "icon": "toolbox",
-            "description": "3 sous-onglets : (1) Veille Claude classée en 4 rubriques ; (2) Catalogue écosystème des outils inbound (qui se pluggent à Claude : MCP, skills, plugins) ou outbound (où Claude est utilisé : SDK, IDE, frameworks), avec ajout manuel ; (3) Panorama IA par cas d'usage et modèle économique (ADR-51). Statuts, notes, épingles et priorités éditables.",
+            "description": "Trouver l'outil qui fait ce qu'on cherche et savoir l'installer : intégrations de Claude, outils d'IA et nouveautés, derrière une seule recherche.",
             "panel_file": "cockpit/panel-veille-outils.jsx",
-            "data_sources": ["claude_veille", "claude_ecosystem", "ai_landscape"],
-            "frequency": "manual",
-            "update_details": "Aucune source en service depuis le constat du 2026-11-24 : les tâches planifiées Cowork qui écrivaient les trois tables ne sont plus sur le compte. Fraîcheur lue dans les données (seuils 14 jours pour la veille, 45 jours pour le catalogue et le panorama)"
+            "data_sources": [
+              "claude_veille",
+              "claude_ecosystem",
+              "ai_landscape"
+            ],
+            "frequency": "manual"
           },
           {
             "id": "sport",
             "label": "Sport",
-            "icon": "flag",
-            "description": "Feed sport multi-disciplines (foot, e-sport, rugby, cyclisme, tennis, natation) — mêmes mécaniques que Veille IA, corpus SPORT_DATA.",
+            "icon": "ball",
+            "description": "L'actualité de six disciplines, et les sujets que plusieurs rédactions reprennent.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=sport)"],
+            "data_sources": [
+              "sport_articles"
+            ],
             "frequency": "daily"
           },
           {
             "id": "gaming_news",
-            "label": "Gaming (news)",
-            "icon": "wrench",
-            "description": "Actualités gaming : sorties récentes, à venir, e-sport, industrie. Corpus GAMING_DATA sur panel-veille.",
+            "label": "Gaming",
+            "icon": "joystick",
+            "description": "L'actualité des jeux vidéo : les sujets du moment, puis tout le reste par rubrique.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=gaming_news)"],
+            "data_sources": [
+              "gaming_articles"
+            ],
             "frequency": "daily"
           },
           {
             "id": "anime",
-            "label": "Anime / Ciné / Séries",
-            "icon": "star",
-            "description": "Sorties et annonces anime, ciné, séries. Prochaines sorties via MyAnimeList. Corpus ANIME_DATA.",
+            "label": "Anime et séries",
+            "icon": "clapper",
+            "description": "L'actualité des animes, du cinéma et des séries, et l'agenda des prochaines sorties.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=anime)"],
+            "data_sources": [
+              "anime_articles"
+            ],
             "frequency": "daily"
           },
           {
             "id": "news",
             "label": "Actualités",
             "icon": "paper",
-            "description": "Actualités Paris / France / International. Corpus NEWS_DATA.",
+            "description": "L'actualité générale de Paris, de France et du monde, et les sujets que plusieurs rédactions reprennent.",
             "panel_file": "cockpit/panel-veille.jsx",
-            "data_sources": ["articles (section=news)"],
+            "data_sources": [
+              "news_articles"
+            ],
             "frequency": "daily"
           },
           {
             "id": "history",
             "label": "Historique",
-            "icon": "clock",
-            "description": "Archive 60 jours des articles veille : sparkline + heatmap, top sources, filtres (intensité/pinned/search), timeline par semaine, drawer enrichi, notes libres.",
+            "icon": "history",
+            "description": "Les soixante derniers jours de veille, un par un : ce qui est arrivé, la synthèse du jour, ses signaux, et une note personnelle.",
             "panel_file": "cockpit/panel-history.jsx",
-            "data_sources": ["articles", "daily_briefs", "usage_events", "signal_tracking", "localStorage (notes, pins)"],
-            "frequency": "mixed",
-            "update_details": "Quotidien (articles) + realtime (notes)"
+            "data_sources": [
+              "articles",
+              "daily_briefs",
+              "signal_tracking"
+            ],
+            "frequency": "mixed"
           }
         ]
       },
@@ -162,42 +209,52 @@
           {
             "id": "radar",
             "label": "Radar compétences",
-            "icon": "target",
-            "description": "8 axes IA (scores 0-100), cible, delta 30j, historique 12 semaines par axe. Lecture seule : plus rien ne fait bouger les scores depuis le retrait des challenges et de l'analyse hebdo (ADR-58).",
+            "icon": "radar",
+            "description": "Le niveau en IA, axe par axe et sur cent : un cadran, les mêmes axes en lignes, et de quoi lire pour monter.",
             "panel_file": "cockpit/panel-radar.jsx",
-            "data_sources": ["skill_radar"],
-            "frequency": "manual",
-            "update_details": "Scores figés depuis le dernier diagnostic ; modifiables seulement en base"
+            "data_sources": [
+              "skill_radar",
+              "wiki_concepts"
+            ],
+            "frequency": "manual"
           },
           {
             "id": "wiki",
             "label": "Wiki IA",
             "icon": "book",
-            "description": "Glossaire auto-alimenté : concepts détectés dans les articles par le pipeline quotidien. Les fiches déjà rédigées (3 niveaux : débutant / pro / expert) restent lisibles ; recherche, épingles, partage par lien.",
+            "description": "Les concepts que la veille rencontre, en fiches à lire : une définition d'abord, deux niveaux plus loin ensuite.",
             "panel_file": "cockpit/panel-wiki.jsx",
-            "data_sources": ["wiki_concepts"],
-            "frequency": "daily",
-            "update_details": "Détection quotidienne (pipeline veille) ; plus d'enrichissement hebdo depuis le retrait de l'analyse hebdo (ADR-58)"
+            "data_sources": [
+              "wiki_concepts",
+              "articles"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "signals",
             "label": "Signaux faibles",
             "icon": "wave",
-            "description": "Termes IA trackés sur 12 semaines avec sparklines, catégorisés new/rising/stable/declining. Top 4 prioritaires en haut.",
+            "description": "Ce qui monte et ce qui baisse dans la veille IA : une soixantaine de termes comparés sur quatre semaines, leur sens et leurs articles.",
             "panel_file": "cockpit/panel-signals.jsx",
-            "data_sources": ["signal_tracking", "wiki_concepts"],
-            "frequency": "daily",
-            "update_details": "Comptage quotidien par le pipeline veille ; catégories lues dans wiki_concepts"
+            "data_sources": [
+              "signal_tracking",
+              "wiki_concepts",
+              "articles",
+              "pipeline_health",
+              "business_ideas"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "atlas",
             "label": "Atlas",
-            "icon": "flame",
-            "description": "Porte d'entrée vers Atlas, l'app de révisions (flashcards, quiz, examens blancs, séance du jour) : bouton Ouvrir Atlas et raccourcis Séance du jour, Parcours, Progrès, dans un nouvel onglet. L'adresse est lue dans le profil, jamais écrite dans le dépôt public.",
+            "icon": "map",
+            "description": "La porte vers l'application de révision : la séance du jour en un geste, et ses pages Parcours, Progrès et Profil.",
             "panel_file": "cockpit/panel-atlas.jsx",
-            "data_sources": ["user_profile"],
-            "frequency": "manual",
-            "update_details": "Clé user_profile.atlas_url, lue au boot (Tier 1) ; Atlas garde sa propre connexion"
+            "data_sources": [
+              "user_profile"
+            ],
+            "frequency": "manual"
           }
         ]
       },
@@ -208,32 +265,51 @@
           {
             "id": "ideas",
             "label": "Carnet d'idées",
-            "icon": "notebook",
-            "description": "Incubateur d'idées business : pipeline kanban 5 colonnes (seed → parked), capture rapide avec hashtags, galerie post-its. Entièrement éditable depuis le front.",
+            "icon": "lightbulb",
+            "description": "Noter vite, et retrouver : une ligne pour écrire, puis les idées, de la graine à la prête.",
             "panel_file": "cockpit/panel-ideas.jsx",
-            "data_sources": ["business_ideas"],
-            "frequency": "realtime",
-            "update_details": "CRUD front → Supabase"
+            "data_sources": [
+              "business_ideas",
+              "signal_tracking",
+              "articles",
+              "pipeline_health",
+              "wiki_concepts"
+            ],
+            "frequency": "realtime"
           },
           {
             "id": "jobs",
-            "label": "Jobs Radar",
-            "icon": "target",
-            "description": "Offres JSearch scorées par fit. D'abord ce qui demande une décision : à décider (hot leads arrivés depuis la dernière visite, 7 jours au moins), rattrapage, relances et candidatures sans nouvelle ; puis le reste du scan et les instruments (derniers scans, répartition par rôle, écart de compétences, calibrage, bilan de campagne). Tri en un geste : lire, j'ai postulé, pas pour moi ; dossier « Préparer avec Claude » copié sans appel d'API.",
+            "label": "Jobs",
+            "icon": "briefcase",
+            "description": "Les offres d'emploi ramenées et notées par un scan trois fois par semaine : lesquelles trancher, ce que vaut chacune, où en sont tes candidatures.",
             "panel_file": "cockpit/panel-jobs-radar.jsx",
-            "data_sources": ["jobs", "job_scans", "market_skill_gap", "user_profile", "usage_events"],
-            "frequency": "mixed",
-            "update_details": "Routine distante Jobs Radar (JSearch) lundi, mercredi et vendredi ; gestes de tri et de suivi écrits depuis l'onglet"
+            "data_sources": [
+              "jobs",
+              "job_scans",
+              "user_profile",
+              "market_skill_gap",
+              "usage_events"
+            ],
+            "frequency": "mixed"
           },
           {
             "id": "creator",
-            "label": "Once Upon a Nerd",
-            "icon": "play",
-            "description": "Tour de contrôle de la chaîne : vues, interactions et abonnés de chaque post TikTok, YouTube et Instagram, vues gagnées par jour, démarrage des épisodes au même âge, programmation et alertes.",
+            "label": "Chaîne",
+            "icon": "channel",
+            "description": "Où en est la chaîne vidéo, et que faire : ce qui bloque, le verdict de chaque post à J+1, ce qu'il faut republier, sur quoi miser ensuite.",
             "panel_file": "cockpit/panel-creator.jsx",
-            "data_sources": ["creator_episodes", "creator_posts", "creator_post_readings", "creator_public_readings", "creator_audience"],
-            "frequency": "daily",
-            "update_details": "Sync Buffer 8 fois par jour (04:17 à 23:53 UTC), à la demande (Rafraîchir) et à l'ouverture de l'onglet quand un post est sorti depuis la dernière collecte"
+            "data_sources": [
+              "creator_episodes",
+              "creator_posts",
+              "creator_post_readings",
+              "creator_public_readings",
+              "creator_audience",
+              "gaming_articles",
+              "anime_articles",
+              "game_franchises",
+              "media_franchises"
+            ],
+            "frequency": "daily"
           }
         ]
       },
@@ -245,41 +321,60 @@
             "id": "profile",
             "label": "Mon profil",
             "icon": "user",
-            "description": "Contexte personnel (identité, ambitions, intérêts) édité champ par champ et copiable en un clic pour une conversation Claude. Commitments, score de complétude, historique append-only des modifications.",
+            "description": "Ce que Claude sait de toi, et ce que tu t'es engagé à faire : à relire, corriger, copier.",
             "panel_file": "cockpit/panel-profile.jsx",
-            "data_sources": ["user_profile", "commitments", "user_profile_history"],
-            "frequency": "manual",
-            "update_details": "Édition manuelle depuis le panel ; chaque changement est historisé par un trigger en base"
+            "data_sources": [
+              "user_profile",
+              "commitments",
+              "user_profile_history"
+            ],
+            "frequency": "manual"
           },
           {
             "id": "perf",
             "label": "Forme",
             "icon": "activity",
-            "description": "KPIs Strava (distance, allure, dénivelé, régularité), graphe charge/forme 12 semaines, composition Withings, records personnels, journal des 20 dernières séances.",
+            "description": "Course et composition corporelle : où en est ta forme, d'après les derniers relevés reçus.",
             "panel_file": "cockpit/panel-forme.jsx",
-            "data_sources": ["strava_activities", "withings_measurements"],
-            "frequency": "daily",
-            "update_details": "Strava en pause depuis le 2026-08-25 (API réservée aux abonnés, ADR-48) · Sync Withings 04:45 UTC"
+            "data_sources": [
+              "strava_activities",
+              "withings_measurements",
+              "pipeline_health"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "gaming",
             "label": "Mes jeux",
             "icon": "gamepad",
-            "description": "Steam + tracker IGDB : bibliothèque à statuts (PC et consoles), rail des sorties à venir des licences suivies, jeux en cours, activité 30/90 jours, genres 14 jours, achievements, indicateurs annuels.",
+            "description": "À quoi tu joues, ce qui sort dans les licences que tu suis, et où en est ta bibliothèque.",
             "panel_file": "cockpit/panel-gaming.jsx",
-            "data_sources": ["steam_games_snapshot", "gaming_stats_daily", "steam_achievements", "steam_game_details", "game_titles", "game_franchises", "game_progress", "game_releases"],
-            "frequency": "mixed",
-            "update_details": "Sync Steam quotidien 05:30 UTC · tracker IGDB quotidien 08:30 UTC · statuts et suivis édités depuis le panel"
+            "data_sources": [
+              "steam_games_snapshot",
+              "gaming_stats_daily",
+              "steam_achievements",
+              "game_titles",
+              "game_franchises",
+              "game_progress",
+              "game_releases"
+            ],
+            "frequency": "mixed"
           },
           {
             "id": "mediatheque",
             "label": "Médiathèque",
             "icon": "tv",
-            "description": "Bibliothèque personnelle anime, séries, films et manga : recherche AniList et TMDB, franchises regroupées, progression par rafales annulable, proposition « Ce soir » avec lien « Regarder », sorties datées à leur précision, bande de vocabulaire japonais « Avant l'épisode » en rappel actif.",
+            "description": "Quoi regarder maintenant, où tu en es, et ce qui arrive : animes, séries, films et mangas suivis au même endroit.",
             "panel_file": "cockpit/panel-mediatheque.jsx",
-            "data_sources": ["media_franchises", "media_entries", "media_progress", "media_releases", "jp_words", "jp_seen"],
-            "frequency": "daily",
-            "update_details": "Pipelines anime_tracker_sync 07:30 UTC (AniList) et tmdb_tracker_sync 07:45 UTC (TMDB), qui ne rafraîchissent que les franchises suivies, et jp_vocab_sync 08:00 UTC ; GitHub les lance souvent l'après-midi"
+            "data_sources": [
+              "media_franchises",
+              "media_entries",
+              "media_progress",
+              "media_releases",
+              "jp_words",
+              "jp_seen"
+            ],
+            "frequency": "daily"
           }
         ]
       },
@@ -290,32 +385,38 @@
           {
             "id": "sante",
             "label": "Santé",
-            "icon": "plug",
-            "description": "État de la machinerie du cockpit par domaine : ce qui tourne, ce qui est cassé, ce qui est en pause, depuis quand, ce que ça coûte et le geste qui répare. Export « Mes données, chez moi » : copie des données saisies, enregistrée sur l'appareil.",
+            "icon": "gauge",
+            "description": "Ce qui ne se met plus à jour, depuis quand, et comment le réparer. Et une copie complète de tes données.",
             "panel_file": "cockpit/panel-sante.jsx",
-            "data_sources": ["pipeline_health", "61 tables de pipelines/backup_supabase.py::TABLES (export, à la demande)"],
-            "frequency": "daily",
-            "update_details": "Table écrite par pipelines/pipeline_health.py (cron quotidien 09:00 UTC), lue en entier par le Tier 1 ; l'export lit ses tables avec la session de l'utilisateur, seulement au clic"
+            "data_sources": [
+              "pipeline_health"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "stacks",
-            "label": "Stacks & Limits",
+            "label": "Stacks et limites",
             "icon": "wallet",
-            "description": "Quotas et usage des services qui font tourner le cockpit (Gemini, Supabase, GitHub) : alertes consolidées, quotas free-tier, rate limits, série 30 jours par service. Plus de coût API depuis le retrait de l'analyse hebdo Claude (ADR-58).",
+            "description": "Les quotas gratuits qui font tourner le cockpit : lequel est le plus près de lâcher, ce qui le remplit, et où aller voir.",
             "panel_file": "cockpit/panel-stacks.jsx",
-            "data_sources": ["articles", "gemini_api_calls", "user_profile (stacks.*)", "RPC get_stack_stats"],
-            "frequency": "daily",
-            "update_details": "Calculé à l'ouverture : volume d'articles et appels Gemini du pipeline quotidien, taille de la base, relevé manuel du rate limit Gemini"
+            "data_sources": [
+              "user_profile"
+            ],
+            "frequency": "daily"
           },
           {
             "id": "jarvis-lab",
             "label": "Jarvis Lab",
-            "icon": "chart",
-            "description": "Vue méta du cockpit en 3 sections : (1) catalogue des onglets cliquable (corps → scroll vers la spec, bouton 'Ouvrir ↗' → navigation), (2) architecture en 4 vues (couches, flux par domaine, timeline crons, dépendances), (3) specs détaillées en Markdown (sidebar par scope + TOC H2 collante), specs archivées exclues. Alimenté par jarvis/spec.json, docs/architecture/*.yaml et docs/specs/.",
+            "icon": "flask",
+            "description": "Le manuel du cockpit : fiches des onglets, schémas, modes d'emploi et décisions.",
             "panel_file": "cockpit/panel-jarvis-lab.jsx",
-            "data_sources": ["jarvis/spec.json", "docs/specs/index.json", "docs/specs/tab-*.md", "docs/architecture/*.yaml"],
-            "frequency": "manual",
-            "update_details": "Édité manuellement par Claude Code — garde-fou CI spec-drift-check warn en PR si code d'onglet bouge sans bump de spec"
+            "data_sources": [
+              "jarvis/spec.json",
+              "docs/specs/index.json",
+              "docs/specs/tab-*.md",
+              "docs/architecture/*.yaml"
+            ],
+            "frequency": "manual"
           }
         ]
       }

@@ -1,116 +1,64 @@
 // cockpit/lib/boot-mediatheque.js
-// Point d'entree de mediatheque.html — l'equivalent de bootstrap.js pour la
-// page mobile dediee, ampute de Tier 1.
-//
-// Ordre : auth → fetch Tier 2 → mount. On ne charge PAS bootTier1() : le panel
-// ne lit rien de COCKPIT_DATA, seulement window.MEDIATHEQUE_DATA et la cle
-// tmdb_api_key de PROFILE_DATA. Tier 1 couterait 11 requetes dont articles/30j
-// et signal_tracking pour rien.
-//
-// Depuis le 2026-11-24, le rafraichissement au retour au premier plan vit DANS
-// le panel (panel-mediatheque.jsx, meme comportement dans le cockpit et ici :
-// jeton renouvele, cache media_/jp_ invalide, relecture). Cette page ne garde
-// que le montage, la carte d'erreur de chargement et sa telemetrie d'ouverture.
+// Le démarrage de mediatheque.html, la Médiathèque installée seule : la session, ses
+// tables, puis l'onglet. Pas de bootTier1() : l'onglet ne lit rien de COCKPIT_DATA,
+// seulement MEDIATHEQUE_DATA et la clé tmdb_api_key de PROFILE_DATA. Il se relit
+// lui-même au retour au premier plan (panel-mediatheque.jsx).
 
-// Frontiere d'erreur — sans elle, un throw pendant le rendu demonte toute la
-// racine et laisse une page blanche, sans Web Inspector accessible depuis
-// Windows pour diagnostiquer (bug deja vecu de cette forme, voir
-// panel-mediatheque.jsx, avertissement Babel sur `sectionCards`). Calquee sur
-// PanelErrorBoundary (app.jsx), en React.createElement pur : ce script est
-// classique (pas Babel), pas de JSX disponible ici.
-//
-// Cette frontiere DOIT rester stable (jamais recreee) alors que l'element
-// qu'elle enveloppe change de key a chaque nouvelle tentative de chargement.
-// En restant stable, l'instance qui capte une erreur de rendu garde son
-// state.err et ne tente plus de rendre this.props.children tant que la page
-// n'a pas ete rechargee pour de vrai, ce que le bouton ci-dessous declenche.
-class MdtErrorBoundary extends React.Component {
+// Une erreur pendant le rendu laisserait une page blanche. Comme Shell.PanelBoundary,
+// mais sans JSX : ce script n'est pas compilé. Elle reste la même d'un essai à
+// l'autre, seul l'onglet qu'elle enveloppe change de key : une erreur de rendu ne
+// s'efface donc qu'en rechargeant la page.
+class MdtErrorBoundary extends (window.React ? React.Component : Object) {   // React absent : boot() le dit
   constructor(props){ super(props); this.state = { err: null }; }
   static getDerivedStateFromError(err){ return { err }; }
   componentDidCatch(err, info){
     console.error("[MdtErrorBoundary]", err, info && info.componentStack);
   }
   render(){
-    if (this.state.err) {
-      return React.createElement(
-        "div",
-        { style: { padding: "80px 24px", maxWidth: 480, margin: "0 auto", fontFamily: "var(--font-body, Inter)", textAlign: "center" } },
-        React.createElement(
-          "h2",
-          { style: { fontFamily: "var(--font-display, serif)", fontSize: 20, color: "var(--tx)", marginBottom: 12 } },
-          "La médiathèque n'a pas pu s'afficher"
-        ),
-        React.createElement(
-          "p",
-          { style: { fontSize: 14, color: "var(--tx2)", marginBottom: 20 } },
-          "Une erreur est survenue. Recharge la page pour réessayer."
-        ),
-        React.createElement(
-          "button",
-          { className: "btn btn--ghost", onClick: () => window.location.reload() },
-          "Recharger"
-        )
-      );
-    }
-    return this.props.children;
+    if (!this.state.err) return this.props.children;
+    return mdtFailure("La médiathèque ne s'affiche pas", "Une erreur est survenue. Recharge la page pour réessayer.",
+      { label: "Recharger", onClick: () => window.location.reload() });
   }
 }
 
-// Carte affichée quand la base n'a pas répondu au chargement (réseau, session
-// expirée, 5xx). Avant le 2026-11-24, ce cas montait le panel sur des tableaux
-// vides : « Commence ta collection », indiscernable d'une bibliothèque perdue.
+// Écran d'échec : les classes du kit (cockpit/ui.css), sans ses composants,
+// pour rester affichable même si ui.jsx n'a pas pu se charger.
+function mdtFailure(title, text, action){
+  const h = React.createElement;
+  return h("div", { className: "u-page", role: "alert" },
+    h("div", { className: "u-band on-panel" },
+      h("header", { className: "u-head" }, h("div", { className: "u-head-text" }, h("h1", { className: "u-title" }, title), h("p", { className: "u-meta" }, text))),
+      h("button", { type: "button", className: "u-btn is-solid", onClick: action.onClick, disabled: !!action.busy }, action.label)));
+}
+
+// Écran affiché quand la base n'a pas répondu au chargement (réseau, session
+// expirée, 5xx) : une collection vide passerait pour une bibliothèque perdue.
 function MdtLoadError(props){
-  return React.createElement(
-    "div",
-    { role: "alert", style: { padding: "72px 24px", fontFamily: "var(--font-body, Inter)", textAlign: "center" } },
-    React.createElement(
-      "h2",
-      { style: { fontFamily: "var(--font-display, serif)", fontSize: 20, color: "var(--tx)", margin: "0 0 12px" } },
-      "La médiathèque n'a pas pu se charger"
-    ),
-    React.createElement(
-      "p",
-      { style: { fontSize: 14, color: "var(--tx2)", lineHeight: 1.6, margin: "0 0 20px" } },
-      "La base n'a pas répondu (connexion ou session expirée). Ta bibliothèque n'est pas perdue."
-    ),
-    React.createElement(
-      "button",
-      { className: "btn btn--primary btn--sm", onClick: props.onRetry, disabled: !!props.busy },
-      props.busy ? "Nouvel essai…" : "Réessayer"
-    )
-  );
+  return mdtFailure("La médiathèque ne se charge pas",
+    "La base n'a pas répondu (connexion ou session expirée). Ta bibliothèque n'est pas perdue.",
+    { label: props.busy ? "Nouvel essai en cours" : "Réessayer", onClick: props.onRetry, busy: props.busy });
 }
 
 (async function boot(){
-  const loader = document.createElement("div");
-  loader.id = "mdt-loader";
-  loader.style.cssText = "position:fixed;inset:0;z-index:8000;display:flex;align-items:center;"
-    + "justify-content:center;background:var(--bg,#F5EFE4);font-family:'Inter',system-ui,sans-serif;"
-    + "color:#5E524A;font-size:13px;letter-spacing:.06em;text-transform:uppercase";
-  loader.innerHTML = "<div>Chargement de la médiathèque…</div>";
-  document.body.appendChild(loader);
+  // L'écran d'attente (#mdt-loader) est écrit dans la page : il s'affiche avant
+  // que le premier script ne soit chargé.
 
-  // Delai de garde — miroir de celui de bootstrap.js (ADR-47). Sans lui,
-  // « Chargement de la médiathèque… » reste affiché indéfiniment sur une
-  // panne d'auth ou de réseau : c'est exactement le silence qui rendait
-  // « PWA non utilisée » et « PWA cassée » indiscernables pendant trois
-  // semaines, et cette PWA est la surface qui a motivé ADR-47.
-  //
-  // 8 s : meme valeur que bootstrap.js, meme raisonnement (assez large pour
-  // ne pas alarmer sur un demarrage lent en 4G, assez court pour qu'on ne
-  // referme pas l'app avant de voir le message).
+  // Le même délai de garde que dans bootstrap.js (ADR-47).
   let bootStage = "libs";
-  const bootGuard = setTimeout(() => {
+  let bootGuard = setTimeout(showStuck, 8000);
+  function showStuck(){
     const l = document.getElementById("mdt-loader");
     if (!l) return;
-    const label = (window.mobileView && window.mobileView.bootStageLabel(bootStage))
-      || "Le demarrage est bloque. Recharge la page.";
-    l.innerHTML =
-      '<div style="max-width:320px;padding:0 24px;text-align:center;line-height:1.6;'
-      + 'text-transform:none;letter-spacing:0;font-size:14px">'
-      + '<div style="font-weight:600;margin-bottom:10px">La médiathèque ne démarre pas</div>'
-      + '<div style="color:#8A7B6E">' + label + '</div></div>';
-  }, 8000);
+    // L'écran de connexion attend la personne, pas la machine : le délai repart.
+    if (document.getElementById("login-overlay")) { bootGuard = setTimeout(showStuck, 8000); return; }
+    // Une base lente n'est pas une panne : la page s'ouvrira toute seule.
+    const slow = bootStage === "tier2", label = slow ? "La médiathèque s'ouvrira dès qu'elle aura répondu."
+      : (window.mobileView && window.mobileView.bootStageLabel(bootStage)) || "Le démarrage est bloqué. Recharge la page.";
+    l.classList.add("is-stuck");
+    l.innerHTML = '<div class="boot-box" role="alert"><p class="u-h2">' + (slow ? "La base met du temps à répondre" : "La médiathèque ne démarre pas") + '</p><p>' + label + '</p>'
+      + '<button type="button" class="u-btn is-solid"><span class="u-btn-text">Recharger</span></button></div>';
+    l.querySelector("button").onclick = () => location.reload();
+  }
 
   const removeLoader = () => {
     clearTimeout(bootGuard);
@@ -118,53 +66,53 @@ function MdtLoadError(props){
     if (l) l.remove();
   };
 
-  // Erreur du dernier chargement du panel (null = chargé). Le profil, lui,
-  // reste facultatif : sans clé TMDB, la recherche n'interroge qu'AniList.
+  // Application installée : demander que ses données locales (articles lus,
+  // notes, code déjà compilé) ne soient pas effacées par manque de place.
+  // iOS l'accorde sans rien afficher.
+  try {
+    const installed = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    if (installed && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (e) { /* sans effet sur le reste */ }
+
+  // Erreur du dernier chargement du panel (null = chargé). Le profil (la clé TMDB
+  // de la recherche) est lu avec le reste, sans jamais bloquer.
   let loadError = null;
   let retrying = false;
 
   async function loadData(){
-    const dl = window.cockpitDataLoader;
-    const [panelError, profileRows] = await Promise.all([
-      dl.loadPanel("mediatheque").then(() => null, (e) => { console.error("[boot-mdt] Tier 2", e); return e || new Error("loadPanel"); }),
-      dl.loadUserProfile().catch((e) => { console.error("[boot-mdt] profil", e); return []; }),
-    ]);
-    loadError = panelError;
-    // transformProfile() est exportee par data-loader.js : meme fonction que
-    // celle utilisee par hydrateGlobalsFromTier1() pour ce champ, source
-    // unique (pas de copie a maintenir en phase). On n'appelle pas
-    // hydrateGlobalsFromTier1() elle-meme : elle attend un __COCKPIT_RAW
-    // complet (radarRows, signals…) construit par bootTier1(), qu'on ne fait
-    // pas tourner ici. Le panel ne lit que _values.tmdb_api_key, jamais _raw
-    // ni identity.
-    if (window.PROFILE_DATA && profileRows && profileRows.length) {
-      window.PROFILE_DATA._values = dl.transformProfile(profileRows);
-    }
+    loadError = await window.cockpitDataLoader.loadPanel("mediatheque")
+      .then(() => null, (e) => { console.error("[boot-mdt] Tier 2", e); return e || new Error("loadPanel"); });
   }
 
-  // Rend la frontiere d'erreur (stable) autour du panel, ou de la carte
-  // d'erreur de chargement. La key du panel change a chaque montage : une
-  // nouvelle tentative repart d'un etat neuf.
+  // Sous l'en-tête de l'onglet : ce qui n'a pas pu être lu (dans le cockpit,
+  // c'est Shell.UnreadNotice).
+  function unreadNotice(){
+    const h = React.createElement, UI = window.UI, lost = window.cockpitDataLoader.unread("mediatheque");
+    return lost.length ? h(UI.Notice, { tone: "warn", title: "Lecture incomplète", actions: h(UI.Btn, { size: "sm", icon: "refresh", onClick: retry }, "Réessayer") }, "Il manque " + lost.join(", ") + ".") : null;
+  }
+
+  // Rend, dans la même coque que le cockpit (.main est la zone qui défile), la
+  // frontière d'erreur (stable) autour de l'onglet, ou de l'écran d'échec. La
+  // key change à chaque montage : une nouvelle tentative repart d'un état neuf.
   function renderApp(){
+    const h = React.createElement;
     window.__mdtRoot.render(
-      React.createElement(
-        MdtErrorBoundary,
-        null,
-        loadError
-          ? React.createElement(MdtLoadError, { onRetry: retry, busy: retrying })
-          : React.createElement(window.PanelMediatheque, { key: "r" + Date.now() })
-      )
+      h("div", { className: "app" },
+        h("main", { id: "main-content", className: "main", tabIndex: -1 },
+          h("div", { className: "main-cap", "aria-hidden": true }),
+          h(window.UI.HeadSlot.Provider, { value: unreadNotice },
+            h(MdtErrorBoundary, null, loadError
+              ? h(MdtLoadError, { onRetry: retry, busy: retrying })
+              : h(window.PanelMediatheque, { key: "r" + Date.now() })))))
     );
   }
 
-  // Nouvelle tentative : jeton renouvele d'abord (au reveil d'un iPhone,
-  // l'ancien a souvent expire), cache vide, relecture, puis montage.
+  // Nouvelle tentative : cache vidé, relecture, puis montage.
   async function retry(){
     if (retrying) return;
     retrying = true;
     renderApp();
     try {
-      try { if (window.sb && window.sb.freshHeaders) await window.sb.freshHeaders(); } catch (_) { /* on tente quand meme */ }
       const dl = window.cockpitDataLoader;
       dl.invalidateCache("media_");
       dl.invalidateCache("jp_");
@@ -177,10 +125,10 @@ function MdtLoadError(props){
   }
 
   try {
-    if (!window.sb || !window.cockpitAuth || !window.cockpitDataLoader) {
+    if (!window.React || !window.ReactDOM || !window.sb || !window.cockpitAuth || !window.cockpitDataLoader) {
       console.error("[boot-mdt] scripts lib manquants");
-      removeLoader();
-      document.getElementById("root").textContent = "Échec du chargement.";
+      clearTimeout(bootGuard);
+      showStuck();
       return;
     }
     bootStage = "auth";
@@ -192,36 +140,23 @@ function MdtLoadError(props){
     loadError = loadError || e;
   }
 
-  // Babel standalone compile les scripts type="text/babel" de facon asynchrone,
-  // APRES les scripts classiques : window.PanelMediatheque n'existe pas encore.
+  // Les fichiers .jsx s'exécutent après celui-ci. Sans limite, comme dans
+  // bootstrap.js.
   bootStage = "mount";
-  let waited = 0;
-  while (!window.PanelMediatheque && waited < 15000) {
-    await new Promise((r) => setTimeout(r, 50));
-    waited += 50;
-  }
+  while (!window.PanelMediatheque) await new Promise((r) => setTimeout(r, 50));
   removeLoader();
-  if (!window.PanelMediatheque) {
-    console.error("[boot-mdt] PanelMediatheque jamais enregistre");
-    document.getElementById("root").textContent = "Échec du chargement.";
-    return;
-  }
   window.__mdtRoot = ReactDOM.createRoot(document.getElementById("root"));
   renderApp();
 
-  // La PWA monte PanelMediatheque directement, sans passer par handleNavigate :
-  // jusqu'ici elle n'emettait donc AUCUN `section_opened`, alors que c'est la
-  // surface la plus utilisee du cockpit. `entry: "pwa"` la distingue des
-  // ouvertures faites depuis l'onglet Mediatheque du cockpit complet.
+  // L'ouverture se compte ici : la page ne passe pas par la navigation du cockpit.
+  // `entry` la distingue de l'onglet Médiathèque.
   const trackOpen = (entry) => {
     try { window.track && window.track("section_opened", { section: "mediatheque", entry }); } catch {}
   };
   trackOpen("pwa");
 
-  // Un retour au premier plan apres plus de 5 min est une reouverture du point
-  // de vue de l'usage : sans ca, une PWA laissee ouverte une semaine ne
-  // compterait qu'une seule ouverture. La relecture des donnees, elle, est faite
-  // par le panel (meme seuil) ; une page restee sur la carte d'erreur retente.
+  // Revenir après plus de cinq minutes compte comme une ouverture. L'onglet relit
+  // alors ses tables lui-même ; une page restée sur l'écran d'échec réessaie.
   const STALE_MS = 5 * 60 * 1000;
   let hiddenAt = null;
   document.addEventListener("visibilitychange", () => {

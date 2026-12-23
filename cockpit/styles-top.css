@@ -1,0 +1,103 @@
+/* cockpit/styles-top.css
+   Top du jour (cockpit/panel-top.jsx). Trois bandes, placées selon la largeur
+   de .main : l'en-tête et la liste sur la tôle, la sélection sur la fiche. */
+
+.top-page { grid-template-areas: "head" "read" "days"; }
+.top-head { grid-area: head; }
+.top-read { grid-area: read; }
+.top-days { grid-area: days; }
+.top-page > .top-head { padding-block-end: 0; }
+.top-page > .top-read { padding: 0; }
+.top-head > .u-head > .u-actions { margin-inline-start: 0; }
+.top-days > .u-section:first-child { margin-block-start: var(--s-2); }
+.top-days > .u-section > .u-section-head { margin-block-end: var(--s-2); }
+@container main (max-width: 799px) {
+  .top-read > .u-pane-scroll { padding: 18px var(--gutter) var(--s-5); }
+  .top-head > .u-head > .u-actions:has(> .top-late) { display: none; }
+  /* Les articles de la sélection sont juste au-dessus : inutile de les répéter.
+     Sans autre jour à lister, la fiche va jusqu'au bas de la fenêtre. */
+  .top-parts, .top-page.is-bare > .top-days { display: none; }
+  .top-page.is-bare { grid-template-rows: auto 1fr; }
+  .top-page.is-bare > .top-read > .u-pane-scroll { padding-block-end: calc(var(--foot) + var(--s-5)); }
+}
+@container main (min-width: 800px) {
+  .top-page { grid-template-areas: "head read" "days read"; grid-template-rows: auto 1fr; }
+  .top-page > .top-days { padding-block-start: 0; }
+  /* « Faire la revue » est dans l'en-tête, toujours en vue. */
+  .top-again { display: none; }
+}
+
+/* ── Un article ─────────────────────────────────────────────────────────── */
+.top-articles, .top-rest { display: grid; grid-template-columns: minmax(0, 1fr); }
+.top-article { min-inline-size: 0; }
+.top-article > * { max-inline-size: var(--measure); }
+.top-rest > .top-article { padding-block-start: var(--s-5); margin-block-start: var(--s-5); border-block-start: 1.5px solid var(--line-2); }
+.top-title { font: var(--w-title) 19px/1.25 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-title); }
+.top-article.is-lead > .top-title { font-size: var(--t-article); line-height: 1.18; max-inline-size: 26em; }
+.top-title > a { display: inline-block; }
+/* Au doigt, un titre d'une seule ligne se touche sur 44 px. */
+@media (pointer: coarse) { .top-title > a { padding-block: 10px; margin-block: -10px; } }
+.top-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-block-start: 6px; color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+/* Pourquoi le lire, en encre pleine ; ce qu'en dit la source, en retrait. */
+.top-why, .top-text { margin-block-start: var(--s-3); }
+.top-text.is-second { color: var(--tx2); }
+.top-text > :first-child { margin-block-start: 0; }
+/* Un intitulé tient à sa liste, et aucune note ne finit sur un mot seul. */
+.top-text > h3 + ul { margin-block-start: var(--s-2); }
+.top-text li { text-wrap: pretty; }
+.top-article.is-lead > :is(.top-why, .top-acts, .top-text) { font-size: var(--t-read); line-height: 1.6; }
+.top-article.is-read > :is(.top-title, .top-why, .top-text) { color: var(--tx2); }
+/* Lire et marquer lu d'un côté, le vote au bout de la ligne, comme au Brief. */
+.top-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-block-start: var(--s-3); }
+.top-acts > .u-vote { margin-inline: auto -10px; }
+/* Une carte étroite les garde sur la même ligne, lue ou pas : les mots seuls,
+   puis l'enveloppe seule, comme au pied d'un article de la Veille. */
+.top-article { container: top-article / inline-size; }
+@container top-article (max-width: 420px) {
+  .top-acts { column-gap: 4px; }
+  .top-acts > .top-check { padding-inline: 8px; }
+  .top-acts > :is(a, .top-check) > .icon { display: none; }
+}
+@container top-article (max-width: 340px) {
+  .top-acts > .top-check { inline-size: var(--tap); padding: 0; }
+  .top-acts > .top-check > .icon { display: block; }
+  .top-acts > .top-check > .u-btn-text { position: absolute; clip-path: inset(50%); }
+}
+.top-after { margin-block-start: var(--s-5); padding-block-start: var(--s-4); border-block-start: 1.5px solid var(--line-2); }
+@media (hover: hover) { .top-title > a:hover { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; } }
+
+/* Lu : une case tranquille, comme un vote. Le plus foncé de la fiche reste ce
+   qu'il y a à faire. La question du pouce bas s'écrit, son pouce marqué. */
+.top-acts > .top-check { color: var(--tx2); }
+
+/* Duo ouvert en portrait, puis PC : les deux suivants côte à côte. */
+@container main (min-width: 620px) and (max-width: 799px) {
+  .top-rest { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+}
+@container main (min-width: 1080px) {
+  .top-rest { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+}
+/* Grand écran : deux piles, de la largeur de leur texte. Le premier article et
+   la suite, puis les autres. */
+@container main (min-width: 1500px) {
+  .top-articles { grid-template: "lead rest" auto "after rest" 1fr / min(54%, 650px) minmax(0, 620px); column-gap: 72px; }
+  .top-article.is-lead { grid-area: lead; }
+  .top-rest { grid-area: rest; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .top-rest > .top-article:first-child { padding-block-start: 0; margin-block-start: 0; border-block-start: 0; }
+  .top-after { grid-area: after; align-self: start; }
+  /* Les trois articles sont en vue : leurs titres ne se répètent pas à côté. */
+  .top-parts { display: none; }
+  .top-parts + .u-section { margin-block-start: var(--s-2); }
+}
+
+/* ── Les listes ─────────────────────────────────────────────────────────── */
+/* Le début du résumé, là où la ligne aurait la moitié de sa largeur vide. */
+.top-latest .u-row-trail { display: none; }
+@container main (min-width: 1500px) {
+  .top-latest .u-row-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; align-items: start; }
+  .top-latest .u-row-trail { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.5; text-align: start; }
+}
+.top-state { display: inline-flex; align-items: center; gap: 6px; }
+.top-tile { display: grid; justify-items: center; gap: 1px; }
+.top-tile > b { font-weight: inherit; }
+.top-tile > span { font: var(--w-text) 13px/1.2 var(--font-text); font-stretch: normal; letter-spacing: 0; }

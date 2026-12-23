@@ -1,0 +1,150 @@
+/* cockpit/tokens.css
+   L'identité du cockpit en valeurs : couleurs, polices, mesures. Seul fichier
+   où une couleur s'écrit en dur. Mode d'emploi : docs/architecture/design-system.md.
+
+   Trois matières, et chaque contenu a la sienne :
+   - la tôle peinte (.on-panel, par défaut) : l'application, ce qu'on manipule ;
+   - le verre noir (.on-glass) : les instruments, donc les chiffres et l'état ;
+   - la fiche (.on-paper) : le texte qu'on lit.
+   Une classe .on-* change d'un coup --bg, --tx, --line et le reste : une pièce
+   posée dessus prend les bonnes couleurs sans rien savoir de sa matière. */
+
+@layer base, ui, shell;
+
+/* ── Polices ───────────────────────────────────────────────────────────────
+   Servies par l'application (assets/fonts, licence OFL) : pas d'appel à Google,
+   et la même allure sans réseau. index.html et mediatheque.html préchargent
+   les trois premières. Archivo n'a que la graisse 600, sur les largeurs 115 à
+   125 % ; ses lettres étendues (ō, ū…) ne se chargent que si un titre en a. */
+/* B612 est retouchée, ce que sa licence permet : des parenthèses rondes (celles
+   d'origine passaient pour des crochets), et en 400 un « i » et un « j » sans
+   instructions d'ajustement, qui collaient le point à la hampe sous Windows. */
+@font-face { font-family: "B612"; font-weight: 400; font-display: swap; src: url("../assets/fonts/b612-400.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 700; font-display: swap; src: url("../assets/fonts/b612-700.woff2") format("woff2"); }
+@font-face { font-family: "B612"; font-weight: 400; font-style: italic; font-display: swap; src: url("../assets/fonts/b612-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Archivo"; font-weight: 600; font-stretch: 115% 125%; font-display: swap; src: url("../assets/fonts/archivo-600.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: "Archivo"; font-weight: 600; font-stretch: 115% 125%; font-display: swap; src: url("../assets/fonts/archivo-600-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  color-scheme: light;
+
+  /* ── Jour ────────────────────────────────────────────────────────────── */
+  --panel: #7db6ac; --panel-nav: #6ba69b; --panel-fill: #6ba69b; --panel-fill-2: #5f9a8f; --panel-line: #5b9489; --panel-line-2: #2f6157;
+  --panel-tx: #0b1f1d; --panel-tx2: #12362f; --panel-bad: #7d120b; --panel-warn: #4d3000; --panel-good: #04402c; --panel-field: #a5cec7;
+
+  --glass: #0b1312; --glass-fill: #22302d; --glass-fill-2: #2f403c; --glass-line: #364643; --glass-line-2: #566a66;
+  --glass-tx: #eaf3f0; --glass-tx2: #a5b8b3; --glass-bad: #ff8a78; --glass-warn: #ffb52e; --glass-good: #5bd17f; --glass-field: #16211f;
+
+  --paper: #f3f8f6; --paper-fill: #dfeae6; --paper-fill-2: #cfdeda; --paper-line: #c9d9d4; --paper-line-2: #7b948e;
+  --paper-tx: #10201e; --paper-tx2: #48605b; --paper-bad: #b3261e; --paper-warn: #7a4b00; --paper-good: #0a6b4c; --paper-field: #ffffff;
+
+  /* Séries d'un graphique, trois au plus, validées sur chaque fond (contraste
+     3:1, daltonisme) : ne pas retoucher l'une sans revérifier les trois. */
+  --panel-serie-1: #075a78; --panel-serie-2: #8f1745; --panel-serie-3: #3d1fb5;
+  --glass-serie-1: #26b0c8; --glass-serie-2: #cd4a84; --glass-serie-3: #7a5cf0;
+  --paper-serie-1: #0f97b8; --paper-serie-2: #a62a60; --paper-serie-3: #5534d0;
+
+  /* Voyants : allumé = un geste à faire maintenant. Jamais pour décorer. */
+  --lamp-bad: #ff5b45; --lamp-bad-2: #ff7a67; --on-lamp-bad: #1e0502;
+  --lamp-warn: #ffb52e; --lamp-warn-2: #ffc65c; --on-lamp-warn: #1c1200;
+
+  /* La marque (horizon artificiel), identique à assets/icon-cockpit.svg. */
+  --logo-sky: #b4d8d1; --logo-ground: #0b1312; --logo-wings: #ffb52e;
+
+  /* L'action principale, et les bandes d'une liste (la choisie prend la fiche). */
+  --act: var(--glass); --act-2: var(--glass-fill-2); --act-tx: var(--glass-tx);
+  --strip: color-mix(in oklab, var(--paper) 82%, var(--panel)); --strip-2: color-mix(in oklab, var(--paper) 92%, var(--panel)); --strip-tx: var(--paper-tx); --strip-tx2: var(--paper-tx2);
+
+  --scrim: rgb(6 20 18 / .55);
+  --shadow-1: 0 1px 2px rgb(6 24 21 / .18);
+  --shadow-2: 0 18px 48px rgb(6 24 21 / .34);
+}
+
+:root[data-theme="nuit"] {
+  /* La même peinture, lampes éteintes : le turquoise reste, la fiche se tamise
+     (texte clair sur fond sombre) au lieu d'éblouir. */
+  color-scheme: dark;
+  --panel: #1b4740; --panel-nav: #10352f; --panel-fill: #2c5750; --panel-fill-2: #39645d; --panel-line: #36615a; --panel-line-2: #6a948d;
+  --panel-tx: #e4f0ed; --panel-tx2: #abcac3; --panel-bad: #ffa797; --panel-warn: #f7bd52; --panel-good: #7edb9b; --panel-field: #0f312c;
+
+  --glass: #050b0a; --glass-fill: #1a2725; --glass-fill-2: #283835; --glass-line: #2d3d3a; --glass-line-2: #536864;
+  --glass-tx: #e4efec; --glass-tx2: #9baeaa; --glass-bad: #ff8a78; --glass-warn: #f2a92a; --glass-good: #58c57a; --glass-field: #0f1816;
+
+  --paper: #1a2a27; --paper-fill: #263a36; --paper-fill-2: #314843; --paper-line: #314642; --paper-line-2: #5e7571;
+  --paper-tx: #e6f0ed; --paper-tx2: #a8bdb8; --paper-bad: #ff9c8c; --paper-warn: #f7bd52; --paper-good: #7edb9b; --paper-field: #0e1e1b;
+
+  --panel-serie-1: #1fb0c4; --panel-serie-2: #ec5e8e; --panel-serie-3: #9887f3;
+  --paper-serie-1: #26b0c8; --paper-serie-2: #cd4a84; --paper-serie-3: #7a5cf0;
+
+  --lamp-bad: #f4553f; --lamp-bad-2: #ff7462; --on-lamp-bad: #1e0502;
+  --lamp-warn: #f2a92a; --lamp-warn-2: #ffbd4d; --on-lamp-warn: #1c1200;
+  --logo-sky: #7db6ac;
+  --act: var(--glass-tx); --act-2: #ffffff; --act-tx: var(--glass);
+  --strip: var(--panel-fill); --strip-2: color-mix(in oklab, var(--panel-fill) 70%, var(--panel-fill-2)); --strip-tx: var(--panel-tx); --strip-tx2: var(--panel-tx2);
+  --scrim: rgb(0 0 0 / .6);
+  --shadow-2: 0 18px 48px rgb(0 0 0 / .5);
+}
+
+/* ── Matières ──────────────────────────────────────────────────────────── */
+:root, .on-panel {
+  --bg: var(--panel); --fill: var(--panel-fill); --fill-2: var(--panel-fill-2); --line: var(--panel-line); --line-2: var(--panel-line-2);
+  --tx: var(--panel-tx); --tx2: var(--panel-tx2); --bad: var(--panel-bad); --warn: var(--panel-warn); --good: var(--panel-good); --field: var(--panel-field);
+  --solid: var(--glass); --on-solid: var(--glass-tx); --focus: var(--panel-tx);
+  --select: var(--glass); --on-select: var(--glass-tx);
+  --serie-1: var(--panel-serie-1); --serie-2: var(--panel-serie-2); --serie-3: var(--panel-serie-3);
+}
+.on-glass {
+  --bg: var(--glass); --fill: var(--glass-fill); --fill-2: var(--glass-fill-2); --line: var(--glass-line); --line-2: var(--glass-line-2);
+  --tx: var(--glass-tx); --tx2: var(--glass-tx2); --bad: var(--glass-bad); --warn: var(--glass-warn); --good: var(--glass-good); --field: var(--glass-field);
+  --solid: var(--glass-tx); --on-solid: var(--glass); --focus: var(--glass-tx);
+  --act: var(--glass-tx); --act-2: #ffffff; --act-tx: var(--glass);
+  --select: var(--glass-tx); --on-select: var(--glass);
+  --serie-1: var(--glass-serie-1); --serie-2: var(--glass-serie-2); --serie-3: var(--glass-serie-3);
+}
+.on-paper {
+  --bg: var(--paper); --fill: var(--paper-fill); --fill-2: var(--paper-fill-2); --line: var(--paper-line); --line-2: var(--paper-line-2);
+  --tx: var(--paper-tx); --tx2: var(--paper-tx2); --bad: var(--paper-bad); --warn: var(--paper-warn); --good: var(--paper-good); --field: var(--paper-field);
+  --solid: var(--glass); --on-solid: var(--glass-tx); --focus: var(--paper-tx);
+  --select: var(--glass); --on-select: var(--glass-tx);
+  --serie-1: var(--paper-serie-1); --serie-2: var(--paper-serie-2); --serie-3: var(--paper-serie-3);
+}
+.on-panel, .on-glass, .on-paper { background: var(--bg); color: var(--tx); }
+/* La couleur suit la chose, jamais son rang. */
+:root, .on-panel, .on-glass, .on-paper { --tiktok: var(--serie-1); --youtube: var(--serie-2); --instagram: var(--serie-3); }
+
+/* ── Écriture et mesures ───────────────────────────────────────────────── */
+:root {
+  /* B612 : la police dessinée pour les écrans de cockpit d'Airbus. Archivo
+     large : titres et grands nombres, rien d'autre. */
+  --font-text: "B612", "Segoe UI", system-ui, sans-serif;
+  --font-title: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --font-code: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --w-text: 400; --w-strong: 700; --w-title: 600; --w-num: 600;
+  --wd-title: 125%; --wd-num: 120%;
+  --ls-title: -.022em; --ls-num: -.02em; --ls-hero: -.045em;
+
+  --t-small: 14px;      /* légendes, métadonnées ; 13 px au plus petit */
+  --t-control: 15px;    /* boutons, champs courts, tableaux */
+  --t-body: 16px;
+  --t-h2: 21px;
+  --t-title: 27px;
+  --t-article: 23px;    /* le nom de ce qu'on lit : article, fiche du Wiki, document ; plus grand sur un écran large : ui.css */
+  --t-read: 17px;       /* son texte */
+  --t-num: 20px;
+  --t-hero: 48px;
+
+  --measure: 56ch;   /* une ligne de lecture : 68 signes en moyenne, 80 au plus (le zéro de B612 est large) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+  --gutter: 16px;       /* marge latérale au téléphone ; au-delà : ui.css, .u-band */
+  --r-1: 5px; --r-2: 8px; --r-3: 14px;
+  --tap: 44px; --tap-sm: 36px;
+  --ease: cubic-bezier(.2, .7, .3, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  :root { --tap: 38px; --tap-sm: 32px; }
+}
+@media (min-width: 1100px) {
+  :root { --t-title: 33px; --t-h2: 22px; }
+}

@@ -2,7 +2,7 @@
 
 Le comptage par sous-chaîne surestimait tout : semaine du 2026-11-16, « RAG »
 affichait 23 mentions pour 2 articles qui contenaient le mot (rag dans
-leverage, storage, average), « eval » 17 contre 1 (retrieval, evaluation).
+leverage, storage, average), et « eval » comptait retrieval.
 Et chaque run ajoutait ses mentions au total de la semaine, y compris celles
 des articles déjà comptés la veille (fenêtre de 36 h) ou par un run relancé.
 
@@ -78,7 +78,8 @@ def found(text):
 print("-- mot entier : les faux amis de l'audit ne comptent plus")
 
 for text, concept in (("Leverage your storage on average", RAG),
-                      ("Dense retrieval and evaluation", EVAL),
+                      ("Dense retrieval over long documents", EVAL),
+                      ("We evaluate three startups", EVAL),
                       ("Space exploration startups", LORA),
                       ("A boycott of the vendor", COT),
                       ("Observing user behaviour", SERVING)):
@@ -86,6 +87,7 @@ for text, concept in (("Leverage your storage on average", RAG),
 
 for text, concept in (("RAG pipelines in production", RAG),
                       ("Our new evals suite", EVAL),
+                      ("Une évaluation des modèles, et des evaluations", EVAL),
                       ("Fine-tune with LoRA adapters", LORA),
                       ("CoT prompting", COT),
                       ("Model serving at scale with vLLM", SERVING)):
@@ -113,6 +115,7 @@ for text, concept in (("Retrieval-Augmented Generation explained", RAG),
                       ("one embedding per chunk", "Embeddings"),
                       ("a guardrail layer", "Guardrails"),
                       ("new benchmarks", "Benchmarks"),
+                      ("benchmarking agents", "Benchmarks"),
                       ("LoRAs are cheap", LORA)):
     check(f"« {text} » => {concept}", concept in found(text), True)
 
@@ -281,6 +284,21 @@ finally:
     main.requests, main.fetch_articles_between = saved_req, saved_between
 check("aucun article de la semaine => rien n'est ecrit ni retire", (fake.calls, info["rows"]), ([], 0))
 
+print("-- semaine d'avant sans passage ces jours-la : aucune hausse annoncee")
+
+fake = FakeRequests(route)
+main.requests = fake
+main.fetch_articles_between = lambda s, e, page_size=1000: CURRENT if s == date(2026, 11, 23) else PREVIOUS[1:]
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        main.refresh_week_signals(today=date(2026, 11, 24))
+finally:
+    main.requests, main.fetch_articles_between = saved_req, saved_between
+rows = [c for c in fake.calls if c[0] == "POST"][0][2]["json"]
+check("un terme deja vu la semaine d'avant reste stable, un terme neuf reste neuf",
+      sorted((r["term"], r["trend"]) for r in rows),
+      sorted([(RAG, "new"), ("MCP (Model Context Protocol)", "stable")]))
+
 print("-- compteurs du wiki : seulement les articles nouveaux")
 
 new_mentions = {
@@ -312,6 +330,10 @@ post = [c for c in fake.calls if c[0] == "POST"][0]
 check("concept neuf : cree avec sa categorie",
       (post[2]["json"]["slug"], post[2]["json"]["category"], post[2]["json"]["mention_count"]),
       ("qlora", "architecture", 1))
+check("un concept se range dans sa famille",
+      [main.concept_category(n) for n in ("Stockage d'énergie", "Demand response", "Smart grid", "LangGraph", "CrewAI",
+                                          "LLMOps", "RAG (Retrieval-Augmented Generation)", "Grounding")],
+      ["energy", "energy", "energy", "agents", "agents", "deployment", "architecture", "general"])
 check("deux concepts ecrits", written, 2)
 check("rien de nouveau => aucun appel", main.update_wiki_mentions({}), 0)
 

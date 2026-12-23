@@ -1,8 +1,11 @@
-// Verrouille STATIC[] de sw.js : bon prefixe de base + existence sur disque.
+// Verrouille STATIC[] et LIBS de sw.js : bon prefixe, fichiers presents, rien d'oublie.
 // Run: node tests/test_sw_static.mjs
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import os from "node:os";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = "/jarvis-cockpit/";   // GitHub Pages de projet — voir docs/superpowers/specs/2026-07-27-mediatheque-pwa-ios-design.md
@@ -33,7 +36,7 @@ check("toutes les entrees portent le prefixe de base", badPrefix.length === 0,
   badPrefix.slice(0, 5).join("\n  "));
 
 // 2. Toute entree pointe un fichier reellement present sur le disque.
-//    On retire le prefixe et la query string ?v=N avant de resoudre.
+//    On retire le prefixe et l'empreinte (?v=) avant de resoudre.
 const missing = entries.filter((e) => {
   const rel = e.slice(BASE.length).split("?")[0];
   if (rel === "") return false;                       // la racine du site
@@ -42,79 +45,84 @@ const missing = entries.filter((e) => {
 check("toutes les entrees existent sur le disque", missing.length === 0,
   missing.slice(0, 5).join("\n  "));
 
-// 3. Les DEUX pages d'entree enregistrent le service worker en relatif, pas
-//    en absolu — un chemin absolu est un 404 sous /jarvis-cockpit/ (voir
-//    docs/superpowers/specs/2026-07-27-mediatheque-pwa-ios-design.md, section
-//    "Prerequis"). mediatheque.html est celle qui compte pour l'installabilite
-//    iOS ; avant BLOCKING 3 seule index.html etait verifiee ici.
+// 3. Les DEUX pages chargent lib/version.js, qui enregistre le service worker
+//    en chemin relatif : un chemin absolu est un 404 sous /jarvis-cockpit/
+//    (docs/superpowers/specs/2026-07-27-mediatheque-pwa-ios-design.md, section
+//    "Prerequis").
 for (const page of ENTRY_PAGES) {
-  check(`${page} enregistre le SW en chemin relatif`,
-    /serviceWorker\.register\(\s*"\.\/sw\.js"/.test(HTML_BY_PAGE.get(page)),
-    "attendu: navigator.serviceWorker.register(\"./sw.js\")");
+  check(`${page} charge cockpit/lib/version.js`, /<script src="cockpit\/lib\/version\.js\?v=[0-9a-f]{8}">/.test(HTML_BY_PAGE.get(page)));
 }
+check("version.js enregistre le SW en chemin relatif",
+  /\.register\(\s*"\.\/sw\.js"/.test(fs.readFileSync(path.join(ROOT, "cockpit/lib/version.js"), "utf8")),
+  "attendu: register(\"./sw.js\")");
 
-// 4. STATIC[] doit correspondre a une RE-DERIVATION INDEPENDANTE depuis les
-//    deux pages HTML, sur la meme logique que scripts/sync-sw.mjs mais
-//    ECRITE SEPAREMENT ici (pas d'import, pas de helper partage) : le but
-//    est d'avoir deux lectures qui doivent s'accorder plutot qu'une source
-//    unique que le test se contenterait de rejouer — un helper partage
-//    ferait d'accord les deux implementations meme si les deux avaient tort.
-//    Sans cette assertion, editer mediatheque.html (ou renommer un asset
-//    qu'il reference) sans relancer sync-sw.mjs laisse STATIC[] perime :
-//    caches.addAll() echoue en bloc et l'echec est avale par sw.js:105,
-//    silencieusement — precisement le bug que cette branche corrige.
-const ASSET_RE = /(?:href|src)="(cockpit\/[^"]+|assets\/[^"]+|sw\.js|manifest[^"]*\.json)"/g;
-const foundAssets = new Set();
+// 4. STATIC[] et LIBS doivent correspondre a une RE-DERIVATION INDEPENDANTE
+//    depuis les deux pages, sur la meme logique que scripts/sync-sw.mjs mais
+//    ECRITE SEPAREMENT ici (pas d'import, pas de helper partage) : deux
+//    lectures qui doivent s'accorder, plutot qu'une source unique que le test
+//    se contenterait de rejouer. Sans cette assertion, renommer un fichier sans
+//    relancer sync-sw.mjs laisse une liste perimee, et l'ouverture hors ligne
+//    casse en silence.
+const wanted = new Set([BASE, ...ENTRY_PAGES.map((p) => BASE + p)]);
+const wantedLibs = new Map();
 for (const page of ENTRY_PAGES) {
-  const html = HTML_BY_PAGE.get(page);
-  ASSET_RE.lastIndex = 0;
-  let m;
-  while ((m = ASSET_RE.exec(html))) foundAssets.add(m[1]);
+  for (const tag of HTML_BY_PAGE.get(page).match(/<(?:link|script)\b[^>]*>/g) || []) {
+    const url = (tag.match(/\b(?:href|src)="([^"]+)"/) || [])[1];
+    if (!url) continue;
+    if (/^https:/.test(url)) { if (/^<script/.test(tag)) wantedLibs.set(url, (tag.match(/integrity="([^"]+)"/) || [])[1]); continue; }
+    wanted.add(BASE + url);
+    if (!/\.css(\?|$)/.test(url)) continue;
+    // Les polices appelees par la feuille.
+    const file = path.join(ROOT, url.split("?")[0]);
+    for (const m of fs.readFileSync(file, "utf8").matchAll(/url\("(\.[^"]+)"\)/g)) {
+      wanted.add(BASE + path.relative(ROOT, path.resolve(path.dirname(file), m[1])).replaceAll("\\", "/"));
+    }
+  }
 }
-const expectedShells = [
-  "",
-  ...ENTRY_PAGES,
-  ...[...foundAssets].filter((p) => p.startsWith("manifest")),
-];
-const expectedStatic = [...new Set([
-  ...expectedShells,
-  ...[...foundAssets].filter((p) => !p.startsWith("manifest")),
-])].map((p) => BASE + p).sort();
-
-const actualSorted = [...entries].sort();
-const missingFromSw = expectedStatic.filter((e) => !actualSorted.includes(e));
-const extraInSw = actualSorted.filter((e) => !expectedStatic.includes(e));
-check("STATIC[] de sw.js correspond a une re-derivation independante depuis index.html + mediatheque.html",
-  missingFromSw.length === 0 && extraInSw.length === 0,
+const absent = [...wanted].filter((e) => !entries.includes(e)), extra = entries.filter((e) => !wanted.has(e));
+check("STATIC[] correspond aux deux pages et a leurs feuilles de style", absent.length === 0 && extra.length === 0,
   [
-    missingFromSw.length ? `absent(s) de sw.js (relancer node scripts/sync-sw.mjs ?) : ${missingFromSw.join(", ")}` : "",
-    extraInSw.length ? `en trop dans sw.js (asset renomme/supprime ?) : ${extraInSw.join(", ")}` : "",
+    absent.length ? `absent(s) de sw.js (relancer node scripts/sync-sw.mjs ?) : ${absent.join(", ")}` : "",
+    extra.length ? `en trop dans sw.js (fichier renomme ou supprime ?) : ${extra.join(", ")}` : "",
   ].filter(Boolean).join("\n  "));
 
-// 5. Parite des versions ?v= entre les deux pages d'entree. Rien ne
-//    verrouillait structurellement cet invariant avant BLOCKING 3 — seule la
-//    discipline sur six bumps precedents l'a maintenu. Une derive laisserait
-//    l'une des deux pages servir un build cache plus ancien, silencieusement.
-function versionsByPath(html) {
-  const map = new Map();
-  for (const m of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-    const [p, q] = m[1].split("?");
-    if (q === undefined) continue;               // pas de version a comparer
-    if (!/^(cockpit\/|assets\/)/.test(p)) continue; // CDN/fonts hors sujet
-    map.set(p, q);
-  }
-  return map;
-}
-const vIndex = versionsByPath(HTML_BY_PAGE.get("index.html"));
-const vMdt = versionsByPath(HTML_BY_PAGE.get("mediatheque.html"));
-const versionMismatches = [];
-for (const [assetPath, v] of vIndex) {
-  if (vMdt.has(assetPath) && vMdt.get(assetPath) !== v) {
-    versionMismatches.push(`${assetPath} : index.html=${v} mediatheque.html=${vMdt.get(assetPath)}`);
+const libBlock = SW.match(/const LIBS = (\{[\s\S]*?\n\});/);
+const libs = libBlock ? Object.entries(JSON.parse(libBlock[1].replace(/,(\s*\})/, "$1"))) : [];
+check("LIBS porte les bibliotheques des pages et leur empreinte",
+  libs.length > 0 && libs.length === wantedLibs.size && libs.every(([url, sri]) => sri && wantedLibs.get(url) === sri),
+  `sw.js : ${libs.map(([u]) => u).join(", ") || "aucune"}`);
+check("un fichier en echec n'emporte pas les autres", !/\baddAll\(/.test(SW.replace(/\/\/.*$/gm, "")), "addAll echoue en bloc");
+
+// 5. Chaque feuille et chaque script portent l'empreinte de leur contenu, dans
+//    les deux pages. Jusqu'au 2026-12-22 ces numeros se tenaient a la main, et
+//    neuf fichiers modifies avaient garde celui de la version en ligne.
+const stale = [];
+for (const page of ENTRY_PAGES) {
+  for (const [, rel, v] of HTML_BY_PAGE.get(page).matchAll(/(?:href|src)="(cockpit\/[^"?]+)(?:\?v=([^"]*))?"/g)) {
+    const want = createHash("sha256").update(fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/\r\n/g, "\n")).digest("hex").slice(0, 8);
+    if (v !== want) stale.push(`${page} : ${rel}`);
   }
 }
-check("les assets partages par index.html et mediatheque.html portent le meme ?v=",
-  versionMismatches.length === 0, versionMismatches.join("\n  "));
+check("chaque ?v= est l'empreinte du fichier (sinon : node scripts/sync-sw.mjs)", stale.length === 0, stale.slice(0, 8).join("\n  "));
+
+// 6. Le nom du cache change avec le contenu : sans cela, une nouvelle version
+//    n'arrive jamais sur un appareil installe. Relancer le script sur une copie
+//    doit donc redonner exactement le meme sw.js.
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sync-sw-"));
+  try {
+    for (const rel of ["scripts/sync-sw.mjs", "sw.js", ...new Set(entries.map((e) => e.slice(BASE.length).split("?")[0]).filter(Boolean))]) {
+      fs.mkdirSync(path.join(tmp, path.dirname(rel)), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, rel), path.join(tmp, rel));
+    }
+    const sync = () => { execFileSync(process.execPath, [path.join(tmp, "scripts/sync-sw.mjs")]); return fs.readFileSync(path.join(tmp, "sw.js"), "utf8"); };
+    check("sw.js est a jour (sinon : node scripts/sync-sw.mjs)", sync() === SW, "le nom du cache ou les listes ne suivent plus les fichiers");
+    fs.appendFileSync(path.join(tmp, "cockpit/lib/version.js"), "\n// essai\n");
+    const name = (s) => (s.match(/const CACHE = "([^"]+)"/) || [])[1];
+    const next = sync();
+    check("un fichier modifie change le nom du cache", !!name(next) && name(next) !== name(SW), name(next));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

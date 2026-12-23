@@ -1,5 +1,5 @@
 // cockpit/lib/creator-view.js
-// Logique de présentation pure de l'onglet « Once Upon a Nerd » : assemblage
+// Logique de présentation pure de l'onglet Chaîne : assemblage
 // des lignes Supabase en épisodes, vues par jour, courbes de démarrage,
 // alertes, programmation, formats.
 // Script classique compatible Babel standalone : expose window.creatorView.
@@ -9,9 +9,9 @@
 (function () {
   // Ordre fixe = ordre des créneaux de publication (TikTok, puis YouTube, puis Instagram).
   const NETWORKS = [
-    { id: "tiktok", label: "TikTok", cls: "tt" },
-    { id: "youtube", label: "YouTube", cls: "yt" },
-    { id: "instagram", label: "Instagram", cls: "ig" },
+    { id: "tiktok", label: "TikTok" },
+    { id: "youtube", label: "YouTube" },
+    { id: "instagram", label: "Instagram" },
   ];
   const NET = Object.fromEntries(NETWORKS.map(n => [n.id, n]));
   const DAY = 864e5, HOUR = 36e5;
@@ -33,12 +33,21 @@
   const TAKEOFF = { tiktok: 0.3, youtube: 1, instagram: 0.5 };
   const FLOOR = 0.1;       // sous 10 % de la médiane glissante : le post n'a pas été diffusé
   const ROLLING = 14;      // médiane glissante : les 14 derniers posts diffusés du réseau
+  const LATE = 1.5;           // jours : passé ce délai, un premier relevé ne dit plus rien de J+1
   const ALERT_DAYS = 3;    // une alerte de statut ou de diffusion vit trois jours
   const FROZEN_DAYS = 14;  // au-delà, Buffer et les pages publiques relisent moins : un silence est normal
+  const REPUBLISH_DAYS = 60;   // un post perdu reste à republier deux mois
+  const STALE = 36 * HOUR;     // au-delà, un relevé quotidien a manqué son passage
   const VERDICT_FR = { pousse: "poussé", test: "test initial", zero: "non diffusé" };
 
   const num = v => (v == null || v === "" || !isFinite(Number(v)) ? null : Number(v));
-  const ts = s => (s ? Date.parse(s) : NaN);
+  // Les mêmes dates se relisent des milliers de fois : chacune ne s'analyse qu'une fois.
+  const parsed = new Map();
+  const ts = s => {
+    if (!s) return NaN;
+    if (!parsed.has(s)) parsed.set(s, Date.parse(s));
+    return parsed.get(s);
+  };
 
   // Quantile par interpolation linéaire entre valeurs triées (méthode des
   // tableurs) ; null sans valeur.
@@ -52,9 +61,17 @@
   const median = values => quantile(values, 0.5);
 
   // ── Assemblage ──────────────────────────────────────────────
-  // raw = { episodes, posts, readings, audience } tels que lus en base.
+  // raw = { episodes, posts, readings, live } tels que lus en base. Les mêmes
+  // tables rendent le même assemblage : rouvrir l'onglet ne refait pas ce travail.
+  const built = new WeakMap();
   function build(raw) {
-    const r = raw || {};
+    const r = raw || {}, of = [r.episodes, r.posts, r.live], known = r.readings && built.get(r.readings);
+    if (known && known.of.every((rows, i) => rows === of[i])) return known.eps;
+    const eps = assemble(r);
+    if (r.readings) built.set(r.readings, { of, eps });
+    return eps;
+  }
+  function assemble(r) {
     const episodes = {};
     for (const e of r.episodes || []) {
       episodes[e.slug] = { slug: e.slug, number: e.number, title: e.title || e.slug,
@@ -72,6 +89,15 @@
       if (!cur) { ep.posts[p.network] = slot; continue; }
       const [a, b] = [ranked(slot), ranked(cur)];
       if (a[0] > b[0] || (a[0] === b[0] && a[1] > b[1])) ep.posts[p.network] = slot;
+    }
+    // Reprogrammés : ils attendent encore, alors que ce réseau a déjà eu le sien (qui garde sa
+    // place et ses chiffres jusqu'à leur sortie) ou que l'épisode est sorti plus d'un jour avant.
+    // `again` garde le plus tardif par réseau, compté comme une sortie de plus (outings).
+    for (const p of r.posts || []) {
+      const ep = episodes[p.episode], next = bySlot[p.post_id];
+      if (!next || !PENDING.includes(next.status)) continue;
+      const kept = slot(ep, p.network), other = ep.again && ep.again[p.network];
+      if (ts(next.due_at) > (other ? ts(other.due_at) : kept === next ? pubTime(ep) + DAY : ts(kept.sent_at))) ep.again = { ...ep.again, [p.network]: next };
     }
     for (const row of r.readings || []) {
       const slot = bySlot[row.post_id];
@@ -113,8 +139,14 @@
   // Vues cumulées dans le temps : [instant, vues], avec (mise en ligne, 0) en tête.
   // Relevés Buffer et compteurs publics mêlés ; chaque point garde le plus haut déjà
   // connu, pour qu'un relevé Buffer en retard ne fasse pas reculer la courbe.
+  // Gardée avec le post : verdicts, courbes, semaines et franchises la relisent.
+  const drawn = new WeakMap();
   function points(sl) {
     if (!sl || !sl.sent_at) return [];
+    if (!drawn.has(sl)) drawn.set(sl, trace(sl));
+    return drawn.get(sl);
+  }
+  function trace(sl) {
     const marks = [...(sl.readings || []), ...(sl.live || [])]
       .map(r => [ts(r.read_at), num(r.views)])
       .filter(([t, v]) => isFinite(t) && v != null)
@@ -127,11 +159,6 @@
       out.push([t, Math.max(lastPoint[1], v)]);
     }
     return out;
-  }
-  function stepAt(p, T) {
-    let v = 0;
-    for (const [t, x] of p) { if (t <= T) v = x; else break; }
-    return v;
   }
   function interpAt(p, T) {
     if (!p.length || T <= p[0][0]) return 0;
@@ -171,7 +198,7 @@
       const avg = num(r.avg_watch_s);
       if (avg != null && ep.seconds > 0 && v > 0) { wNum += Math.min(1, avg / ep.seconds) * v; wDen += v; }
     }
-    return { views, inter, eng: views > 0 ? inter / views : null, watched: wDen > 0 ? wNum / wDen : null, live, planned };
+    return { views, eng: views > 0 ? inter / views : null, watched: wDen > 0 ? wNum / wDen : null, live, planned };
   }
   function total(eps, sel, key) {
     let t = 0, seen = false;
@@ -181,22 +208,13 @@
     }
     return seen ? t : null;
   }
-  function latestReading(eps) {
+  function latestReading(eps, sel) {
     let m = 0;
-    for (const ep of eps) for (const n of NETWORKS) {
+    for (const ep of eps) for (const n of netsOf(sel)) {
       const r = lastReading(slot(ep, n.id));
       if (r) m = Math.max(m, ts(r.read_at));
     }
     return m || null;
-  }
-  // Vues gagnées entre deux instants (relevés en escalier : la valeur connue à chaque instant).
-  function gain(eps, sel, T1, T0) {
-    let g = 0;
-    for (const ep of eps) for (const n of netsOf(sel)) {
-      const p = points(slot(ep, n.id));
-      if (p.length) g += stepAt(p, T1) - stepAt(p, T0);
-    }
-    return g;
   }
   // « En 24 h » : écart entre la valeur interpolée au dernier relevé du réseau et
   // celle d'exactement 24 h plus tôt (les collectes tombent à heures
@@ -218,14 +236,21 @@
   // ── Jours (heure locale du navigateur) ──────────────────────
   const startOfDay = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
   const addDays = (t, n) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
+  // En jours de calendrier : 37 h d'écart peuvent en faire deux, pas un.
+  const daysBetween = (from, to) => Math.round((startOfDay(to) - startOfDay(from)) / DAY);
+  // Jours sans relevé ; 0 tant qu'aucun n'a manqué son passage.
+  const frozenDays = (at, now) => (at && now - at > STALE ? daysBetween(at, now) : 0);
 
   // Vues gagnées chaque jour = écart entre les valeurs interpolées aux deux minuits
   // qui bornent la journée : la soirée de publication compte pour son jour même
   // quand le premier relevé tombe après minuit, et un jour sans collecte reçoit
   // sa part de l'écart au lieu de tout reporter au lendemain. Arrondi à la vue
-  // par réseau, le total est la somme des arrondis.
+  // par réseau, le total est la somme des arrondis. Un jour qu'aucun relevé du réseau
+  // n'a encore atteint vaut null, pas zéro ; `part` nomme les réseaux relevés
+  // seulement jusqu'au milieu de la journée.
   function daily(eps, sel, maxDays, now) {
-    const series = [], firsts = [];
+    const series = [], firsts = [], seen = {};
+    for (const n of netsOf(sel)) seen[n.id] = latestReading(eps, n.id) || 0;
     for (const ep of eps) for (const n of netsOf(sel)) {
       const sl = slot(ep, n.id);
       if (!sl || !sl.sent_at) continue;
@@ -236,20 +261,25 @@
     const days = [];
     for (let d = startOfDay(Math.min(...firsts)), today = startOfDay(now); d <= today; d = addDays(d, 1)) days.push(d);
     return days.slice(-maxDays).map(day => {
-      const next = addDays(day, 1), vals = {};
-      let sum = 0;
+      const next = addDays(day, 1), vals = {}, part = {};
+      let sum = null;
       for (const n of netsOf(sel)) {
+        vals[n.id] = null;
+        if (seen[n.id] <= day) continue;
         let g = 0;
         for (const x of series) if (x.net === n.id) g += Math.max(0, interpAt(x.p, next) - interpAt(x.p, day));
         vals[n.id] = Math.round(g);
         sum += vals[n.id];
+        if (seen[n.id] < next) part[n.id] = true;
       }
-      return { day, vals, total: sum };
+      return { day, vals, total: sum, part };
     });
   }
 
   // Courbes de démarrage : vues cumulées en fonction de l'âge du post (en jours),
   // chaque réseau mesuré depuis sa propre mise en ligne, échantillonnées par quart de jour.
+  // Une droite tirée de zéro à un premier relevé tardif (plus de 36 h) n'est pas une
+  // mesure : la courbe commence alors à ce relevé.
   function curves(eps, sel) {
     const out = [];
     for (const ep of eps) {
@@ -260,15 +290,17 @@
       const maxAge = Math.max(...parts.map(x => (x.p[x.p.length - 1][0] - x.sent) / DAY));
       if (!(maxAge > 0)) continue;
       const at = j => parts.reduce((a, x) => a + interpAt(x.p, x.sent + j * DAY), 0);
-      const pts = [];
-      for (let j = 0; j < maxAge; j += 0.25) pts.push([j, at(j)]);
+      const first = Math.max(...parts.map(x => (x.p.length > 1 ? (x.p[1][0] - x.sent) / DAY : 0)));
+      const from = first > LATE ? first : 0, pts = from && from < maxAge ? [[from, at(from)]] : [];
+      for (let j = 0; j < maxAge; j += 0.25) if (!from || j > from) pts.push([j, at(j)]);
       pts.push([maxAge, at(maxAge)]);
       out.push({ ep, pts, maxAge, pub: pubTime(ep) });
     }
     return out;
   }
+  // null avant le début de la courbe et après son dernier relevé.
   function valueAt(c, j) {
-    if (j > c.maxAge + 1e-9) return null;
+    if (j < c.pts[0][0] - 1e-9 || j > c.maxAge + 1e-9) return null;
     for (let i = 1; i < c.pts.length; i++) {
       if (j <= c.pts[i][0]) {
         const [a, va] = c.pts[i - 1], [b, vb] = c.pts[i];
@@ -289,20 +321,27 @@
     const slug = typeof target === "string" ? target : target.slug;
     return list.find(c => c.ep && c.ep.slug === slug) || null;
   }
-  // Médiane et bande 25e-75e centile des épisodes mis en ligne avant la cible,
-  // âge par âge (même pas d'un quart de jour que curves()). Un âge n'entre que si
-  // au moins `minN` épisodes l'ont atteint ; les âges suivants en ont moins.
+  // Les épisodes qui servent de norme à une cible : ceux mis en ligne avant elle et
+  // suivis du début à la fin de la fenêtre (maxAge). Le même groupe à chaque âge : des
+  // vues cumulées ne baissent pas, une médiane prise sur d'autres épisodes chaque jour,
+  // si. Sous `minN`, tous les précédents.
+  function startGroup(cs, opts) {
+    const o = opts || {}, target = curveOf(cs, o.target);
+    const prev = (cs || []).filter(c => c !== target && (!target || c.pub < target.pub));
+    const full = o.maxAge == null ? [] : prev.filter(c => c.pts[0][0] === 0 && c.maxAge >= o.maxAge - 1e-9);
+    return full.length >= (o.minN || 3) ? full : prev;
+  }
+  // Médiane et bande 25e-75e centile de cette norme, âge par âge (même pas d'un quart
+  // de jour que curves()). Un âge n'entre que si au moins `minN` épisodes l'ont atteint.
   // → [{ j, n, p25, p50, p75 }]
   function startBand(cs, opts) {
-    const o = opts || {}, step = o.step || 0.25, minN = o.minN || 3;
-    const target = curveOf(cs, o.target);
-    const prev = (cs || []).filter(c => c !== target && (!target || c.pub < target.pub));
+    const o = opts || {}, step = o.step || 0.25, minN = o.minN || 3, prev = startGroup(cs, o);
     if (prev.length < minN) return [];
     const maxAge = Math.min(o.maxAge == null ? Infinity : o.maxAge, Math.max(...prev.map(c => c.maxAge)));
     const out = [];
     for (let i = 0; i * step <= maxAge + 1e-9; i++) {
       const j = i * step, vals = prev.map(c => valueAt(c, j)).filter(v => v != null);
-      if (vals.length < minN) break;
+      if (vals.length < minN) { if (out.length) break; continue; }
       out.push({ j, n: vals.length, p25: quantile(vals, 0.25), p50: quantile(vals, 0.5), p75: quantile(vals, 0.75) });
     }
     return out;
@@ -314,12 +353,12 @@
   function startCap(cs, maxAge, opts) {
     const o = opts || {}, list = cs || [], w = maxAge == null ? Infinity : maxAge;
     if (!list.length) return { cap: 0, max: 0, over: [] };
-    const top = c => valueAt(c, Math.min(w, c.maxAge)) || 0;   // cumul : le plus haut de la fenêtre
-    const tops = list.map(c => ({ c, v: top(c) }));
-    const max = Math.max(...tops.map(t => t.v));
-    let cap = list.length >= 5 ? quantile(tops.map(t => t.v), o.q == null ? 0.9 : o.q) : max;
+    const top = c => valueAt(c, Math.min(w, c.maxAge));   // cumul : le plus haut de la fenêtre
+    const tops = list.map(c => ({ c, v: top(c) })).filter(t => t.v != null);
+    const max = Math.max(0, ...tops.map(t => t.v));
+    let cap = tops.length >= 5 ? quantile(tops.map(t => t.v), o.q == null ? 0.9 : o.q) : max;
     const target = curveOf(list, o.target);
-    if (target) cap = Math.max(cap, top(target));
+    if (target) cap = Math.max(cap, top(target) || 0);
     const over = tops.filter(t => t.v > cap + 1e-9).sort((a, b) => b.v - a.v).map(t => ({ ep: t.c.ep, value: t.v }));
     return { cap, max, over };
   }
@@ -332,6 +371,37 @@
     if (!me) return null;
     return { rank: 1 + vals.filter(o => o.v > me.v + 1e-9).length, of: vals.length, value: me.v };
   }
+  // Le départ d'un épisode, situé au même âge : ses vues, son rang, la médiane de sa
+  // norme (null sous trois épisodes). L'âge est celui de son dernier relevé, plafonné
+  // par opts.maxAge, jamais avant son premier ; sans maxAge, la norme est celle de la
+  // fenêtre que le graphique choisirait. opts.target comme pour startBand().
+  // `span` : les jours que ces épisodes ont tous, null si la norme les prend tous.
+  // → { ep, age (jours), value, rank, of, median, n, span } ou null sans courbe.
+  function standing(cs, opts) {
+    const o = opts || {}, c = curveOf(cs, o.target);
+    if (!c) return null;
+    const age = Math.max(c.pts[0][0], Math.min(c.maxAge, o.maxAge == null ? Infinity : o.maxAge)), r = rankAt(cs, c.ep, age);
+    const span = o.maxAge == null ? startWindow(c.maxAge) : o.maxAge, norm = startGroup(cs, { target: c, maxAge: span });
+    const prev = norm.map(x => valueAt(x, age)).filter(v => v != null);
+    return { ep: c.ep, age, value: Math.round(r.value), rank: r.rank, of: r.of, median: prev.length >= 3 ? Math.round(median(prev)) : null,
+             n: prev.length, span: norm.every(x => x.maxAge >= span - 1e-9) ? span : null };
+  }
+  // Un épisode sorti depuis le dernier relevé n'a pas encore de courbe : celui qu'on
+  // situe est alors « le dernier mesuré », pas le dernier.
+  function isNewest(eps, ep, sel) {
+    const pub = pubTime(ep);
+    return !eps.some(e => netsOf(sel).some(n => (slot(e, n.id) || {}).status === "sent") && pubTime(e) > pub);
+  }
+  // La conclusion d'un standing() : « #74 démarre sous la médiane ». À moins de 10 %
+  // d'écart, « dans la médiane ». Sans médiane, ou dans sa première heure, rien à
+  // conclure. `maxAge` : l'âge atteint par l'épisode (au passé après une semaine). Le
+  // trait d'union est insécable : « au- / dessus » se couperait en fin de ligne.
+  function standingText(s, maxAge) {
+    if (!s) return "";
+    if (!(s.median > 0) || s.age < 1 / 24) return `Démarrage du ${label(s.ep)}`;
+    const r = s.value / s.median;
+    return `${label(s.ep)} ${maxAge >= 7 ? "a démarré" : "démarre"} ${r >= 1.1 ? "au\u2011dessus de" : r <= 0.9 ? "sous" : "dans"} la médiane`;
+  }
   // Fenêtre du graphique : la plus courte de J+2, J+7, J+30 qui contient l'âge donné
   // (celui du dernier épisode, par défaut).
   function startWindow(age, choices) {
@@ -341,21 +411,29 @@
   }
 
   // ── Programmation et alertes ────────────────────────────────
+  // Ce qui part de Buffer : chaque épisode et, à part, ses posts reprogrammés, dont le jour
+  // n'est plus celui des autres.
+  const outings = eps => eps.flatMap(ep => (!ep.again ? [ep] : [
+    { ...ep, posts: Object.fromEntries(Object.entries(ep.posts).filter(([net, sl]) => sl !== ep.again[net])) },
+    { ...ep, posts: ep.again, again: null },
+  ]));
+  // Le dernier épisode en attente : t, sa mise en ligne ; last, l'heure de son dernier
+  // post encore à partir (Instagram part après minuit). Un brouillon sans date ne
+  // programme rien.
   function queueEnd(eps, now) {
     let best = null;
-    for (const ep of eps) {
-      const waiting = NETWORKS.some(n => { const sl = slot(ep, n.id); return sl && PENDING.includes(sl.status); });
-      if (!waiting) continue;
+    for (const ep of outings(eps)) {
+      const dues = NETWORKS.map(n => slot(ep, n.id)).filter(sl => sl && PENDING.includes(sl.status)).map(sl => ts(sl.due_at)).filter(isFinite);
       const t = pubTime(ep);
-      if (!best || t > best.t) best = { ep, t };
+      if (dues.length && (!best || t > best.t)) best = { ep, t, last: Math.max(...dues) };
     }
-    return best ? { ...best, days: Math.round((startOfDay(best.t) - startOfDay(now)) / DAY) } : null;
+    return best ? { ...best, days: daysBetween(now, best.t) } : null;
   }
   // Les épisodes du jour et à venir, plus ceux dont un post attend encore
   // (Instagram part à 00:30 heure de Paris, le lendemain de TikTok et YouTube).
   function programme(eps, now) {
     const today = startOfDay(now);
-    return eps.map(ep => {
+    return outings(eps).map(ep => {
       const dues = NETWORKS.map(n => slot(ep, n.id)).filter(s => s && s.due_at).map(s => ts(s.due_at));
       return { ep, due: dues.length ? Math.min(...dues) : Infinity };
     }).filter(o => isFinite(o.due) && (startOfDay(o.due) >= today ||
@@ -376,8 +454,8 @@
       }
       if (sl.status === "missing") list.push({ sev: "alert", text: `${label(ep)} sur ${n.label} : post supprimé de Buffer` });
     }
-    if (updatedAt && now - ts(updatedAt) > 36 * HOUR) {
-      list.push({ sev: "warn", text: `Dernière collecte il y a ${Math.floor((now - ts(updatedAt)) / DAY)} j : le pipeline ne tourne plus` });
+    if (updatedAt && now - ts(updatedAt) > STALE) {
+      list.push({ sev: "warn", text: `Dernière collecte ${inDays(ts(updatedAt), now)} : la collecte ne tourne plus` });
     }
     const q = queueEnd(eps, now);
     if (eps.length && !q) list.push({ sev: "warn", text: "Plus aucun post programmé dans Buffer" });
@@ -421,6 +499,8 @@
   //   v24, v48   vues interpolées à J+1 et J+2 (null tant que l'âge n'est pas
   //              atteint, ou sans aucun relevé) ; exact24 : un relevé existe à
   //              J+1 ou après (sinon v24 est la dernière valeur connue).
+  //   tooLate    le premier relevé est arrivé plus de 12 h après J+1 : ses vues à
+  //              J+1 sont inconnues, le post n'a pas de verdict.
   //   median     médiane des vues à J+1 des 14 derniers posts diffusés du réseau
   //              (null avant 3 posts) ; floor = 10 % de cette médiane ; ratio = v24 / median.
   //   verdict    "pousse" (v24 au-dessus du seuil du réseau), "zero" (sous le
@@ -437,10 +517,10 @@
       if (!sl || sl.status !== "sent" || !isFinite(sent) || sent > now) continue;
       const p = points(sl), read = p.length > 1, age = (now - sent) / DAY;
       const lastAt = read ? p[p.length - 1][0] : null;
-      const viewsAt = j => (read && age >= j ? Math.round(interpAt(p, sent + j * DAY)) : null);
+      const viewsAt = j => (read && age >= j && p[1][0] <= sent + (j + LATE - 1) * DAY ? Math.round(interpAt(p, sent + j * DAY)) : null);
       const v24 = viewsAt(1), v48 = viewsAt(2);
       const upTo = v24 == null ? null : v48 != null ? v48 : Math.round(interpAt(p, now));
-      out.push({ ep, net: n.id, sent, age, v24, v48, exact24: read && lastAt >= sent + DAY,
+      out.push({ ep, net: n.id, sent, age, v24, v48, exact24: read && lastAt >= sent + DAY, tooLate: read && age >= 1 && v24 == null,
                  views: read ? p[p.length - 1][1] : null, lastAt,
                  gain2: upTo == null ? null : upTo - v24, partial2: age < 2 });
     }
@@ -454,7 +534,6 @@
       v.verdict = v.v24 == null ? null
         : v.v24 < Math.max(1, v.floor) ? "zero"
         : v.v24 >= pushAt[v.net] ? "pousse" : "test";
-      v.gain2Ratio = v.gain2 != null && v.v24 > 0 ? v.gain2 / v.v24 : null;
       v.takeoff = v.gain2 != null && isTakeoff(v.v24, v.v24 + v.gain2, v.net, o);
       // La norme se mesure sur les posts diffusés : une série de zéros ne doit
       // pas faire tomber le plancher à zéro.
@@ -493,7 +572,7 @@
   function overdue(ep, n, updated) {
     const sl = slot(ep, n.id);
     if (sl && !PENDING.includes(sl.status)) return null;
-    if (!sl && !isLive(ep)) return null;
+    if (!sl && (!isLive(ep) || (ep.again && ep.again[n.id]))) return null;
     const due = sl && isFinite(ts(sl.due_at)) ? ts(sl.due_at) : sl ? NaN : pubTime(ep) + 12 * HOUR;
     return isFinite(due) && due + 2 * HOUR <= updated ? { sl, due } : null;
   }
@@ -525,7 +604,7 @@
                     text: v.v24 === 0 ? `${label(v.ep)} sur ${n.label} : 0 vue à J+1, le réseau ne l'a pas diffusé`
                       : `${label(v.ep)} sur ${n.label} : ${plural(v.v24, "vue", "vues")} à J+1, moins de ${pf0.format(o.floor == null ? FLOOR : o.floor)} de la médiane du réseau (${nf.format(Math.round(v.median))})` });
       }
-      for (const ep of eps || []) {
+      for (const ep of outings(eps || [])) {
         const late = overdue(ep, n, updated);
         if (!late || late.due < now - days * DAY) continue;
         list.push({ sev: "alert", kind: "unsent", net: n.id, eps: [ep],
@@ -544,8 +623,11 @@
     }
     return list;
   }
-  // Les posts à republier, du plus récent au plus ancien, sur `horizon` (60) jours :
-  //   zero     publié, jugé sous le plancher et toujours sous le plancher,
+  // Un post non diffusé n'attend plus de geste : il s'est rattrapé depuis J+1, ou il est
+  // déjà reprogrammé.
+  const handled = v => (v.views || 0) >= Math.max(1, v.floor) || !!(v.ep.again && v.ep.again[v.net]);
+  // Les posts à republier, du plus récent au plus ancien, sur `horizon` jours :
+  //   zero     publié, jugé sous le plancher, ni rattrapé ni reprogrammé,
   //   missing  supprimé de Buffer sans avoir été publié,
   //   error    échec de publication,
   //   unsent   programmé, toujours pas publié deux heures après l'heure prévue,
@@ -553,15 +635,15 @@
   // Un post republié (nouveau post publié pour le même épisode et le même réseau)
   // sort de la liste de lui-même. → [{ ep, net, reason, at, views }]
   function toRepublish(eps, now, opts) {
-    const o = opts || {}, horizon = (o.horizon || 60) * DAY;
+    const o = opts || {}, horizon = (o.horizon || REPUBLISH_DAYS) * DAY;
     const vs = o.verdicts || verdicts(eps, now, o);
     const updated = o.updatedAt == null ? now : typeof o.updatedAt === "number" ? o.updatedAt : ts(o.updatedAt);
     const out = [];
     for (const v of vs) {
-      if (v.verdict !== "zero" || (v.views || 0) >= Math.max(1, v.floor) || now - v.sent > horizon) continue;
+      if (v.verdict !== "zero" || handled(v) || now - v.sent > horizon) continue;
       out.push({ ep: v.ep, net: v.net, reason: "zero", at: v.sent, views: v.views || 0 });
     }
-    for (const ep of eps || []) for (const n of NETWORKS) {
+    for (const ep of outings(eps || [])) for (const n of NETWORKS) {
       const sl = slot(ep, n.id);
       const late = sl && (sl.status === "missing" || sl.status === "error")
         ? { sl, due: ts(sl.due_at) } : overdue(ep, n, updated);
@@ -572,11 +654,185 @@
     return out.sort((a, b) => b.at - a.at);
   }
 
+  // ── Voyants et phrase d'en-tête ─────────────────────────────
+  // Séries de posts non diffusés d'affilée (deux ou plus), réseau par réseau.
+  // from et to : mise en ligne du premier et du dernier ; blank : aucune vue sur
+  // toute la série ; current : la série court encore.
+  // → [{ net, eps, from, to, blank, current }]
+  function silentRuns(vs) {
+    const out = [];
+    for (const n of NETWORKS) {
+      const mine = (vs || []).filter(v => v.net === n.id && v.verdict);
+      for (let i = 0; i < mine.length; i++) {
+        let k = i;
+        while (k < mine.length && mine[k].verdict === "zero") k++;
+        const run = mine.slice(i, k);
+        if (run.length >= 2) {
+          out.push({ net: n.id, eps: run.map(v => v.ep), from: run[0].sent, to: run[run.length - 1].sent,
+                     blank: run.every(v => v.v24 === 0), current: k === mine.length });
+        }
+        i = Math.max(i, k);
+      }
+    }
+    return out;
+  }
+  // Ce qui se passe sur chaque réseau, le plus grave d'abord. Les mêmes règles que
+  // alerts(), diffusionAlerts() et takeoffs(), rangées par réseau, à deux exceptions :
+  // une série sans diffusion compte tant qu'elle dure, même quand plus aucun post ne
+  // part (le réseau est toujours muet), et un post isolé, rattrapé depuis J+1 ou déjà
+  // reprogrammé, se tait. Un voyant et la liste « à republier » disent ainsi la même chose.
+  //   streak, error, missing, late, zero : un geste à faire (tone "bad") ;
+  //   takeoff : une bonne nouvelle ("good") ; frozen : à savoir ("known").
+  function issuesByNet(eps, now, o, vs) {
+    const diff = diffusionAlerts(eps, now, { ...o, verdicts: vs });
+    const runs = silentRuns(vs).filter(r => r.current && now - r.to <= REPUBLISH_DAYS * DAY), ups = takeoffs(eps, now, { verdicts: vs });
+    const recent = t => !isFinite(t) || t >= now - ALERT_DAYS * DAY;
+    const done = (ep, net) => vs.some(v => v.ep === ep && v.net === net && handled(v));
+    return NETWORKS.map(n => {
+      const of = kind => diff.filter(a => a.net === n.id && a.kind === kind);
+      const inStatus = status => (eps || []).filter(ep => { const sl = slot(ep, n.id); return sl && sl.status === status && recent(ts(sl.due_at)); })
+        .sort((a, b) => ts(slot(b, n.id).due_at) - ts(slot(a, n.id).due_at));
+      const list = runs.filter(r => r.net === n.id).map(run => ({ kind: "streak", tone: "bad", eps: run.eps, run }));
+      for (const kind of ["error", "missing"]) {
+        const hit = inStatus(kind);
+        if (hit.length) list.push({ kind, tone: "bad", eps: hit });
+      }
+      const late = of("unsent").map(a => a.eps[0]).reverse();   // du plus récent au plus ancien
+      if (late.length) list.push({ kind: "late", tone: "bad", eps: late });
+      for (const a of of("zero").reverse()) if (!done(a.eps[0], n.id)) list.push({ kind: "zero", tone: "bad", eps: a.eps });
+      for (const v of ups) if (v.net === n.id && recent(v.sent)) list.push({ kind: "takeoff", tone: "good", eps: [v.ep] });
+      for (const a of of("frozen")) list.push({ kind: "frozen", tone: "known", eps: a.eps });
+      return { net: n, list };
+    });
+  }
+  // Un voyant par réseau concerné, un pour Buffer quand la file se vide. Rien quand
+  // tout va bien. Une collecte arrêtée n'en allume pas : l'en-tête de l'onglet le
+  // dit déjà.
+  // text : quelques mots ; long : la phrase entière. tone "bad" et "warn" : allumé.
+  // ep : l'épisode à ouvrir quand il n'y a rien à republier (il décolle, ou ses
+  // chiffres sont figés). opts : verdicts, updatedAt.
+  // → [{ key, net, tone, label, text, long, ep }]
+  function lamps(eps, now, opts) {
+    const o = opts || {}, vs = o.verdicts || verdicts(eps, now, o), out = [];
+    const vOf = (ep, net) => vs.find(v => v.ep === ep && v.net === net) || {};
+    const say = (i, net) => {
+      const ep = i.eps[0], n = i.eps.length, names = labels(i.eps), v = vOf(ep, net);
+      if (i.kind === "streak") {
+        return [i.run && i.run.blank ? `${plural(0, "vue", "vues")}, ${plural(n, "post", "posts")}` : `${n}\u00a0non diffusés`,
+                `${plural(n, "post", "posts")} d'affilée sans diffusion, du ${label(ep)} au ${label(i.eps[n - 1])}`];
+      }
+      if (i.kind === "error") {
+        const why = errorText(slot(ep, net).error);
+        return [n > 1 ? plural(n, "échec", "échecs") : `échec du\u00a0${names}`, `${names} ${n > 1 ? "ne sont pas partis" : "n'est pas parti"}${why ? `\u00a0: ${why}` : ""}`];
+      }
+      if (i.kind === "missing") return [n > 1 ? plural(n, "supprimé", "supprimés") : `${names} supprimé`, `${names} supprimé${n > 1 ? "s" : ""} de Buffer sans être parti${n > 1 ? "s" : ""}`];
+      if (i.kind === "late") {
+        const sl = slot(ep, net), due = sl ? ts(sl.due_at) : NaN;
+        return [n > 1 ? `${n}\u00a0pas partis` : `${names} pas parti`,
+                n > 1 ? `${names} pas encore partis` : isFinite(due) ? `${names} devait partir ${whenAt(due, now)}` : `Aucun post prévu pour ${names}`];
+      }
+      if (i.kind === "zero") return [`${names}, ${plural(v.v24 || 0, "vue", "vues")}`, `${names} n'a fait ${v.v24 ? `que ${plural(v.v24, "vue", "vues")}` : "aucune vue"} en 24\u00a0h`];
+      if (i.kind === "takeoff") return [`${names} décolle`, `${names} décolle\u00a0: ${plural(v.v24 || 0, "vue", "vues")} en 24\u00a0h, puis +${nf.format(v.gain2 || 0)} le 2e jour`];
+      return [`${names} figé`, v.lastAt ? `Chiffres du ${names} figés depuis le ${dShort.format(v.lastAt)}` : `Aucun relevé pour ${names} depuis sa mise en ligne`];
+    };
+    for (const { net, list } of issuesByNet(eps, now, o, vs)) {
+      if (!list.length) continue;
+      const said = list.map(i => say(i, net.id)), first = list[0];
+      out.push({ key: net.id, net: net.id, tone: first.tone, label: net.label, text: said[0][0], long: said.map(s => s[1]).join(". "),
+                 ep: first.tone === "bad" ? null : first.eps[0] });
+    }
+    const q = queueEnd(eps || [], now);
+    if ((eps || []).length && !q) out.push({ key: "buffer", net: null, tone: "warn", label: "Buffer", text: "rien de prévu", long: "Plus aucun post programmé" });
+    else if (q && q.days <= 2) {
+      out.push({ key: "buffer", net: null, tone: "warn", label: "Buffer", text: `${label(q.ep)}, puis rien`,
+                 long: `Plus rien après ${label(q.ep)}, ${q.t > now ? `prévu ${whenAt(q.t, now)}` : `dernier post ${whenAt(q.last, now)}`}` });
+    }
+    return out;
+  }
+  // L'essentiel en une phrase : ce qui bloque, sinon ce qui décolle, sinon où en est
+  // la chaîne ; puis ce qui est prévu. « Les derniers posts sont diffusés » se prouve :
+  // une collecte de moins de 36 h, et un verdict qui le dit pour le dernier post de
+  // chaque réseau assez vieux pour être jugé. Sans preuve, la phrase donne la date du
+  // dernier post et n'affirme rien. Chaîne vide sans épisode.
+  function headline(eps, now, opts) {
+    const o = opts || {}, list = eps || [];
+    if (!list.length) return "";
+    const vs = o.verdicts || verdicts(list, now, o);
+    const all = issuesByNet(list, now, o, vs).flatMap(x => x.list.map(i => ({ ...i, net: x.net })));
+    const reached = n => {
+      const last = vs.filter(v => v.net === n.id && (v.verdict || v.age > 1.5)).pop();
+      return !last || (!!last.verdict && last.verdict !== "zero");
+    };
+    const proven = vs.some(v => v.verdict) && NETWORKS.every(reached) && (o.updatedAt == null || now - msOf(o.updatedAt) <= STALE);
+    const last = vs.length ? vs[vs.length - 1].sent : NaN;
+    const of = (...kinds) => all.filter(i => kinds.includes(i.kind));
+    const silent = of("streak"), stuck = of("error", "missing", "late"), weak = of("zero"), up = of("takeoff");
+    const nStuck = stuck.reduce((a, i) => a + i.eps.length, 0);
+    const first = silent.length === 1 ? `${silent[0].net.label} ne diffuse plus depuis le ${dShort.format(silent[0].run.from)}`
+      : silent.length ? `${andList(silent.map(i => i.net.label))} ne diffusent plus`
+      : nStuck === 1 ? `${label(stuck[0].eps[0])} n'est pas parti sur ${stuck[0].net.label}`
+      : nStuck ? `${plural(nStuck, "post", "posts")} ne sont pas partis`
+      : weak.length ? `${label(weak[0].eps[0])} n'est pas diffusé sur ${weak[0].net.label}`
+      : up.length ? `${label(up[0].eps[0])} décolle sur ${up[0].net.label}`
+      : proven ? "Les derniers posts sont diffusés"
+      : isFinite(last) ? `Dernier post ${last >= addDays(now, -1) ? dayLabel(last, now) : `le ${dShort.format(last)}`}`
+      : list.some(isLive) ? "" : "Aucun épisode en ligne";
+    const dues = outings(list).flatMap(ep => NETWORKS.map(n => slot(ep, n.id))).filter(sl => sl && PENDING.includes(sl.status))
+      .map(sl => ts(sl.due_at)).filter(t => t >= now);
+    // Rien de programmé : le voyant Buffer le dit déjà.
+    const next = dues.length ? `prochain post ${whenAt(Math.min(...dues), now)}` : "";
+    return [first, next].filter(Boolean).join(", ").replace(/^./, c => c.toUpperCase());
+  }
+  // Les refus de Buffer arrivent en anglais : les plus courants, dits en français,
+  // avec le geste qui débloque ; les autres tels quels. Chaîne vide sans message.
+  const ERRORS_FR = [
+    [/daily.*limit|limit.*daily|limit.*per day/i, "limite quotidienne dépassée",
+      "Republie-le un autre jour, ou programme moins de posts par jour."],
+    [/reconnect|refresh.*(account|channel|token)|expired|unauthori[sz]ed|not authori[sz]ed|disconnected|permission/i, "le compte est à reconnecter dans Buffer",
+      "Reconnecte le compte, puis republie le post."],
+    [/duplicate|already (been )?(posted|published)/i, "déjà publié, d'après le réseau",
+      "Regarde s'il est en ligne avant de le republier."],
+    [/(video|media|file|aspect).*(long|short|duration|size|large|format|ratio|process|support)/i, "vidéo refusée par le réseau",
+      "Vérifie sa durée, son format et son poids avant de la renvoyer."],
+    [/time[d ]*out|temporar|try again|unavailable|(internal|server) error/i, "panne passagère du réseau",
+      "Republie-le tel quel."],
+  ];
+  const refusal = message => {
+    const s = String(message == null ? "" : message).trim();
+    return ERRORS_FR.find(([re]) => re.test(s)) || [null, s, ""];
+  };
+  const errorText = message => refusal(message)[1];
+  const errorAdvice = message => refusal(message)[2];
+  // Les vues des 7 derniers jours pleins et des 7 précédents. Un jour sans relevé
+  // n'est pas un jour sans vue : la semaine s'arrête au dernier jour que tous les
+  // réseaux ont fini de lire, et un réseau en retard de plus de 36 h sur les autres
+  // n'y entre pas (`without`). → null sous 14 jours pleins.
+  function weekly(eps, sel) {
+    const seen = netsOf(sel).map(n => [n, latestReading(eps || [], n.id) || 0]), newest = Math.max(...seen.map(([, t]) => t));
+    const kept = seen.filter(([, t]) => t && newest - t <= STALE);
+    if (!kept.length) return null;
+    const days = daily(eps, sel, 15, Math.min(...kept.map(([, t]) => t))).slice(0, -1);
+    const sum = list => list.reduce((a, d) => a + kept.reduce((b, [n]) => b + (d.vals[n.id] || 0), 0), 0);
+    return days.length < 14 ? null : { last: sum(days.slice(-7)), before: sum(days.slice(0, 7)), from: days[7].day, to: days[13].day,
+      without: seen.filter(x => !kept.includes(x) && agg(eps, x[0].id).live).map(([n]) => n) };
+  }
+  // « 15 au 21 déc. », « 28 nov. au 4 déc. ».
+  const daySpan = (from, to) => [new Date(from).getMonth() === new Date(to).getMonth() ? dShort.format(from).split(/\s/)[0] : dShort.format(from), "au", dShort.format(to)].join(" ").replace(/ (?!au)/g, "\u00a0");
+  // L'écart d'une comparaison weekly() : -0,55 ; null sans point de comparaison.
+  const change = w => (w && w.before > 0 ? w.last / w.before - 1 : null);
+  // Sa conclusion : « en baisse de 55 % » (d'un seul tenant dans un titre), « stables »
+  // (moins de 5 % d'écart) ; chaîne vide sans point de comparaison.
+  function trend(w) {
+    const r = change(w);
+    if (r === null) return "";
+    return Math.abs(r) < 0.05 ? "stables" : `en ${r > 0 ? "hausse" : "baisse"} de ${pf0.format(Math.abs(r))}`.replace(/\s/g, "\u00a0");
+  }
+
   // ── Collectes ───────────────────────────────────────────────
   // Les dernières collectes, déduites des données : chaque passage du pipeline
   // relit les compteurs publics des posts TikTok et YouTube récents sous une même
-  // heure de relevé, et réécrit tous les posts (updated_at ne garde que le dernier
-  // passage). Les relevés Buffer portent l'heure du passage de Buffer, pas celle
+  // heure de relevé, qu'il écrit aussi dans les posts (updated_at ne garde que le
+  // dernier passage). Les relevés Buffer portent l'heure du passage de Buffer, pas celle
   // de la collecte : ils n'entrent pas. Deux heures à moins de `gap` (5 min) font
   // une seule collecte. → [{ at, posts }] du plus récent au plus ancien, sur
   // `days` (2) jours ; posts = compteurs publics relus (0 si seul updated_at la date).
@@ -609,7 +865,7 @@
     const o = opts || {}, margin = o.margin == null ? 5 * 60000 : o.margin, last = msOf(lastCollect);
     if (!isFinite(last) || !last) return [];
     const out = [];
-    for (const ep of eps || []) for (const n of NETWORKS) {
+    for (const ep of outings(eps || [])) for (const n of NETWORKS) {
       const sl = slot(ep, n.id), due = sl ? ts(sl.due_at) : NaN;
       if (sl && AUTO_STATUSES.includes(sl.status) && isFinite(due) && due > last && due + margin <= now) {
         out.push({ ep, net: n.id, due });
@@ -671,21 +927,38 @@
   const cf = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
   const pf = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
   const pf0 = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
-  const dLong = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
-  const dShort = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+  const pf1 = new Intl.NumberFormat("fr-FR", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });   // une colonne : « 5,0 % » sous « 5,2 % »
+  // « mar. 1er déc. » : le premier du mois en ordinal, comme les dates du kit.
+  const dateFr = opts => {
+    const f = new Intl.DateTimeFormat("fr-FR", opts);
+    return { format: t => f.format(t).replace(/(^|\s)1(?=\s)/, "$11er") };
+  };
+  const dLong = dateFr({ weekday: "short", day: "numeric", month: "short" });
+  const dShort = dateFr({ day: "numeric", month: "short" });
   const tFmt = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const big = v => (Math.abs(v) >= 100000 ? cf.format(v) : nf.format(Math.round(v)));
   const plural = (n, one, many) => `${nf.format(n)} ${Math.abs(n) >= 2 ? many : one}`;
   const at = t => `${dLong.format(t)} à ${tFmt.format(t)}`;
+  // Buffer accepte un brouillon sans date, et un post peut perdre la sienne.
+  const NO_DATE = "date inconnue";
   function dayLabel(t, now) {
+    if (!isFinite(t)) return NO_DATE;
     const d = startOfDay(t), today = startOfDay(now);
     if (d === today) return "aujourd'hui";
     if (d === addDays(today, 1)) return "demain";
     if (d === addDays(today, -1)) return "hier";
     return dLong.format(t);
   }
+  // « demain à 17 h 30 », « ven. 25 déc. à 17 h 30 » (espaces insécables autour du h).
+  const clock = t => { const d = new Date(t); return `${d.getHours()}\u00a0h\u00a0${String(d.getMinutes()).padStart(2, "0")}`; };
+  const whenAt = (t, now) => (isFinite(t) ? `${dayLabel(t, now)} à\u00a0${clock(t)}` : NO_DATE);
+  // « a, b et c »
+  const andList = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} et ${items[items.length - 1]}`);
+  // « #3, #5 et 4 autres » : `max` noms au plus.
+  const labels = (eps, max = 3) => andList(eps.length > max ? [...eps.slice(0, max - 1).map(label), `${eps.length - max + 1}\u00a0autres`] : eps.map(label));
   function inDays(t, now) {
-    const n = Math.round((startOfDay(t) - startOfDay(now)) / DAY);
+    if (!isFinite(t)) return NO_DATE;
+    const n = daysBetween(now, t);
     return n === 0 ? "aujourd'hui" : n === 1 ? "demain" : n > 0 ? `dans ${n} jours` : `il y a ${-n} j`;
   }
   function niceScale(max) {
@@ -710,23 +983,68 @@
   // (« 043-gta-6-grassrivers » → « gta »).
   const franchiseOf = slug => slugWords(slug)[0] || null;
   // Les mots d'un titre, chacun marqué quand la ponctuation qui le suit (possessif,
-  // deux-points, virgule, point) clôt le nom qui le précède.
+  // deux-points, virgule, point) clôt le nom qui le précède ; `end`, sa fin dans le titre.
   function titleTokens(title) {
     const out = [], re = /([\p{L}\p{N}]+)([^\p{L}\p{N}]*)/gu;
     let m;
-    while ((m = re.exec(String(title || "")))) out.push({ word: m[1], norm: fold(m[1]), stop: /[^\s-]/.test(m[2]) });
+    while ((m = re.exec(String(title || "")))) out.push({ word: m[1], norm: fold(m[1]), stop: /[^\s-]/.test(m[2]), end: m.index + m[1].length });
     return out;
   }
   // Le nom de l'œuvre tel que l'écrit le titre : les mots du slug retrouvés dans le
   // titre, jusqu'au possessif ou à la ponctuation (« Dragon Ball's Beerus… » avec
-  // « 032-dragon-ball-beerus » → « Dragon Ball »). null si le titre ne le cite pas.
+  // « 032-dragon-ball-beerus » → « Dragon Ball »). Un slug qui abrège est complété d'un
+  // mot, jusqu'au possessif du titre (« 019-fullmetal-hohenheim » → « Fullmetal
+  // Alchemist »). null si le titre ne le cite pas.
+  const NAME_END = /^\s+((?:(?:of|the|and|de|du|des|la|les?|et)\s+)*([\p{L}\p{N}]+?))(?:['’]s|['’])(?=\s)/iu;
   function nameInTitle(ep) {
     const words = slugWords(ep && ep.slug), toks = titleTokens(ep && ep.title);
     const i = words.length ? toks.findIndex(t => t.norm === words[0]) : -1;
     if (i < 0) return null;
     let k = 1;
     while (!toks[i + k - 1].stop && i + k < toks.length && k < words.length && toks[i + k].norm === words[k]) k++;
-    return toks.slice(i, i + k).map(t => t.word).join(" ");
+    const last = toks[i + k - 1], more = last.stop ? null : NAME_END.exec(String(ep.title).slice(last.end));
+    return toks.slice(i, i + k).map(t => t.word).concat(more && !words.includes(fold(more[2])) ? more[1] : []).join(" ");
+  }
+  // Le sujet d'un épisode en deux ou trois mots, pour une colonne étroite : l'œuvre
+  // nommée par le titre, sinon ce qui précède le possessif, le verbe ou la
+  // ponctuation (« Namor's Talokan Echoes… » → « Namor »). Au-delà de six mots, les
+  // cinq premiers.
+  const SUBJECT_END = /['’]s?(?=\s)|[:,;.!?](?=\s|$)|\s(?=(?:is|was|are|were|has|had|did|does|could|can)(?:n['’]t)?\s)/i;
+  function subject(ep) {
+    const title = String((ep && ep.title) || ""), m = SUBJECT_END.exec(title);
+    const name = nameInTitle(ep) || (m && m.index > 0 ? title.slice(0, m.index) : title), words = name.split(/\s+/);
+    return words.length > 6 ? `${words.slice(0, 5).join(" ")}…` : name;
+  }
+  // Ce qui distingue un épisode dans son œuvre : les premiers mots du titre que le slug
+  // reprend aussi (« 013-zelda-master-sword » → « Master Sword »), jusqu'au possessif
+  // ou à la ponctuation ; les deux premiers mots du slug sinon. Un mot de liaison seul
+  // (« of », « de ») ou un mot vide (« name ») ne distingue rien.
+  const LINK_WORD = /^(an?|the|of|in|on|to|is|as|at|by|and|or|for|from|with|de|du|des|la|les?|et|une?|names?|titles?|real)$/i;
+  function subjectDetail(ep, name) {
+    const said = fold(name).split(" "), left = slugWords(ep.slug).filter(w => !said.includes(w));
+    const tells = w => !LINK_WORD.test(w);
+    let out = [];
+    for (const raw of String(ep.title || "").split(/\s+/)) {
+      const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/['’]s$/i, ""), parts = fold(word).split(" ");
+      const hit = !!word && (parts.every(p => left.includes(p)) || left.includes(parts.join("")));
+      if (hit) out.push(word);
+      if (hit && raw === word) continue;
+      if (out.some(tells)) break;
+      out = [];
+    }
+    if (!out.some(tells)) out = left.filter(tells).slice(0, 2).map(w => w.charAt(0).toUpperCase() + w.slice(1));
+    return out.join(" ");
+  }
+  // Le sujet de chaque épisode, précisé quand plusieurs épisodes partagent le même :
+  // « Zelda, Master Sword » et « Zelda, Epona » plutôt que deux fois « Zelda ». Un sujet
+  // coupé laisse sa place à la précision. → Map slug → texte
+  function subjects(eps) {
+    const names = (eps || []).map(ep => [ep, subject(ep)]), seen = new Map();
+    for (const [ep, name] of names) seen.set(fold(name), (seen.get(fold(name)) || new Set()).add(ep.slug));
+    return new Map(names.map(([ep, name]) => {
+      const more = seen.get(fold(name)).size > 1 ? subjectDetail(ep, name) : "";
+      return [ep.slug, !more ? name : /…$/.test(name) ? more : `${name}, ${more}`];
+    }));
   }
   // Le début d'un titre jusqu'à la première ponctuation : là où il nomme l'œuvre.
   function titleHead(title) {
@@ -920,9 +1238,9 @@
     const eps = build(raw);
     const fresh = freshness(raw);
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const n0 = v => (v == null ? "—" : nf.format(Math.round(v)));
-    const pc = v => (v == null ? "—" : pf.format(v));
-    const when = t => (t ? at(t) : "—");
+    const n0 = v => (v == null ? "–" : nf.format(Math.round(v)));
+    const pc = v => (v == null ? "–" : pf.format(v));
+    const when = t => (t && isFinite(t) ? at(t) : "–");
     const cell = s => String(s).replace(/\|/g, "\\|");
     const table = (head, rows) => [
       `| ${head.join(" | ")} |`, `|${head.map(() => " --- ").join("|")}|`,
@@ -937,7 +1255,7 @@
     // prompt pour que Claude ne le recalcule pas à chaque fois.
     const vs = verdicts(eps, now);
     const vOf = new Map(vs.map(v => [`${v.ep.slug}|${v.net}`, v]));
-    const verdictText = v => (!v || !v.verdict ? "en attente" : VERDICT_FR[v.verdict] + (v.takeoff ? ", décolle" : ""));
+    const verdictText = v => (v && v.tooLate ? "aucun, premier relevé trop tardif" : !v || !v.verdict ? "en attente" : VERDICT_FR[v.verdict] + (v.takeoff ? ", décolle" : ""));
     const alertRows = [...alerts(eps, fresh.updatedAt, now),
                        ...diffusionAlerts(eps, now, { verdicts: vs, updatedAt: fresh.updatedAt })]
       .map(a => `- ${a.sev === "alert" ? "[alerte]" : "[à surveiller]"} ${a.text}`);
@@ -972,7 +1290,7 @@
         const a = agg(eps, o.id), aud = o.id === "all" ? null : audience(raw && raw.audience, o.id);
         return [o.label, `${n0(a.live)} sur ${n0(a.planned)}`, n0(a.views), n0(gain24(eps, o.id)),
                 ...INTERACTIONS.map(k => n0(total(eps, o.id, k))), pc(a.eng), pc(a.watched),
-                aud ? `${n0(aud.followers)}${aud.change != null ? ` (${aud.change > 0 ? "+" : ""}${n0(aud.change)})` : ""}` : "—"];
+                aud ? `${n0(aud.followers)}${aud.change != null ? ` (${aud.change > 0 ? "+" : ""}${n0(aud.change)})` : ""}` : "–"];
       }));
 
     const live = eps.filter(isLive);
@@ -982,10 +1300,10 @@
        "J+1", "J+3", "J+7", "Engagement", "Regardé"],
       live.map(ep => {
         const a = agg([ep], "all"), c = byEp.get(ep.slug), pub = pubTime(ep);
-        return [label(ep), ep.title, ep.seconds ? `${n0(ep.seconds)} s` : "—", formatOf(ep.number), when(pub),
+        return [label(ep), ep.title, ep.seconds ? `${n0(ep.seconds)} s` : "–", formatOf(ep.number), when(pub),
                 `${nf2.format(Math.max(0, (now - pub) / DAY))} j`,
-                ...NETWORKS.map(n => { const r = lastReading(slot(ep, n.id)); return r ? n0(r.views) : "—"; }),
-                n0(a.views), ...[1, 3, 7].map(j => (c ? n0(valueAt(c, j)) : "—")), pc(a.eng), pc(a.watched)];
+                ...NETWORKS.map(n => { const r = lastReading(slot(ep, n.id)); return r ? n0(r.views) : "–"; }),
+                n0(a.views), ...[1, 3, 7].map(j => (c ? n0(valueAt(c, j)) : "–")), pc(a.eng), pc(a.watched)];
       }));
 
     const postRows = [];
@@ -994,7 +1312,7 @@
       if (!sl || PENDING.includes(sl.status)) continue;
       const r = lastReading(sl), avg = r ? num(r.avg_watch_s) : null, v = vOf.get(`${ep.slug}|${n.id}`);
       postRows.push([label(ep), n.label, STATUS_FR[sl.status] || sl.status, when(ts(sl.sent_at)),
-                     ...["views", ...INTERACTIONS].map(k => (r ? n0(r[k]) : "—")),
+                     ...["views", ...INTERACTIONS].map(k => (r ? n0(r[k]) : "–")),
                      avg == null ? none : `${nf2.format(avg)} s`, pc(watchedOf(ep, r)),
                      v ? n0(v.v24) : none, v ? n0(v.v48) : none, v ? n0(v.median) : none, sl.status === "sent" ? verdictText(v) : none,
                      r ? when(ts(r.read_at)) : none]);
@@ -1028,13 +1346,13 @@
       "## Comment lire les chiffres",
       "- Sources : Buffer, qui relit chaque réseau une fois par jour (jusqu'à 24 h de retard), et les compteurs publics des posts TikTok et YouTube de moins de 14 jours, relus à chaque collecte. Pour un même chiffre, le plus haut des deux est gardé.",
       "- Engagement = (j'aime + commentaires + partages + enregistrements) / vues. Regardé = durée moyenne de visionnage / durée de la vidéo, pondérée par les vues (TikTok et Instagram seulement).",
-      "- J+1, J+3, J+7 = vues cumulées tous réseaux, chaque post compté depuis sa propre mise en ligne. « — » = pas encore de donnée ou âge pas encore atteint.",
+      "- J+1, J+3, J+7 = vues cumulées tous réseaux, chaque post compté depuis sa propre mise en ligne. « – » = pas encore de donnée, âge pas encore atteint, ou premier relevé arrivé trop tard pour cet âge.",
       `- Verdict à J+1, post par post, sur les vues interpolées 24 h après la mise en ligne : « poussé » au-delà de ${nf.format(PUSH_AT.tiktok)} vues sur TikTok, ${nf.format(PUSH_AT.youtube)} sur YouTube et ${nf.format(PUSH_AT.instagram)} sur Instagram (le réseau a élargi la diffusion après son public test) ; « non diffusé » sous ${pf0.format(FLOOR)} de la médiane des ${ROLLING} derniers posts diffusés du réseau, ou à 0 vue ; « test initial » entre les deux. « Décolle » : le 2e jour ajoute au moins ${pf0.format(TAKEOFF.tiktok)} des vues de J+1 sur TikTok, ${pf0.format(TAKEOFF.youtube)} sur YouTube et ${pf0.format(TAKEOFF.instagram)} sur Instagram, et au moins la moitié du seuil « poussé ».`,
-      "- L'offre gratuite de Buffer limite ses statistiques aux 31 derniers jours : un post plus vieux garde ses derniers chiffres.",
+      "- Au bout d'une quarantaine de jours, Buffer ne relit plus un post : il garde ses derniers chiffres.",
       `- Dates en heure locale (${tz}).`,
       "",
       `## État au ${when(now)}`,
-      `Dernière collecte : ${when(ts(fresh.updatedAt))} · dernier relevé Buffer : ${when(ts(fresh.metricsAt))} · derniers compteurs publics : ${when(ts(fresh.liveAt))}.`,
+      `Dernière collecte : ${when(ts(fresh.updatedAt))}, dernier relevé Buffer : ${when(ts(fresh.metricsAt))}, derniers compteurs publics : ${when(ts(fresh.liveAt))}.`,
       "",
       state,
       "",
@@ -1069,20 +1387,23 @@
   }
 
   const api = {
-    NETWORKS, NET, DAY, HOUR, PENDING,
-    build, slot, netsOf, lastReading, label, points, stepAt, interpAt, pubTime, isLive,
-    agg, total, latestReading, gain, gain24, startOfDay, addDays, daily, curves, valueAt,
+    NETWORKS, NET, DAY, PENDING,
+    build, slot, netsOf, lastReading, label, points, pubTime, isLive,
+    agg, total, latestReading, gain24, startOfDay, addDays, daily, curves, valueAt,
     queueEnd, programme, alerts, audience, freshness, formatOf, prompt,
-    nf, nf2, cf, pf, pf0, dLong, dShort, tFmt, big, plural, at, dayLabel, inDays, niceScale,
+    nf2, cf, pf0, pf1, dLong, dShort, big, plural, dayLabel, inDays, frozenDays, niceScale,
     // Verdicts à J+1, décollages, diffusion (seuils exportés pour les afficher).
-    PUSH_AT, TAKEOFF, FLOOR, ROLLING, ALERT_DAYS, VERDICT_FR,
+    PUSH_AT, TAKEOFF, FLOOR, ROLLING, REPUBLISH_DAYS, STALE, VERDICT_FR,
     quantile, median, isTakeoff, verdicts, takeoffs, pushRates, diffusionAlerts, toRepublish,
+    // Voyants par réseau, phrase d'en-tête, comparaison d'une semaine à l'autre.
+    silentRuns, issues: issuesByNet, lamps, headline, errorText, STATUS_FR, weekly, trend, clock, whenAt, andList, labels,
+    errorAdvice, change, daySpan,
     // Démarrage : norme des épisodes précédents, plafond de l'échelle, rang.
-    startBand, startCap, rankAt, startWindow,
+    startBand, startCap, rankAt, standing, standingText, isNewest, startWindow,
     // Franchises et idées d'épisodes.
-    fold, franchiseOf, nameInTitle, franchiseLabel, franchises, episodeIdeas,
+    fold, franchiseOf, nameInTitle, subject, subjects, franchises, episodeIdeas,
     // Collectes déduites des données, relance automatique à l'ouverture, prompt.
-    collections, dueSince, autoRefresh, byWeekday, ideasPrompt, WEEKDAYS,
+    collections, dueSince, autoRefresh, byWeekday, ideasPrompt,
   };
   if (typeof window !== "undefined") window.creatorView = Object.assign(window.creatorView || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;

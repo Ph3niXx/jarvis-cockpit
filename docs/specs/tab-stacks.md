@@ -1,164 +1,101 @@
-# Stacks & Limits
+# Stacks et limites
 
-> Tableau de bord quotas + usage des 3 services tech (Gemini, Supabase, GitHub) avec statut réel tiré de `gemini_api_calls`, RPC `get_stack_stats`, volume d'articles et saisie manuelle du rate limit Gemini dans `user_profile.stacks.*`.
+> Les quotas gratuits qui font tourner le cockpit : lequel est le plus près de lâcher, ce qui le remplit, et où aller voir.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Centraliser en un panel l'état des 3 services tech qui font tourner le cockpit (Gemini pour le pipeline quotidien, Supabase pour la DB, GitHub pour les Actions). Pour chacun : statut safe/warn/critical, quotas, breakdown d'usage, rate limits, série 30j, et console_url direct. Le chiffre qu'aucune API publique n'expose (pic RPM Gemini constaté à chaud) est saisi à la main via un bouton "Mettre à jour" qui POST dans `user_profile.stacks.*` : le loader relit ces clés et en dérive le statut en priorité. Objectif principal : "ne jamais tomber en panne silencieuse parce qu'un quota a claqué la nuit", d'où les alertes consolidées en haut de page et le flag critical piloté par le tracker Python `gemini_api_calls` qui logue chaque appel + chaque rate limit côté pipeline.
+Le cockpit vit sur trois offres gratuites : Gemini résume la veille, Supabase garde les données, GitHub lance les traitements. L'onglet répond à une question : est-ce qu'un quota va lâcher ? Quand rien n'approche, une phrase suffit et rien n'est allumé. Quand un seuil est franchi, la phrase nomme le service et sa case s'allume.
 
-Jusqu'au 2026-11-24, un quatrième service, Claude (API Anthropic), portait tout le volet coût du panel : coût du mois et sa projection, budget, solde saisi à la main, tokens par semaine. Il ne venait que de l'analyse hebdo `weekly_analysis.py` ; elle est retirée (ADR-58) et plus aucun pipeline n'appelle l'API Anthropic, donc le service et tous les indicateurs de coût sont partis avec elle.
+Un relevé qui manque se dit. Il ne passe ni pour un zéro, ni pour une bonne nouvelle. Et des appels qui échouent sans être refusés ne sont pas une affaire de quota : la phrase le dit aussi, et un bouton mène à Santé.
 
 ## Parcours utilisateur
-1. Clic sidebar "Stacks & Limits" : le panel charge en parallèle les articles des 30 derniers jours, les stats Supabase et l'usage Gemini détaillé.
-2. Lecture du hero : eyebrow "Stacks & Limits · 3 services suivis" + bouton "↻ refresh" qui vide le cache et recharge la situation. Titre coloré selon le nombre d'alertes (rouge / warn / vert), ou « Mesure incomplète » quand un service n'a pas pu être mesuré. Sous-titre avec contexte dynamique (taille de la base Supabase ou « mesure indisponible », Gemini sous pression…).
-3. Lecture des deux KPIs hero : nombre d'alertes actives (critiques et warnings), répartition payant/gratuit × safe/warn/critical.
-4. Scan des alertes consolidées : bandeau en haut listant toutes les alertes critical et warn de tous les services, les critical en premier.
-4bis. Lecture de la ligne de renvoi vers l'onglet Santé : combien de sources sont dégradées sur le total, et un clic pour aller lire le détail. La liste complète des synchronisations vit désormais dans Santé.
-5. Utilisation des deux filtres : Type (Tous / Payants / Free tier, chaque type n'apparaissant que s'il compte au moins un service) et Statut (Tous / Critique / Warn / Safe) combinables.
-6. Pour chaque service (Gemini, Supabase, GitHub) : lecture du header (logo coloré, nom, plan, point de statut, date de dernière utilisation, lien direct vers la console externe, bouton "Mettre à jour le rate limit" pour Gemini).
-7. Clic sur "Mettre à jour le rate limit" (Gemini) ouvre une modal avec toggle rate limit atteint + champs modèle, pic RPM observé, limite RPM.
-8. Lecture du corps de chaque bloc service : alertes propres, quotas avec barres de progression colorées, breakdown détaillé (table), rate limits instantanés, graphique 30 jours.
+1. Ouvre « Stacks » depuis la navigation ou la recherche rapide. La ligne sous le titre répond : « Aucun quota proche de sa limite », ou par exemple « Supabase est à 92 % de sa limite ».
+2. Lit les deux cases, la plus proche de sa limite en tête : la part utilisée, le compte exact et une jauge où l'on voit à partir d'où la case s'allume.
+3. Regarde les trente jours d'appels à Gemini, réussis et en échec. Le titre donne la conclusion ; un jour se lit au survol, au toucher ou au clavier. Si la plupart échouent, « Voir dans Santé » ouvre la fiche de la veille IA, la collecte qui en fait le plus.
+4. Sur la fiche, voit ce qui prend de la place dans la base, table par table, et ce qu'a consommé Gemini.
+5. Ouvre la « Console » d'un service dans un nouvel onglet pour vérifier ou agir.
+6. Après un passage dans la console de Google, « Noter un plafond » recopie la cadence par minute, que l'onglet ne peut pas lire seul.
+7. L'icône « Rafraîchir », en tête de l'onglet, refait le relevé sans recharger la page ; « Lu à 9 h 30 », au pied des deux cases, en donne l'heure.
 
 ## Fonctionnalités
-- **Hero 2 KPIs** : nombre d'alertes actives (dont critiques), répartition payant/gratuit × safe/warn/critical, et le nombre de services sans mesure quand il y en a. Seules les alertes qui demandent un geste se comptent : une simple note d'information n'en est pas une.
-- **Une mesure absente n'est jamais un vert** : quand la taille de la base ne peut pas être lue, le service Supabase affiche « mesure indisponible » (statut, sous-titre, quota), sans jauge, sans courbe et sans « 0 MB (sain) » inventé, et le titre du hero ne dit plus « Toutes les stacks dans le vert ». Le compteur d'appels Gemini dit de même s'il compte pour de vrai ou s'il estime.
-- **Bouton « ↻ refresh »** : en header, vide le cache et relance les fetchs pour avoir la dernière situation sans recharger la page.
-- **Alertes consolidées** : bandeau en haut listant toutes les alertes critical et warn de tous les services, triées avec les critical en premier, pour ne rien rater.
-- **Renvoi vers Santé** : une ligne qui résume l'état des sources du cockpit (sources dégradées, pipelines en échec dont les données arrivent encore, sources en pause) et ouvre l'onglet dédié. Stacks & Limits ne parle plus que de quotas.
-- **Avertissement sur l'onglet concerné** : quand une synchronisation est en panne ou figée, un bandeau apparaît en haut de l'onglet qui affiche ces données (Forme, Gaming, les corpus de veille) pour dire que le contenu visible est figé. Il n'est pas masquable : un avertissement qu'on peut faire taire est un avertissement qu'on oublie.
-- **Deux filtres** : Type (Tous / Payants / Free tier) et Statut (Tous / Critique / Warn / Safe, plus « Sans mesure » quand un service n'a pas pu être mesuré) combinables, avec compteur « N / M services ». Un type sans aucun service n'a pas de pastille, pour ne jamais proposer une liste vide : aujourd'hui « Payants » n'apparaît pas, aucun service suivi n'étant payant.
-- **Bloc par service** : Gemini, Supabase, GitHub, chacun avec logo coloré, nom, plan, point de statut coloré, date de dernière utilisation, lien direct vers la console externe.
-- **Mise à jour manuelle des rate limits Gemini** : bouton qui ouvre une modal (rate limit atteint oui/non, modèle, pic RPM observé, limite RPM) pour prendre la main quand l'API Gemini a bloqué, avec raccourci Ctrl+Entrée pour sauvegarder.
-- **Quotas** : chaque quota affiche usage / limite + barre de progression colorée selon palier (safe / warn / critical / exceeded) et, s'il existe, la date de remise à zéro.
-- **Breakdown détaillé** : une table par service (appels du jour du modèle Gemini et volume d'articles du mois, tables les plus lourdes pour Supabase, repère indicatif pour GitHub).
-- **Série 30 jours par service** : mini-graphique avec barres + ligne de moyenne mobile 7j pour voir la tendance d'usage.
+- **Phrase d'état** : sous le titre, ce qui est proche de sa limite, sinon ce qui n'a pas pu être lu, sinon que rien n'approche. Quand la moitié au moins des appels à Gemini échouent, elle le dit : « 7 appels Gemini sur 8 échouent », ou « Aucun appel à Gemini depuis le 10 décembre » s'ils ont cessé.
+- **Une case par service mesuré** : la part de la limite utilisée. Ambre à partir de 75 % pour la base et de 70 % pour Gemini, rouge à partir de 90 %. En dessous, rien n'est allumé et les repères de la jauge restent en retrait.
+- **Refus du jour** : si Gemini a refusé des appels aujourd'hui, sa case les compte à la place de sa part de quota, et dit quand le compteur repart de zéro.
+- **Service sans mesure** : une lecture ratée s'écrit « non lu », sans part ni jauge. GitHub ne donne pas son usage : il n'a pas de case, seulement une phrase et sa console sur la fiche.
+- **Trente jours d'appels** : une barre par jour, les échecs au-dessus des réussites, et les deux totaux en légende. Un refus est un échec ; un jour sans appel vaut zéro. Le titre dit si les échecs viennent du quota, et si les appels ont cessé.
+- **Détail de la base** : les huit plus grosses tables avec leur poids, puis tout le reste ; douze sur un très grand écran. Chaque barre dit la part de toute la base. Les tables d'articles ressortent, et leur part sert de titre à partir de 40 %. Sur un ordinateur, chaque table donne aussi son nombre de lignes.
+- **Détail de Gemini** : la limite du jour, la dernière connue, les jetons des trente derniers jours (jour par jour sur un ordinateur), la date du dernier refus, le plafond par minute.
+- **Noter un plafond** : modèle, appels par minute, limite par minute, et si la limite est atteinte aujourd'hui. Le modèle et sa limite reviennent d'une fois sur l'autre. Une limite atteinte, ou presque, commande la case le jour même ; atteinte, elle se rappelle ensuite pendant une semaine, sans alarme. Le relevé reste écrit sur la fiche avec sa date.
+- **Saisie protégée** : un nombre manquant ou nul est signalé sous son champ, une fermeture avec une saisie en cours demande confirmation, et un échec d'enregistrement laisse la fenêtre ouverte avec son contenu.
+- **Rafraîchir** : si la base ne répond pas, les derniers chiffres restent affichés et un message le dit ; l'icône laisse alors place à « Réessayer », sous le titre.
 
-## Front — structure UI
-Fichier : [cockpit/panel-stacks.jsx](cockpit/panel-stacks.jsx).
+## Front : structure UI
+Fichiers : [cockpit/panel-stacks.jsx](../../cockpit/panel-stacks.jsx), [cockpit/styles-stacks.css](../../cockpit/styles-stacks.css) (préfixe `st-`). Pièces du kit : [design-system.md](../architecture/design-system.md). Route `"stacks"`, chargée à l'ouverture (Tier 2).
 
-Structure DOM :
-- `.st-wrap`
-  - `.st-hero > (texte + .st-hero-kpis > .st-kpi × 2)` avec `.st-refresh-btn` ; `.st-hero-sub` rendu seulement si `hero_sub` existe (plus de phrase de repli « Budget Claude à X % »)
-  - `.st-alerts` (conditionnel, liste consolidée critical+warn)
-  - `.st-intro` (phrase statique : quotas free-tier et rate limits)
-  - `<StHealthLink>` (renvoi vers Santé)
-  - `.st-filters > .st-filter-group × 2 + .st-filter-count`
-  - `.st-services > StServiceBlock × N` filtré
-    - `.st-service-head` : logo + name + provider + plan pill + status dot + last_used + date du relevé rate limit + console link + bouton "Mettre à jour le rate limit" (Gemini seulement)
-    - `.st-body > (.st-alerts + .st-section(quotas) + .st-section(breakdown) + .st-section(rate_limits) + .st-section(chart))`
-    - `.st-quota` : label + values + bar `.st-quota-fill.is-{level}` + foot (reset seulement)
+| Bande | Matière | Contenu |
+|---|---|---|
+| gauche | tôle | `Head` : la phrase d'état et l'icône « Rafraîchir », absente quand la coque propose déjà « Réessayer » ; `.st-dials` : le verre `Dials` (une `.st-row` par service : `Lamp`, compte, `.st-gauge` ; au pied, l'heure du relevé) puis le verre `Recorder` (`Bars`, `Legend`, renvoi vers Santé) |
+| `.st-read` | fiche | une `Section` par service : `.st-supabase` (`.st-tables`), Gemini (`Lines`, `.st-tokens`, `.st-gauge`, bouton), GitHub |
 
-Retirés le 2026-11-24 (ADR-58) : les KPIs « Coût mois en cours » et « Projeté fin de mois », la modale « Mettre à jour le solde Anthropic », la ligne « Solde relevé », l'affichage « projeté fin de mois » des quotas (`.st-projected`), les colonnes tokens / coût du breakdown, les styles `.st-delta-*`.
+- Une colonne sous 800 px, deux bandes au-dessus (`Page` en `is-split`). De 620 à 799 px, les deux verres sont côte à côte et la fiche sur deux colonnes ; dès 1 080 px, une table tient sur une ligne avec son nombre de lignes, le graphique grandit et les jetons se lisent jour par jour ; dès 1 500 px, douze tables au lieu de huit et un graphique encore plus haut.
+- L'arc sous une jauge (`.st-gauge::after`) part des seuils du quota (`--warn-at`, `--bad-at`) : c'est là que la case s'allume. Il ne prend toute sa couleur qu'une fois un seuil franchi (`.is-lit`).
+- Les échecs prennent un rouge calme (`--st-failed`) : ils durent des semaines, ils ne doivent pas crier plus fort qu'un voyant.
 
-Route id = `"stacks"`. **Panel Tier 2**.
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelStacks({ onNavigate })` | L'onglet. `reload` relit, garde le relevé précédent si une lecture manque et lève une erreur ; `refresh` et `afterNote` l'appellent | panel-stacks.jsx |
+| `read()` | Met en forme `window.STACKS_DATA` et ses relevés bruts (`_raw`), à chaque rendu. | panel-stacks.jsx |
+| `rowsOf(now)`, `newsOf(rows, failing, told)` | Une ligne par service mesuré, triées par part ; la phrase d'état, qui ne répète pas ce que la coque dit déjà (`told`) | panel-stacks.jsx |
+| `levelOf(share, quota)`, `ageOf(date)` | Ambre ou rouge selon les seuils du quota ; l'âge en jours d'un plafond noté | panel-stacks.jsx |
+| `daysOf(usage)`, `failingOf(days)`, `conclusionOf(days, touched)` | Trente jours pleins ; « 7 appels Gemini sur 8 échouent » quand c'est le cas, ou depuis quand les appels ont cessé ; le titre du graphique : le mois s'il échoue, sinon le dernier jour où il y a eu des appels | panel-stacks.jsx |
+| `Gauge`, `Dials`, `Recorder`, `Console`, `SupabaseDetail`, `GeminiDetail` | Rendu | panel-stacks.jsx |
+| `ReadingSheet`, `faultsOf(form)`, `saveReading(reading)` | Fenêtre du plafond ; ce qui manque à la saisie, champ par champ ; une seule requête pour cinq clés, tout s'enregistre ou rien | panel-stacks.jsx |
+| `buildStacks({ dbStats, gemUsage, profileRows })` | Services, quotas et seuils ; une mesure absente ne donne aucun quota | lib/data-loader.js |
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelStacks({ data, onNavigate })` | Composant racine + 2 filtres en state + refresh/edit | [panel-stacks.jsx:390](cockpit/panel-stacks.jsx:390) |
-| `StChart({ series, unit, color })` | SVG 900×90 barres + ligne moving-avg 7j | [panel-stacks.jsx:153](cockpit/panel-stacks.jsx:153) |
-| `StQuota({ q })` | Ligne quota avec barre, level dérivé, foot reset | [panel-stacks.jsx:200](cockpit/panel-stacks.jsx:200) |
-| `StServiceBlock({ s, onEdit })` | Bloc complet par service | [panel-stacks.jsx:260](cockpit/panel-stacks.jsx:260) |
-| `StHealthLink({ onNavigate })` | Renvoi chiffré vers l'onglet Santé | [panel-stacks.jsx:371](cockpit/panel-stacks.jsx:371) |
-| `stPct(used, limit)` | % safe (clamp 999, null si types invalides) | [panel-stacks.jsx:9](cockpit/panel-stacks.jsx:9) |
-| `stLevelFor(quota)` | exceeded/critical/warn/safe/info selon thresholds + flag `exceeded` | [panel-stacks.jsx:13](cockpit/panel-stacks.jsx:13) |
-| `stFmtNum(v)` | Format FR : `1 234` ou `N.NN` selon magnitude | [panel-stacks.jsx:23](cockpit/panel-stacks.jsx:23) |
-| `StModal({ title, subtitle, fields, onCancel, onSubmit, submitLabel })` | Modale réutilisable thémable : focus auto sur 1er champ, `Esc` cancel, `Ctrl+Entrée` save, validation inline (`required` + `validate`), erreurs par champ + erreur form-level (`_form`) en cas de throw côté `onSubmit`. Supporte `type: "checkbox"` pour un toggle (remplace `window.confirm`). | [panel-stacks.jsx:32](cockpit/panel-stacks.jsx:32) |
-| `stUpsertProfile(key, value)` (async) | `POST user_profile?on_conflict=key` avec `Prefer: resolution=merge-duplicates` (relevé manuel du rate limit Gemini) | [panel-stacks.jsx:237](cockpit/panel-stacks.jsx:237) |
-| `stReloadAfterEdit()` (async) | Invalidate `user_profile` + `stacks_`, reload `__COCKPIT_RAW.profileRows`, `loadPanel("stacks")` | [panel-stacks.jsx:250](cockpit/panel-stacks.jsx:250) |
-| `openGeminiRateLimitModal()` (inline) | Setter `modalState = { kind: "gemini-rate-limit", initial: {hit, model, peak, limit} }` | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `handleSubmitGeminiRateLimit(values)` (async, inline) | 5 upserts atomiques (toggle hit + 4 champs) → ferme la modale → `stReloadAfterEdit()` | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `showError(message)` (inline) | Toast inline `.st-toast--error` auto-dismiss 3.6s : remplace `window.alert` | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `handleRefresh()` (inline) | invalidate `stacks_` / `articles_today` → `loadPanel("stacks")` (plus de cache `weekly_analysis` à vider) | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `handleEdit(serviceId)` (inline) | Ouvre `openGeminiRateLimitModal()` pour `gemini` ; aucun autre service éditable | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `allAlerts` useMemo (inline) | Consolide alertes critical+warn de tous les services, tri critical first | [panel-stacks.jsx](cockpit/panel-stacks.jsx) |
-| `transformStacks({ articles30d, dbStats, todayArts, profileRows, gemUsage })` | Assemble la shape STACKS_DATA : services `gemini`, `supabase`, `github` ; `totals` = compteurs (services, payant/gratuit, critical/warn/safe/`unknown_count`, alertes warn+critical seulement). Supabase passe en `status: "unknown"` (quota `raw_used: "mesure indisponible"`, `type: "info"`, sans ligne « Articles · rows », `series_30d: []`, note `info`) quand `db_size_bytes` manque, vaut 0 ou n'est pas un nombre ; testé par `tests/test_stacks_transform.mjs`. Plus de service `claude` ni de `cost_mtd` / `cost_projected` / `cost_prev_month` / `cost_delta_pct` / `cost_budget`, ni de `day_of_month` / `days_in_month` (lus seulement par le KPI de coût retiré) | [data-loader.js:2366](cockpit/lib/data-loader.js:2366) |
-| `buildStacksHeroSub({ supabase, gemini, dbMB, DB_LIMIT_MB })` | Génère le sous-titre hero (taille Supabase ou « Supabase DB : mesure indisponible », pression Gemini). Ne parle plus de Claude | [data-loader.js:2659](cockpit/lib/data-loader.js:2659) |
-| `loadPanel("stacks")` case | 4 promesses en parallèle (articles 30 j, RPC `get_stack_stats`, articles du jour, usage Gemini) → assemble shape → `Object.assign(STACKS_DATA, shape)` | [data-loader.js:3654](cockpit/lib/data-loader.js:3654) |
+Les fonctions de lecture et la saisie d'un plafond sont testées avec `buildStacks` par [tests/test_stacks.mjs](../../tests/test_stacks.mjs).
 
-## Back — sources de données
+## Back : sources de données
+| Table ou RPC | Ce qui est lu | Remarque |
+|-------|--------------|------------|
+| RPC `get_stack_stats()` | `db_size_bytes`, `top_tables[]` (douze : `table_name`, `size_bytes`, `estimated_rows`), `generated_at` | `generated_at` est l'heure écrite au pied des cases |
+| RPC `get_gemini_usage_stats(p_days = 30)` | `series[] {date, calls, errors, rate_limits, tokens}`, `today_calls`, `today_rate_limits`, `total_tokens`, `last_rate_limit_at` | compte les lignes de `gemini_api_calls` |
+| `user_profile`, clés `stacks.gemini_*` | `rate_limit_hit`, `peak_rpm`, `peak_rpm_limit`, `model_limited`, `observed_at` | le plafond noté à la main ; lu avec le profil au démarrage |
 
-| Table / RPC | Usage | Volume live (2026-04-24) |
-|-------------|-------|---------------------------|
-| `articles` (proxy Gemini) | Lu via `stacks_articles_30d` (fetch_date >= now-30d, select id+fetch_date, limit=5000). Comptage par date pour série 30j en fallback. | — |
-| `articles` (today) | Lu via `articles_today` once. Count pour `gemToday`. | — |
-| `gemini_api_calls` | Lu via RPC `get_gemini_usage_stats(p_days=30)`. Retourne `{series[{date,calls,rate_limits}], today_calls, today_rate_limits, total_calls, total_tokens, total_rate_limits, last_rate_limit_at}`. | **80 calls** |
-| RPC `get_stack_stats()` | Retourne `{db_size_bytes, top_tables[{table_name, size_bytes, estimated_rows}], row_counts{articles, memories_vectors, …}, generated_at}`. Nécessaire pour Supabase. Le panel n'affiche plus que la ligne « Articles · rows » ; le compte `memories_vectors` (index de l'assistant local, orphelin depuis ADR-57) n'est plus affiché. | : |
-| `user_profile` clés `stacks.*` | Lu depuis `__COCKPIT_RAW.profileRows` (Tier 1). 5 clés utilisées : `stacks.gemini_rate_limit_hit`, `_peak_rpm`, `_peak_rpm_limit`, `_model_limited`, `_observed_at`. Les clés `stacks.anthropic_*` (solde, crédit, expiration) ne sont plus lues ni écrites ; d'éventuelles lignes restent en base. | **0 saisies** (2026-04-24) |
-| `pipeline_health` | Lu en **Tier 1** (table minuscule, une ligne par brique surveillée), exposé sur `COCKPIT_DATA.pipeline_health`. La source de vérité de l'état des pipelines est désormais l'onglet Santé ; ce panel n'en garde qu'un renvoi chiffré, et le bandeau global de `app.jsx` continue d'alerter comme avant. On charge toutes les lignes, pas seulement les dégradées : sans les lignes saines on ne peut pas distinguer « rien à signaler » de « le contrôle est mort et la table a gelé » (arbitrage via `checked_at`). | **16 briques** au catalogue surveillé le 2026-11-24 (19 lignes au 2026-08-20) ; les lignes des pipelines retirés encore actifs jusque-là (`weekly_analysis`, `lastfm_sync`) sont élaguées au contrôle quotidien suivant |
+Une seule écriture : ces cinq clés de `user_profile`, en fusion sur `key`. Les droits des deux RPC sont dans [sql/029](../../sql/029_lock_security_definer_rpcs.sql) ; leur définition, comme celle de `gemini_api_calls`, n'est pas versionnée dans le dépôt.
 
-`weekly_analysis` n'est plus lue depuis le 2026-11-24 (ADR-58) : elle portait le coût Claude (`tokens_used`). La table reste en base, orpheline.
-
-**Colonnes `gemini_api_calls`** : `id bigint, created_at, pipeline, step, model, status, prompt_chars, response_chars, input_tokens, output_tokens, total_tokens, latency_ms, error_message`. Écrit par `main.py::_log_gemini_call()` à chaque appel Gemini (fire-and-forget, jamais levé).
-
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) : à chaque `call_gemini()`, insère une ligne dans `gemini_api_calls` via `_log_gemini_call(pipeline, step, model_name, prompt, response, error, latency_ms)` ([main.py:140](main.py:140)). Status `"ok"` ou `"error"` ou `"rate_limit"` — alimente directement `today_rate_limits` et `total_rate_limits` via la RPC.
-- **Retiré le 2026-11-24** : l'analyse hebdo `weekly_analysis.py`, qui écrivait `tokens_used` dans `weekly_analysis` (coût Claude, ADR-58).
+## Back : pipelines qui alimentent
+- **Veille IA** ([main.py](../../main.py)), **sélection du jour** ([veille_picks.py](../../pipelines/veille_picks.py)) et **vocabulaire japonais** ([jp_vocab_sync.py](../../pipelines/jp_vocab_sync.py)) : chaque appel à Gemini passe par `ask_gemini` ([media_tracker_common.py](../../pipelines/media_tracker_common.py)) et laisse une ligne dans `gemini_api_calls`, avec son statut `ok`, `error` ou `rate_limit` (refus de quota), ses jetons et sa durée. Un échec d'écriture n'arrête jamais le traitement.
 
 ## Appels externes
-- **Supabase REST** :
-  - `GET articles?fetch_date=gte.{iso30}&select=id,fetch_date&order=fetch_date.desc&limit=5000` (proxy Gemini)
-  - `GET articles` today (dans `loadArticlesToday` once)
-  - `POST /rpc/get_stack_stats`
-  - `POST /rpc/get_gemini_usage_stats` avec `{p_days: 30}`
-  - `POST user_profile?on_conflict=key` (upsert manuel via le bouton Gemini)
-  - `GET user_profile?order=key` (refresh après edit)
-- **Liens console externes** (target=_blank) : `aistudio.google.com/app/apikey`, `supabase.com/dashboard/project/mrmgptqpflzyavdfqwwv`, `github.com/settings/billing/summary`.
-- **Aucun `window.prompt` / `window.confirm` / `window.alert`** : tout passe par le composant `StModal` thémé + un toast inline `st-toast` (Esc/Ctrl+Entrée raccourcis clavier).
-- **Aucun appel réseau direct externe** (tout passe par Supabase REST).
+- **Supabase REST** : les deux RPC, relues à chaque passage sur l'onglet, et `user_profile` (un plafond noté s'écrit par `sb.write`, puis le profil est relu).
+- **Consoles**, dans un nouvel onglet : Google AI Studio, le tableau de bord Supabase, la facturation GitHub. Les adresses viennent de `buildStacks`.
+- **Télémétrie** : `link_clicked` par la délégation globale, rien de propre à l'onglet.
 
 ## Dépendances
-- **Onglets in** : sidebar uniquement.
-- **Onglets out** : `sante` via le renvoi `StHealthLink` (les liens consoles pointent vers les vraies consoles externes).
-- **Globals lus** : `window.STACKS_DATA`, `window.SUPABASE_URL`, `window.sb.headers`, `window.sb.query`, `window.__COCKPIT_RAW.profileRows` (pour Tier 1 reload après edit), `window.cockpitDataLoader.invalidateCache/loadPanel`.
-- **Pas de composant partagé** : JvIcon absent, Icon absent — tout est inline (logo = 1ère lettre colorée, dot = `<span class="st-status-dot">`).
-- **Pipelines** : `daily_digest.yml` (Gemini logging).
-- **RPCs** : `get_stack_stats()`, `get_gemini_usage_stats(p_days int)`.
-- **Variables d'env / secrets** : rien côté front. Backend = secrets Gemini et Supabase existants.
+- **Onglets liés** : `sante` dit si un traitement est en panne, cet onglet dit si un quota le menace, et y renvoie quand des appels échouent (`sante-open`, gardée sur l'appareil, nomme la fiche à ouvrir). `profile` range ses champs dans la même table et masque les clés `stacks.*`.
+- **Globales** : `window.STACKS_DATA`, `window.cockpitDataLoader` (`loadPanel`, `unread`, `invalidateCache`), `window.sb.write`, `window.cockpitConfirm`.
+- **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` Tier 2 pendant les 4 fetches.
-- **RPC `get_stack_stats` en échec** (404, droit retiré, réseau) : `.catch(() => null)` → Supabase en `unknown` : statut « mesure indisponible » (anneau vide), quota « mesure indisponible » sans jauge, pas de ligne « Articles · rows », pas de tendance, note d'information, sous-titre « Supabase DB : mesure indisponible. », titre « Mesure incomplète » si rien n'est rouge. Jusqu'au 2026-11-24 : `dbMB = 0`, status "safe" et « 0 MB / 500 (sain) ».
-- **RPC `get_gemini_usage_stats` en échec** : `.catch(() => null)` → `gemReal = null` → fallback sur proxy articles × 2, désormais annoncé comme tel (« estimation (articles × 2), compteur indisponible ») ; avec le compteur réel, le libellé dit « appels tracés par le pipeline ». `hasRealGem = false` → la tendance affiche "articles/jour" au lieu de "appels/jour".
-- **Saisie manuelle absente** (cas actuel, 0 ligne `stacks.*`) : `hasGemManual = false` → status Gemini dérivé du proxy articles. Le bouton "Mettre à jour le rate limit" reste visible et fonctionnel.
-- **Saisie manuelle invalide** : `Number("xxx") === NaN` → `Number.isFinite(NaN)` = false → `hasGemManual` = false, le fallback prend le relais silencieusement.
-- **Filtre « Payants » masqué** : avec les données réelles, les trois services sont en free tier. La pastille d'un type n'est rendue que si au moins un service est de ce type, ou si c'est le filtre actif (sinon on resterait sur une liste vide sans pastille sélectionnée) ; seule la démo hors connexion, qui déclare GitHub payant, l'affiche encore.
-- **Cancel modale** : `Esc`, clic sur backdrop, ou bouton "Annuler" → `setModalState(null)` sans écriture.
-- **`stUpsertProfile` échec** : `res.ok === false` → `throw new Error("upsert 4xx")` → `StModal` catch et affiche l'erreur dans `.st-modal-formerror` (rouge tinté), bouton réactivé pour retry. Pas de toast global ni de fermeture forcée.
-- **Validation inline** : `required` empty → `Requis` ; `validate(v)` retourne un message → affiché en rouge sous le champ ; `Ctrl+Entrée` ne valide pas tant qu'une erreur est visible.
-- **Alert sans `critical`** : le tri `allAlerts.sort((a,b) => a.level === "critical" ? -1 : 1)` n'est pas stable quand aucune n'est critical — mais OK car n'affecte pas l'affichage.
-- **Pas de refresh auto** : l'utilisateur doit cliquer "↻ refresh" pour re-fetch. Pas de polling périodique.
-- **`st-chart-bar` sans données** (`yMax = 0`) : `yMax = Math.max(...vals) * 1.1 || 1` évite la division par 0 → toutes les barres à hauteur 0, ligne plate en haut.
-- **`console_url` sans http://** : `target="_blank" rel="noreferrer"` → ouvert en nouvelle fenêtre, pas de sécurité opener.
-- **Boutons Mettre à jour pendant reload** : pas de disabled pendant `handleEdit` — l'utilisateur peut re-cliquer et queue plusieurs flows prompt. Non bloquant mais brouillon.
+- **Une lecture en échec** : « Lecture incomplète » la nomme sous le titre ; sa case dit « non lu », sans jauge ni part, et la fiche ne garde que ce qui est connu. Si c'est le profil, le plafond par minute dit « pas lu » et « Noter un plafond » disparaît.
+- **Une taille nulle** compte comme une lecture en échec.
+- **Rafraîchissement raté** : le relevé précédent reste à l'écran avec son heure. « Réessayer », ou un retour sur l'onglet, relit tout : ce qui manque encore s'écrit « non lu ».
+- **Plafond noté sans limite atteinte** : le jour même, la case suit la cadence si elle franchit un seuil (les mêmes que pour le quota du jour), sinon elle garde la part du jour. Une cadence nulle est refusée dès la saisie.
+- **Une alarme se dit une fois** : la case s'allume, la fiche garde le détail sans couleur.
+- **Limite notée à la main que le compteur n'a pas vue** : le titre du graphique ne dit plus « aucun refus de quota ».
+- **Trente barres sur un téléphone** : le doigt glisse sur le graphique et l'info-bulle suit, jour par jour.
+- **Pliage du téléphone** : la lecture reste au même endroit (`Page`), la fenêtre ouverte garde sa saisie.
 
 ## Limitations connues / TODO
-- [x] ~~**USD→EUR statique**~~ → **sans objet (2026-11-24)** : la conversion ne servait qu'au coût Claude, retiré (ADR-58).
-- [x] ~~**Projection précoce dans le mois**~~ → **sans objet (2026-11-24)** : plus aucune projection de coût.
-- [x] ~~**Budget Claude fixe à 10 €/mois**~~ → **sans objet (2026-11-24)** : service Claude retiré.
-- [x] ~~**Coûts Jarvis cloud non comptés**~~ → **sans objet (2026-11-24)** : l'assistant local et son mode cloud sont retirés (ADR-57).
-- [ ] **GitHub 100% indicatif** : pas d'API publique free-tier pour l'usage Actions. Les quotas affichés sont à 0 et l'alerte renvoie vers github.com/settings/billing.
-- [ ] **Limite Gemini free tier 1500 req/jour hardcoded** : c'est le tier Flash mais le Pro est 50/j et on mélange les deux en proxy.
-- [ ] **Series 30j Supabase = flat proxy** : `{...d, value: dbMB / 30}` → barres identiques. Pas de vraie série (on n'a qu'un snapshot).
-- [x] ~~**Prompts natifs**~~ → **fixé** (2026-04-29) : nouveau composant `StModal` (React inline, classes CSS dédiées `st-modal*` + `st-modal-field--toggle` + `st-toast`). Champs `text` / `decimal` / `numeric` / `checkbox` (toggle). `Ctrl+Entrée` save, `Esc` cancel, focus auto, validation inline (`required`, `validate(v)`), erreurs par champ + erreur form-level si `onSubmit` throw. `window.alert` remplacé par un toast `.st-toast--error` auto-dismiss 3.6s.
-- [ ] **Aucun feedback intermédiaire** sur les edits : les upserts séquentiels se font sans barre de progression.
-- [ ] **Filtres non persistés** : `typeFilter` et `statusFilter` reviennent à "all" à chaque reload.
-- [ ] **Pas de polling auto** : nécessite un clic manuel sur "↻ refresh" pour voir les nouveaux appels Gemini.
-- [ ] **Pas de seuil de notification navigateur** : quand un service passe en critical, aucune notification. Juste un dot rouge dans l'eyebrow.
-- [x] ~~**MAU Supabase hardcoded à 1**~~ → **fixé** : migration [sql/014_get_stack_stats_mau.sql](sql/014_get_stack_stats_mau.sql) étend la RPC avec `mau_30d` (distinct users `last_sign_in_at > now() - 30d`) + `users_total`. Quota affiche `X actifs / Y inscrits`.
-- [ ] **Supabase `row_counts` limité** : la RPC ne renvoie que `articles` et `memories_vectors` explicites ; seule la ligne « Articles · rows » est affichée depuis le retrait de « Memories vectors · rows » (2026-11-24), même si d'autres tables grossissent plus.
-- [ ] **Pas de dédoublement d'alertes** entre la section propre au service et la bar consolidée en haut : l'utilisateur voit la même alerte 2 fois.
-- [ ] **`stacks.*` namespace user_profile** : conventions nommage non documentée en dehors du code. Si quelqu'un modifie les clés, le loader tombe en silence sur ses defaults.
+- [ ] GitHub n'est pas mesuré : il faudrait un jeton ayant accès à la facturation.
+- [ ] Google ne publie plus la limite du jour de l'offre gratuite. L'onglet compte sur la dernière connue, 1 000 appels (ADR-03) : la vraie se lit dans Google AI Studio, page des limites.
+- [ ] La taille de la base n'a pas d'historique : l'onglet ne peut pas dire quand elle sera pleine. Un relevé par semaine suffirait.
+- [ ] Pas de relevé automatique : il date du dernier passage sur l'onglet ou de « Rafraîchir ».
 
 ## Dernière MAJ
-2026-11-24 (soir) : **une mesure absente n'est plus un vert.** Quand la taille de la base ne peut pas être lue, Supabase affiche « mesure indisponible » (statut `unknown`, sans jauge ni courbe ni « 0 MB (sain) »), le titre dit « Mesure incomplète », le KPI compte les services sans mesure et le filtre Statut gagne « Sans mesure » quand il désigne quelque chose. Le compteur « Alertes actives » ne compte plus que les alertes warn et critical (la note GitHub le maintenait à 1). Le libellé Gemini dit s'il compte ou s'il estime. Le renvoi vers Santé distingue les sources en pause et les runs en échec à données fraîches (nouveaux statuts de Santé). Test : `tests/test_stacks_transform.mjs`.
-2026-11-24 : le filtre Type masque la pastille d'un type sans aucun service (« Payants », toujours vide sur les données réelles), sauf si elle est active ; `transformStacks` ne calcule plus `day_of_month` / `days_in_month`, sans lecteur depuis le retrait du KPI de coût.
-2026-11-24 : **retrait du service Claude et de tout le volet coût (ADR-58).** Plus aucun pipeline n'appelle l'API Anthropic depuis le retrait de l'analyse hebdo : le bloc Claude, les KPIs « Coût mois en cours » et « Projeté fin de mois », la modale du solde Anthropic, la phrase de repli « Budget Claude », l'affichage « projeté fin de mois » des quotas et les colonnes tokens / coût du breakdown disparaissent. Le panel suit 3 services (Gemini, Supabase, GitHub) et ne lit plus `weekly_analysis`. La ligne Supabase « Memories vectors · rows » part avec l'assistant local (ADR-57). Le seul éditeur manuel restant est le rate limit Gemini.
-2026-08-20 — la liste complète des pipelines part dans l'onglet [Santé](tab-sante.md) (groupe Coulisses) : `StPipelineHealth` est remplacée par un renvoi `StHealthLink` (compteur de sources dégradées sur le total, clic vers Santé). Étape 4bis du parcours et section « Fonctionnalités » mises à jour en conséquence. Le bandeau global `PipelineHealthBanner` dans [app.jsx](cockpit/app.jsx) gagne un lien « Tout voir » vers Santé, comportement inchangé sinon (mêmes lignes, même tri, même garde 48 h — désormais partagés avec `cockpit/lib/sante-view.js`). Raison complète : ADR-41 dans `docs/architecture/decisions.md`.
-2026-07-26 — ajout de la santé des pipelines : nouvelle table `pipeline_health` (migration [sql/023](sql/023_pipeline_health.sql)), workflow d'observation externe [pipeline-health.yml](.github/workflows/pipeline-health.yml) + [pipelines/pipeline_health.py](pipelines/pipeline_health.py), section `StPipelineHealth` dans ce panel et bandeau global `PipelineHealthBanner` dans [app.jsx](cockpit/app.jsx). Déclenché par le constat que `strava_sync`, `withings_sync` et `tft_sync` échouaient quotidiennement depuis des semaines sans aucune surface pour le dire, et que le run weekly du 19/07 s'est terminé en succès avec 0 token / 0 recommandation. Le contrat de surveillance (`panels`, `table`, `max_age_hours`) est déclaré par pipeline dans [pipelines.yaml](docs/architecture/pipelines.yaml).
-2026-04-29 — switch `window.prompt`/`confirm`/`alert` → composant `StModal` thémable + toast inline. Drift spec/code fixé (StEditModal mentionné en avril mais jamais shipé). Versions bumpées : `panel-stacks.jsx?v=2`, `styles-stacks.css?v=2`.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-24 — rétro-doc + 6 fixes (modal React StEditModal, FX dynamique Frankfurter, budget configurable, coût Jarvis cloud additionné, projection stable 7j-avg, MAU réel via migration 014)
+2026-12-23 : **refonte (ADR-69).** Une case par service mesuré, rangées de la plus proche de sa limite à la plus loin, et allumées seulement passé un seuil. Ajoutés : les échecs dans les trente jours d'appels et ce qu'ils disent du quota, le renvoi vers Santé quand ils dominent, la part et le nombre de lignes de chaque table, l'oubli d'un vieux plafond noté. Retirés : la phrase d'intention, les pastilles de marque, les filtres par type et par statut, les compteurs d'alertes, les alertes répétées sous chaque service, les courbes de Supabase et de GitHub (elles n'étaient pas mesurées), l'estimation « articles × 2 ».
+
+2026-11-24 : retrait du service Claude et de tout le volet coût (ADR-58) ; une mesure absente ne s'affiche plus comme un vert. Avant : voir l'historique git de ce fichier.

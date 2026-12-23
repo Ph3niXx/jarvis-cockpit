@@ -3,13 +3,14 @@
 Anime / Cinema / Series RSS + Jikan upcoming -> Supabase.
 
 Fetches:
-- ~9 FR+EN news feeds (AlloCiné, Première, Écran Large, Anime News Network,
+- 11 FR+EN news feeds (AlloCiné, Première, Écran Large, Anime News Network,
   MyAnimeList, Deadline, Variety, Hollywood Reporter, IndieWire)
 - Jikan API /seasons/upcoming for real upcoming anime (title + studio +
   air date + synopsis + MAL url)
 
 Auto-categorises articles into released / upcoming / industry via
-source + title regex. Upserts into anime_articles.
+source + title regex. Upserts into anime_articles: an article is written
+once, an announced anime is updated at every run.
 
 Usage:
     python pipelines/anime_sync.py
@@ -52,6 +53,7 @@ RSS_FEEDS = [
 # Jikan API (MyAnimeList, no auth required, 3 req/s limit)
 JIKAN_UPCOMING_URL = "https://api.jikan.moe/v4/seasons/upcoming"
 JIKAN_UPCOMING_LIMIT = 25  # 25 most anticipated upcoming anime
+SYNOPSIS_MAX = 320
 
 MAX_ARTICLES_PER_FEED = 12
 REQUEST_TIMEOUT = 15
@@ -199,52 +201,48 @@ def fetch_jikan_upcoming():
         print(f"FAIL ({exc})")
         return []
 
-    out = []
+    # Par adresse : Jikan rend parfois deux fois la même œuvre, et la base refuse
+    # tout un envoi qui met à jour deux fois la même ligne.
+    out = {}
     for a in payload.get("data", [])[:JIKAN_UPCOMING_LIMIT]:
         mal_url = a.get("url") or ""
         title = (a.get("title_english") or a.get("title") or "").strip()
         if not mal_url or not title:
             continue
         studios = ", ".join(s.get("name", "") for s in (a.get("studios") or []) if s.get("name")) or "Studio inconnu"
-        aired_from = (a.get("aired") or {}).get("from")
-        air_label = ""
-        if aired_from:
-            try:
-                dt = datetime.fromisoformat(aired_from.replace("Z", "+00:00"))
-                air_label = f" — Diffusion prévue : {dt.strftime('%B %Y')}"
-            except Exception:
-                air_label = f" — Diffusion : {aired_from[:10]}"
         synopsis = (a.get("synopsis") or "").replace("[Written by MAL Rewrite]", "").strip()
-        summary_parts = [f"Studio : {studios}{air_label}"]
-        if synopsis:
-            summary_parts.append(synopsis[:320])
-        summary = " · ".join(summary_parts)[:500]
+        if len(synopsis) > SYNOPSIS_MAX:   # à un mot entier, et le texte le dit
+            synopsis = re.sub(r"[\s,;:.]*\S*$", "", synopsis[:SYNOPSIS_MAX]) + "…"
         atype = a.get("type") or "Anime"
-        out.append({
+        out[mal_url] = {
             "source": "MyAnimeList",
             "title": f"[{atype}] {title}"[:500],
             "url": mal_url,
-            "summary": summary,
-            "date_published": aired_from or datetime.now(timezone.utc).isoformat(),
+            "summary": " · ".join(filter(None, [f"Studio : {studios}", synopsis])),
+            # Vide pour une œuvre annoncée sans date : l'heure de la collecte
+            # passerait pour celle de sa sortie.
+            "date_published": (a.get("aired") or {}).get("from"),
             "category": "upcoming",
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
-        })
+        }
     print(f"{len(out)} upcoming anime")
-    return out
+    return list(out.values())
 
 
 # ---------------------------------------------------------------------------
 # Supabase upsert
 # ---------------------------------------------------------------------------
 
-def upsert_batch(rows, supabase_url, supabase_key):
+def upsert_batch(rows, supabase_url, supabase_key, duplicates):
+    """`duplicates`, pour une adresse déjà en base : « ignore » garde sa ligne,
+    « merge » la met à jour."""
     if not rows:
         return 0
     headers = {
         "apikey": supabase_key,
         "Authorization": f"Bearer {supabase_key}",
         "Content-Type": "application/json",
-        "Prefer": "resolution=ignore-duplicates,return=minimal",
+        "Prefer": f"resolution={duplicates}-duplicates,return=minimal",
     }
     url = f"{supabase_url}/rest/v1/anime_articles?on_conflict=url"
 
@@ -278,12 +276,12 @@ def main():
     print(f"  dry_run={dry_run}")
 
     t0 = time.time()
-    all_rows = []
+    articles = []
     for source, url, default_cat in RSS_FEEDS:
-        all_rows.extend(fetch_rss(source, url, default_cat))
+        articles.extend(fetch_rss(source, url, default_cat))
         time.sleep(0.2)
-
-    all_rows.extend(fetch_jikan_upcoming())
+    announced = fetch_jikan_upcoming()
+    all_rows = articles + announced
 
     print(f"\nFetched {len(all_rows)} items in {time.time() - t0:.1f}s")
     by_cat = {}
@@ -297,8 +295,11 @@ def main():
         return
 
     print("\nUpserting to Supabase...")
-    saved = upsert_batch(all_rows, supabase_url, supabase_key)
-    print(f"  -> {saved}/{len(all_rows)} rows posted (duplicates silently skipped)")
+    # Un article ne change plus. Une annonce, si : sa date se précise ou recule,
+    # son studio et son synopsis arrivent.
+    saved = (upsert_batch(articles, supabase_url, supabase_key, "ignore")
+             + upsert_batch(announced, supabase_url, supabase_key, "merge"))
+    print(f"  -> {saved}/{len(all_rows)} rows posted (known articles skipped, known announcements updated)")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@ name: sw-sync
 # Declenche sur push ET pull_request : 97 % des commits de ce depot arrivent
 # en push direct sur main (6 merges sur 215), donc un filet limite aux PR ne
 # s'est jamais declenche — 77 commits ont touche sw.js pour 3 auto-sync.
-# sw.js n'est pas dans `paths`, le commit de retour ne se re-declenche donc pas.
+# Le script est stable : relance sur son propre commit, il ne change rien.
 on:
   push:
     branches: [main]
@@ -21,6 +21,7 @@ on:
       - "assets/**"
 permissions:
   contents: write
+  pages: write
 jobs:
   sync:
     runs-on: ubuntu-latest
@@ -31,14 +32,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Sync sw.js
+      - name: Empreintes des pages et sw.js
         run: node scripts/sync-sw.mjs
       - name: Commit if changed
         run: |
-          if [[ -n "$(git status --porcelain sw.js)" ]]; then
+          if [[ -n "$(git status --porcelain sw.js index.html mediatheque.html)" ]]; then
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add sw.js
+            git add sw.js index.html mediatheque.html
             git commit -m "chore(sw): auto-sync cache manifest"
             git push
+            # Un commit poussé avec GITHUB_TOKEN ne republie pas le site : sans cette
+            # demande, les appareils installés ne recevraient rien.
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+              gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo "::warning::Site non republié : pousser un commit à la main."
+            fi
           fi
+        env:
+          GH_TOKEN: ${{ github.token }}

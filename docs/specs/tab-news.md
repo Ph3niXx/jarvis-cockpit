@@ -1,100 +1,57 @@
 # Actualités
 
-> Feed actualités généralistes par zone (Paris / France / International) depuis une dizaine de sources RSS françaises + internationales francophones.
+> L'actualité générale de Paris, de France et du monde, et les sujets que plusieurs rédactions reprennent.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Dernier des 5 panels Veille. Agrège les actus non-spécialisées (Le Monde, Le Figaro, FranceInfo, Libération, 20 Minutes, Le Parisien, BFM Paris, BBC World, France 24, RFI) pour avoir un pouls de l'info générale à côté de la veille IA / sport / gaming / anime. Catégorisation **par source** (pas par regex) : chaque feed RSS a une `default_category` figée dans le pipeline. Partage `PanelVeille` avec les 4 autres routes Veille — mécanique dans [tab-updates.md](tab-updates.md), pattern zone/type dans [tab-sport.md](tab-sport.md).
+Prendre le pouls de l'information en deux minutes : les sujets dont tout le monde parle d'abord, le fil par zone ensuite. L'onglet partage tout avec [Veille IA](tab-updates.md) (liste, fiche, lecture, filtres, clavier) ; cette page ne décrit que ses différences.
 
 ## Parcours utilisateur
-Identique aux autres panels Veille sans acteurs suivis, avec :
-- Filtre principal par **Zone** : Paris / France / International, détectées automatiquement depuis les articles.
-- Filtre secondaire par **Rubrique** : Actu / Live / Analyse / Interview / Tribune / Annonce, détectée automatiquement depuis le titre.
-- Pas de section "Acteurs suivis" ni "Cas prod".
+1. Ouvre « Actus » depuis la navigation. La phrase sous le titre compte les sujets repris par plusieurs sources depuis hier.
+2. Lit « À lire d'abord » : jusqu'à neuf sujets et les rédactions qui les traitent, avec un extrait de chacun sur grand écran.
+3. Choisit une ou plusieurs zones (France, International, Paris) pour resserrer la liste.
+4. Ouvre un article ; « Aussi traité par » donne la version des autres rédactions, et le sujet entier passe en lu.
 
 ## Fonctionnalités
-Identiques aux autres panels Veille (hero + tendances + feed), plus les spécificités actualités :
-- **Filtre Zone** : un bandeau de pills (Paris / France / International) pour cibler une zone géographique.
-- **Filtre Rubrique** : un deuxième bandeau (Actu / Live / Analyse / Interview / Tribune / Annonce) déduit automatiquement du titre.
-- **Regroupement des éditions** : les variantes éditoriales (« Le Parisien · Paris », « 20 Minutes · Lille »…) sont regroupées sous une seule marque pour éviter les doublons.
-- **Tableau de bord zone** : quatre indicateurs en tête de page — articles sur 24h, articles sur 7j, zone la plus active cette semaine, nombre de sources distinctes.
-- **Couleurs de marque curées** : Le Parisien, 20 Minutes, BFM Paris, Le Monde, Le Figaro, FranceInfo, Libération, BBC World, France 24 et RFI gardent leur couleur brand dans les pastilles ; les autres sources sont coloriées automatiquement.
-- **Tendances par zone** : chaque zone est remontée en carte de tendance selon son volume de la semaine, pour voir si l'international supplante la France.
+- **À lire d'abord** : les sujets des deux derniers jours que le plus de rédactions ont repris depuis hier.
+- **Zones** : France, International et Paris, toujours dans cet ordre, selon le flux d'où vient l'article.
+- **Sources réunies** : les flux d'une même rédaction (la une, l'international, Paris) comptent pour une seule source.
+- **Titres allégés** : « EN DIRECT », « VIDÉO » ou « REPORTAGE » en tête du titre sont retirés.
 
-## Front — structure UI
-Fichier : [cockpit/panel-veille.jsx](cockpit/panel-veille.jsx) (partagé). Props distinctives :
-```jsx
-<PanelVeille
-  corpus="NEWS_DATA"
-  title="Actualités"
-  showActors={false}
-  categoryLabel="Zone"
-  typeLabel="Rubrique"
-  prodSection={null}
-/>
-```
-Pills "Zone" auto-détectées via `NEWS_DATA.categories` populé au `loadPanel`. Color-map `NEWS_CATEGORY_COLORS` côté loader.
+## Front : structure UI
+Composant partagé : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx), structure dans [tab-updates.md](tab-updates.md). Route `news`, `corpus="NEWS_DATA"`. Dans `TABS` : `catLabel: "Zone"`, `order` (l'ordre des zones) et `showCat: false` (la zone n'est pas écrite sur la ligne, les noms des rédactions la disent). L'article ouvert la donne.
 
-Route id = `"news"`, URL hash `#news`. **Panel Tier 2**.
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `T2.news()`, `NEWS_DATA.categories` | Lecture, noms des zones | lib/data-loader.js |
+| `FEEDS.news`, `buildFeed(articles, { source, rest })` | Forme commune du fil, rédactions réunies (`normalizeNewsSource`) | lib/data-loader.js |
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelVeille(...)` | Composant partagé — voir [tab-updates.md](tab-updates.md) | [panel-veille.jsx:175](cockpit/panel-veille.jsx:175) |
-| `T2.news()` | `GET news_articles?order=date_published.desc.nullslast,date_fetched.desc&limit=200` mémoïsé sous `news_articles` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `transformNewsFeed(articles)` | Mappe article → shape feed (id, actor normalisé, category, type inféré, date_h, title, summary ≤260, tags, unread, url) | [data-loader.js:2795](cockpit/lib/data-loader.js:2795) |
-| `normalizeNewsSource(src)` | Regroupe préfixes "Le Parisien/20 Minutes/Le Monde/FranceInfo/RFI" | [data-loader.js:2777-2784](cockpit/lib/data-loader.js:2777) |
-| `guessNewsType(title)` | Regex FR → 6 types (Interview / Tribune / Analyse / Live / Annonce / Actu) | [data-loader.js:2786-2793](cockpit/lib/data-loader.js:2786) |
-| `loadPanel("news")` case | Appelle `T2.news()`, remplace feed en toutes circonstances, puis enrichit headline / actors / trends / categories si articles.length>0 | [data-loader.js:4077](cockpit/lib/data-loader.js:4077) |
-
-## Back — sources de données
-
+## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `news_articles` | `id, title, summary, source, category, url, date_published, fetch_date` | 200 lignes max |
+| `news_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : un peu plus de deux jours |
 
-Table dédiée, schéma aligné sur `sport_articles` / `gaming_articles` / `anime_articles`.
-
-## Back — pipelines qui alimentent
-- **News sync** ([pipelines/news_sync.py](pipelines/news_sync.py)) — GitHub Actions cron `15 7 * * *` (quotidien 7h15 UTC) via [news-sync.yml](.github/workflows/news-sync.yml) :
-  - Fetch RSS de 12 flux (3 Paris + 5 France + 4 International) — liste hardcoded dans [news_sync.py:28-46](pipelines/news_sync.py:28).
-  - **Classification par source** : la `category` est déterminée par le feed d'origine, pas par regex. Plus simple mais moins précis que sport/gaming/anime.
-  - Déduplication par `url` via `on_conflict=url`.
-  - Max 12 articles par feed.
+## Back : pipelines qui alimentent
+- **News sync** ([pipelines/news_sync.py](../../pipelines/news_sync.py), cron `15 7 * * *` UTC, [news-sync.yml](../../.github/workflows/news-sync.yml)) : douze flux (trois pour Paris, cinq pour la France, quatre pour l'international), douze articles au plus par flux. La zone vient du flux, pas du texte.
 
 ## Appels externes
-- **Supabase REST** : `T2.news()`.
-- **localStorage** : `read-articles`, `veille-read-state` (cross-corpus).
-- **`window.open(url, "_blank")`** : ouverture article.
+Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé `read-articles`.
 
 ## Dépendances
-- **Onglets frères** : `PanelVeille` partagé avec `updates`, `sport`, `gaming_news`, `anime`.
-- **Pipelines** : `news-sync.yml` obligatoire (sinon table vide).
-- **Variables d'env / secrets** : `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (pipeline backend uniquement).
+- **Onglets liés** : les cinq autres onglets d'actualités, par le composant partagé.
+- **Variables d'env / secrets** : côté pipeline seulement, voir [secrets.md](../secrets.md).
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` Tier 2.
-- **Empty corpus** : OK — feed replacé par `[]` en toutes circonstances.
-- **Article sans `category`** : fallback `"france"` ([data-loader.js:2803](cockpit/lib/data-loader.js:2803)).
-- **Article sans `source`** : `normalizeNewsSource` retourne `"—"` → couleur via `nameHashColor("—")`.
-- **Title sans mot-clé connu** : `guessNewsType` → `"Actu"`.
-- **Corpus introuvable** : message `"Corpus NEWS_DATA introuvable."` si `cockpit/data-news.js` pas chargé.
+- **Quelques jours chargés seulement** : deux périodes, « 1 jour » et « Tout », et rien n'est comparé au rythme habituel.
+- Le reste comme dans [tab-updates.md](tab-updates.md).
 
 ## Limitations connues / TODO
-- [x] ~~Palette acteurs manuelle + `#555` fallback~~ → **fixé** : 10 brands + `nameHashColor` pour le reste.
-- [x] ~~Catégories hardcoded côté route~~ → **auto-détectées** depuis le corpus. `app.jsx` allégé.
-- [ ] **Classification par source (pas par regex)** : si un article Le Monde parle de Paris, il est taggé `france` parce que le feed `Le Monde · À la Une` est classé `france`. Contraste avec gaming/anime qui utilisent des regex fines sur titre+summary. Trade-off : simplicité vs précision.
-- [ ] **Pas de rubrique Sport / Culture / Économie** : tout est "général". Si on veut segmenter davantage, il faudrait ajouter des feeds thématiques par source (Le Monde Éco, Le Figaro Culture, etc.).
-- [ ] **`guessNewsType` fragile** sur les titres courts / gros titres sans verbe. Plus un gadget qu'un vrai signal.
-- [ ] **Pas de géolocalisation hors FR** : les actus internationales sont traitées en bloc. Si on voulait "US news" vs "Moyen-Orient" vs "Asie", il faudrait structurer en sous-catégories.
-- [ ] **Trends seuils (20/10) pensés pour un volume FR** : si on ajoute BBC + Reuters + Al-Jazeera, le volume international grossira et le status tombera en permanence "rising".
-- [ ] **`NEWS_CATEGORY_COLORS` hardcoded** : nouvelle zone côté pipeline tombe sur gris `#888`. Ajouter une entrée = 1 ligne.
-- [ ] **Hero title tronqué à 120 chars** via `tagline: fresh.title`. OK pour la plupart des titres FR, peut être court pour BBC/France24 qui ont des titres longs.
-- [ ] **Pas de filtre "Scope" (perso/pro)** : le panel est taggé `mixte` dans index.json mais toutes les actus sont mélangées. Si un jour on veut séparer "actu perso" de "actu pro", il faudrait structurer par tags.
+- [ ] La lecture est bornée à 200 lignes : pas de vue sur la semaine.
+- [ ] La zone est celle du flux : un article national sur Paris reste en « France ».
+- [ ] Pas de rubrique économie, culture ou société : les flux suivis ne les distinguent pas.
 
 ## Dernière MAJ
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — migration news hash-colors + catégories dynamiques (local, non pushé)
+2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs rédactions remplacent le bandeau, les cartes de tendances par zone, les pastilles de couleur et les formats devinés (interview, tribune, analyse). Détail commun dans [tab-updates.md](tab-updates.md).

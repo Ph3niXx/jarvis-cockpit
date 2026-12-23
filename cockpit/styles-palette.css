@@ -1,0 +1,56 @@
+/* cockpit/styles-palette.css
+   La palette (cockpit/command-palette.jsx, Ctrl+K) : la fenêtre du kit accrochée
+   en haut de l'écran, sans glissement. On écrit sur la fiche, les réponses sont
+   sur la tôle, la ligne choisie est de verre noir, « Noter » reste au pied.
+
+   --seen : hauteur encore visible, clavier du téléphone déduit.
+   La palette vit hors de .main : la fenêtre prend toute la largeur et sert de
+   mesure (@container pal), la boîte se place dedans. */
+
+.pal { container: pal / inline-size; inset-block: 0 auto; inline-size: 100%; transition: none; }
+.pal .u-sheet-box {
+  inline-size: auto; max-inline-size: none; block-size: auto; max-block-size: calc(var(--seen, 100dvh) - var(--s-2));
+  padding-block-start: env(safe-area-inset-top, 0px); border-radius: 0 0 var(--r-3) var(--r-3); overflow: hidden;
+}
+
+/* ── Le champ ──────────────────────────────────────────────────────────── */
+.pal .u-sheet-head {
+  --tx: var(--paper-tx); --tx2: var(--paper-tx2); --fill-2: var(--paper-fill-2); --focus: var(--paper-tx);
+  align-items: center; gap: 0; padding: 6px 8px 6px 0; background: var(--paper); color: var(--tx);
+}
+.pal .u-sheet-head::before { content: none; }
+/* Le titre nomme la fenêtre pour un lecteur d'écran ; à l'œil, le champ suffit. */
+.pal .u-sheet-text { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+.pal-field { flex: 1 1 auto; min-inline-size: 0; display: flex; align-items: center; gap: var(--s-3); padding-inline-start: var(--gutter); cursor: text; }
+.pal-field > .icon { flex: none; color: var(--tx2); }
+.pal-field > input { flex: 1 1 auto; min-inline-size: 0; block-size: 48px; border: 0; background: none; font-size: 18px; text-overflow: ellipsis; outline: none; }
+
+/* ── Les réponses ──────────────────────────────────────────────────────── */
+.pal .u-sheet-body { padding: var(--s-1) calc(var(--gutter) - 12px) var(--s-2); }
+.pal .u-sheet-foot { display: block; padding: 4px calc(var(--gutter) - 12px); }
+/* Rien à montrer que « Noter » : il suit le champ, sans filet ni vide entre eux. */
+.pal .u-sheet-body:has(> #pal-list:empty:first-child + .pal-say:empty) { padding: 0; }
+.pal .u-sheet-body:has(> #pal-list:empty:first-child + .pal-say:empty) + .u-sheet-foot { border-block-start: 0; }
+.pal .u-notice { margin-block: var(--s-2); }
+.pal-title { padding: 8px 12px 2px; color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+.pal-row { display: flex; align-items: center; gap: var(--s-3); min-block-size: var(--tap); padding: 6px 12px; border-radius: var(--r-1); cursor: pointer; scroll-margin-block: 36px var(--s-3); }
+.pal-row > .icon { flex: none; }
+.pal-text ~ .icon { color: var(--tx2); }
+.pal-text { flex: 1 1 auto; min-inline-size: 0; display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.pal-name { min-inline-size: 0; font-weight: var(--w-strong); line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pal-hint { flex: none; color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+/* Un titre d'article prend toute la largeur, sa source dessous. */
+.pal-row:is(.is-article, .is-idea) > .pal-text { flex-direction: column; align-items: stretch; gap: 0; }
+.pal-say { padding: 10px 12px 6px; color: var(--tx2); }
+.pal-say:empty { display: none; }
+
+/* ── Duo ouvert et PC : un panneau centré, toujours en haut ────────────── */
+@container pal (min-width: 800px) {
+  .pal .u-sheet-box {
+    inline-size: 640px; max-block-size: calc(var(--seen, 100dvh) - env(safe-area-inset-top, 0px) - 2 * var(--s-3));
+    margin: calc(env(safe-area-inset-top, 0px) + var(--s-3)) auto 0; padding-block-start: 0; border-radius: var(--r-3);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .pal .u-sheet-box { max-block-size: 74dvh; margin-block-start: 11dvh; }
+  }
+}

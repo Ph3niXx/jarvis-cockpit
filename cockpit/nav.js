@@ -1,10 +1,9 @@
 // cockpit/nav.js
-// ─────────────────────────────────────────────────────────────────────────
-// SIDEBAR — SOURCE UNIQUE DE VÉRITÉ
-// ─────────────────────────────────────────────────────────────────────────
+// Les onglets, leur seule liste.
+//
 // Cette structure alimente :
-//   - cockpit/data.js          → window.COCKPIT_DATA.nav (mode démo file://)
-//   - cockpit/lib/data-loader.js → bootTier1 (runtime authentifié)
+//   - la navigation (cockpit/shell.jsx), par window.COCKPIT_DATA.nav que pose
+//     cockpit/lib/data-loader.js
 //   - la palette Ctrl+K, la barre d'onglets mobile et la reprise du dernier
 //     onglet (logique pure en bas de ce fichier, window.cockpitNav)
 // Tous la consomment via window.COCKPIT_NAV. Aucune duplication.
@@ -15,7 +14,8 @@
 //      Facultatif : `short` (libellé de la barre d'onglets mobile, 11
 //      caractères au plus) et `keywords` (synonymes cherchés par la palette,
 //      sans accents ni majuscules nécessaires).
-//   2. Brancher le routing dans cockpit/app.jsx (PanelContent : if (id === "x")).
+//   2. L'ajouter à la table PANELS de cockpit/app.jsx et, s'il lit la base, à
+//      readPanel et TIER2_PANELS de cockpit/lib/data-loader.js.
 //   3. Charger le composant dans index.html (<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-x.jsx">).
 //      Ses fonctions et constantes de premier niveau partagent la portée
 //      globale avec tous les autres scripts : tests/test_global_names.mjs
@@ -31,48 +31,48 @@
 // ─────────────────────────────────────────────────────────────────────────
 window.COCKPIT_NAV = [
   { group: "Aujourd'hui", items: [
-    { id: "brief", label: "Brief du jour", short: "Brief", icon: "sun", keywords: ["accueil", "matin", "journee", "aujourd hui"] },
+    { id: "brief", label: "Brief du jour", short: "Brief", icon: "horizon", keywords: ["accueil", "matin", "journee", "aujourd hui"] },
     { id: "evening", label: "Miroir du soir", short: "Soir", icon: "moon", keywords: ["soir", "bilan"] },
-    { id: "review", label: "Revue du jour", short: "Revue", icon: "play", keywords: ["revue", "lecture"] },
+    { id: "review", label: "Revue du jour", short: "Revue", icon: "cards", keywords: ["revue", "lecture"] },
     { id: "top", label: "Top du jour", short: "Top", icon: "star", keywords: ["incontournables", "meilleurs articles"] },
     { id: "week", label: "Ma semaine", short: "Semaine", icon: "calendar", keywords: ["hebdo", "semaine"] },
     { id: "search", label: "Recherche", short: "Recherche", icon: "search", keywords: ["chercher", "retrouver"] },
   ]},
   { group: "Veille", items: [
-    { id: "updates", label: "Veille IA", short: "Veille IA", icon: "sparkles", keywords: ["ia", "ai", "actus ia", "labos"] },
-    { id: "claude", label: "Claude", short: "Claude", icon: "bot", keywords: ["anthropic", "claude code", "sdk"] },
+    { id: "updates", label: "Veille IA", short: "Veille IA", icon: "antenna", keywords: ["ia", "ai", "actus ia", "labos"] },
+    { id: "claude", label: "Claude", short: "Claude", icon: "terminal", keywords: ["anthropic", "claude code", "sdk"] },
     { id: "veille-outils", label: "Veille outils", short: "Outils", icon: "toolbox", keywords: ["outils", "catalogue", "panorama"] },
-    { id: "sport", label: "Sport", short: "Sport", icon: "flag", keywords: ["foot", "running"] },
-    { id: "gaming_news", label: "Gaming", short: "Gaming", icon: "wrench", keywords: ["actus jeux", "jeux video"] },
-    { id: "anime", label: "Anime / Ciné / Séries", short: "Anime", icon: "star", keywords: ["cine", "series", "films", "sorties"] },
+    { id: "sport", label: "Sport", short: "Sport", icon: "ball", keywords: ["foot", "running"] },
+    { id: "gaming_news", label: "Gaming", short: "Gaming", icon: "joystick", keywords: ["actus jeux", "jeux video"] },
+    { id: "anime", label: "Anime et séries", short: "Anime", icon: "clapper", keywords: ["cine", "series", "films", "sorties"] },
     { id: "news", label: "Actualités", short: "Actus", icon: "paper", keywords: ["infos", "monde", "actus"] },
-    { id: "history", label: "Historique", short: "Historique", icon: "clock", keywords: ["archives", "deja lu"] },
+    { id: "history", label: "Historique", short: "Historique", icon: "history", keywords: ["archives", "deja lu"] },
   ]},
   { group: "Apprentissage", items: [
-    { id: "radar", label: "Radar compétences", short: "Radar", icon: "target", keywords: ["competences", "skills"] },
+    { id: "radar", label: "Radar compétences", short: "Radar", icon: "radar", keywords: ["competences", "skills"] },
     { id: "wiki", label: "Wiki IA", short: "Wiki", icon: "book", keywords: ["concepts", "glossaire", "definitions"] },
     { id: "signals", label: "Signaux faibles", short: "Signaux", icon: "wave", keywords: ["tendances", "trends"] },
-    { id: "atlas", label: "Atlas", short: "Atlas", icon: "flame", keywords: ["carte", "parcours"] },
+    { id: "atlas", label: "Atlas", short: "Atlas", icon: "map", keywords: ["carte", "parcours", "revision", "seance", "flashcards", "quiz"] },
   ]},
   { group: "Business", items: [
-    { id: "ideas", label: "Carnet d'idées", short: "Idées", icon: "notebook", keywords: ["idee", "carnet", "capture"] },
-    { id: "jobs", label: "Jobs Radar", short: "Jobs", icon: "target", keywords: ["emploi", "offres", "candidatures", "poste", "linkedin"] },
-    { id: "creator", label: "Once Upon a Nerd", short: "Chaîne", icon: "play", keywords: ["creator", "chaine", "shorts", "episodes", "youtube", "tiktok", "instagram", "buffer"] },
+    { id: "ideas", label: "Carnet d'idées", short: "Idées", icon: "lightbulb", keywords: ["idee", "carnet", "capture"] },
+    { id: "jobs", label: "Jobs", short: "Jobs", icon: "briefcase", keywords: ["emploi", "offres", "candidatures", "poste", "linkedin"] },
+    { id: "creator", label: "Chaîne", short: "Chaîne", icon: "channel", keywords: ["creator", "once upon a nerd", "shorts", "episodes", "youtube", "tiktok", "instagram", "buffer"] },
   ]},
   { group: "Personnel", items: [
     { id: "profile", label: "Mon profil", short: "Profil", icon: "user", keywords: ["profil", "cv"] },
     { id: "perf", label: "Forme", short: "Forme", icon: "activity", keywords: ["sport perso", "strava", "withings", "course", "poids"] },
     { id: "gaming", label: "Mes jeux", short: "Mes jeux", icon: "gamepad", keywords: ["steam", "bibliotheque", "jeux", "igdb", "consoles"] },
-    { id: "mediatheque", label: "Médiathèque", short: "Médiathèque", icon: "tv", keywords: ["anime", "series", "films", "manga", "a voir", "anilist", "tmdb", "japonais"] },
+    { id: "mediatheque", label: "Médiathèque", short: "Médiathèque", bar: "Médias", icon: "tv", keywords: ["anime", "series", "films", "manga", "a voir", "anilist", "tmdb", "japonais"] },
   ]},
   // « Coulisses » (ex-« Système ») : la machine (santé, quotas, documentation).
   // Historique en est parti : c'est une archive 60 j de la veille, pas de la
   // machinerie. Jarvis Lab y est entré : c'est du méta (catalogue des onglets,
   // specs, diagrammes), pas une fonctionnalité personnelle.
   { group: "Coulisses", items: [
-    { id: "sante", label: "Santé", short: "Santé", icon: "plug", keywords: ["pipelines", "pannes", "monitoring"] },
-    { id: "stacks", label: "Stacks & Limits", short: "Stacks", icon: "wallet", keywords: ["quotas", "limites", "couts", "api"] },
-    { id: "jarvis-lab", label: "Jarvis Lab", short: "Lab", icon: "chart", keywords: ["specs", "documentation", "diagrammes"] },
+    { id: "sante", label: "Santé", short: "Santé", icon: "gauge", keywords: ["pipelines", "pannes", "monitoring"] },
+    { id: "stacks", label: "Stacks et limites", short: "Stacks", icon: "wallet", keywords: ["quotas", "limites", "couts", "api"] },
+    { id: "jarvis-lab", label: "Jarvis Lab", short: "Lab", icon: "flask", keywords: ["specs", "documentation", "diagrammes"] },
   ]},
 ];
 
@@ -293,10 +293,11 @@ window.COCKPIT_NAV = [
     } catch (e) { return null; }
   }
 
-  // ── Idée tapée dans la palette ──
-  // Même règle que la barre de capture du Carnet (parseHashtags et
-  // normalizeLabel de panel-ideas.jsx) : « Lance un LoRA #jarvis » donne le
-  // titre « Lance un LoRA » et le libellé « jarvis ».
+  // ── Idée tapée ──
+  // La même règle dans la palette, le Carnet, la Revue et les Signaux :
+  // « Lance un LoRA #jarvis » donne le titre « Lance un LoRA » et le libellé
+  // « jarvis ». Un « # » collé à ce qui précède n'en est pas un : l'ancre d'une
+  // adresse, « C# ».
   function normalizeIdeaLabel(s) {
     return String(s || "")
       .toLowerCase()
@@ -308,7 +309,7 @@ window.COCKPIT_NAV = [
   }
   function ideaFromText(text) {
     const labels = [];
-    const title = String(text || "").replace(/#([a-zA-ZÀ-ÿ0-9_-]{2,32})/g, (_m, tag) => {
+    const title = String(text || "").replace(/(?<!\S)#([a-zA-ZÀ-ÿ0-9_-]{2,32})/g, (_m, tag) => {
       const norm = normalizeIdeaLabel(tag);
       if (norm && !labels.includes(norm)) labels.push(norm);
       return "";
@@ -327,6 +328,14 @@ window.COCKPIT_NAV = [
       created_at: nowIso,
       updated_at: nowIso,
     };
+  }
+  // Une idée née hors du Carnet : `from` la rattache à son origine (description,
+  // labels, related_trends). Null tant qu'elle n'a pas de titre.
+  function linkedIdea(text, from, nowIso) {
+    const { title, labels } = ideaFromText(String(text || "").replace(/\s*:\s*$/, ""));
+    if (!title) return null;
+    const all = [...new Set([...(from.labels || []), ...labels])].filter(Boolean);
+    return Object.assign(ideaRow({ title }, nowIso), from, { labels: all });
   }
 
   // ── Accès au stockage de l'appareil (jamais bloquant) ──
@@ -362,7 +371,7 @@ window.COCKPIT_NAV = [
     foldText, navItems, findNavItem, isKnownPanel, searchNav,
     dayKey, shiftDay, recordOpen, countOpens, topPanels, barOrder,
     panelToRestore, digitFromCode, safeExternalUrl,
-    normalizeIdeaLabel, ideaFromText, ideaRow,
+    normalizeIdeaLabel, ideaFromText, ideaRow, linkedIdea,
     noteOpen, openCounts, rememberPanel, lastPanel,
   };
   root.cockpitNav = Object.assign(root.cockpitNav || {}, api);

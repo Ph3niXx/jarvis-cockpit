@@ -1,9 +1,11 @@
-# Catalogue des pipelines GitHub Actions (crons) — source de vérité de la
-# timeline "Timeline crons" dans Jarvis Lab.
+# Catalogue des collectes : les workflows GitHub Actions, puis les routines
+# Claude distantes. Lu par pipelines/pipeline_health.py, dont le relevé fait
+# l'onglet Santé, et par « Horaires des collectes » dans Jarvis Lab.
 #
 # Convention :
 #   cron          : syntaxe GitHub Actions (UTC)
-#   human_time    : formulation lisible ("quotidien 5h UTC", "toutes les 2h")
+#   human_time    : formulation lisible ("Quotidien 05:30 UTC"). Jarvis Lab relit
+#                   « Après chaque run de <id> » pour y mettre le nom affiché.
 #   workflow_file : chemin relatif au repo (doit exister, vérifié par validate-arch)
 #   script        : chemin du script Python lancé par le workflow
 #   input_api     : API externe consommée (ou "none" pour les pipelines analyse pure)
@@ -16,9 +18,10 @@
 #                   son cron a été retiré. Depuis le 2026-11-24, une brique en pause
 #                   qui porte un bloc `health` RESTE surveillée avec le statut
 #                   `paused` : l'onglet Santé l'affiche « en pause », avec sa raison
-#                   et son geste de reprise, sans la compter comme panne ni la mettre
-#                   dans le bandeau du Brief. Avant, elle était élaguée de
-#                   pipeline_health et disparaissait de Santé (Strava, août 2026).
+#                   et son geste de reprise, sans la compter comme panne : aucune
+#                   alarme dans le Brief ni sous le titre des onglets. Avant, elle
+#                   était élaguée de pipeline_health et disparaissait de Santé
+#                   (Strava, août 2026).
 #                   `draft` et `archived` sortent du catalogue de surveillance : leur
 #                   ligne est ÉLAGUÉE de pipeline_health au contrôle suivant (ADR-45).
 #   health        : contrat de surveillance, consommé par pipelines/pipeline_health.py
@@ -48,8 +51,8 @@
 #                                pipelines pilotés par l'activité de l'utilisateur
 #                                (Strava, Withings) : ne rien écrire
 #                                y est nominal — il n'a simplement pas couru. On
-#                                mesure quand même, pour pouvoir dire « plus rien
-#                                depuis 26 jours » au lieu d'un message muet.
+#                                mesure quand même, pour que Santé puisse dire
+#                                « Rien de nouveau depuis 26 jours ».
 #       ni l'un ni l'autre     → seul le verdict du run compte, et il faut alors
 #                                déclarer `max_run_age_hours` sous peine de n'avoir
 #                                AUCUN signal si le cron cesse d'être déclenché.
@@ -59,10 +62,10 @@
 #                       dès que la table de sortie a plusieurs écrivains, sinon
 #                       la sonde d'un pipeline est satisfaite par les écritures
 #                       d'un autre.
-#     remediation     : (optionnel) le geste qui répare, une à deux phrases.
-#                       Affiché tel quel sur l'onglet Santé. Absent = la ligne
-#                       dégradée n'affiche pas de flèche, ce qui vaut mieux
-#                       qu'un conseil creux.
+#     remediation     : le geste qui répare, lu dans Santé. Une première ligne dit
+#                       la cause probable, puis une étape par ligne (« 1. »), un
+#                       verbe par étape, en mots de tous les jours. L'onglet fait
+#                       un bouton d'un `docs/*.md`, d'un `*.yml` ou d'un site.
 #     impact          : (optionnel) la phrase d'effet, OBLIGATOIRE quand `panels`
 #                       est vide. Ailleurs, l'effet se dérive des panels.
 #     paused_since    : (brique `status: paused`) date ISO de la mise en pause.
@@ -70,9 +73,9 @@
 #                       telle quelle dans Santé, après « En pause depuis le … : ».
 #
 #     Verdict (pipelines/pipeline_health.py) : un run rouge dont la donnée est à
-#     jour SOUS `max_age_hours` donne `degraded` (affiché dans Santé, ignoré par le
-#     bandeau du Brief et par l'issue d'alerte) ; sans seuil ou sans mesure, il
-#     reste `failing`. Statuts possibles : ok, failing, degraded, stale, paused,
+#     jour SOUS `max_age_hours` donne `degraded` (affiché dans Santé, sans alarme
+#     dans le Brief, les onglets ni l'issue d'alerte) ; sans seuil ou sans mesure,
+#     il reste `failing`. Statuts possibles : ok, failing, degraded, stale, paused,
 #     unknown (migration sql/040 pour les deux nouveaux).
 
 pipelines:
@@ -83,26 +86,24 @@ pipelines:
     workflow_file: ".github/workflows/daily_digest.yml"
     health:
       domain: veille_ia
-      # Liste dérivée de l'intersection output_tables × panels[].reads de
-      # dependencies.yaml, et non saisie à la main : elle n'annonçait que 3 onglets
-      # (brief, updates, top) alors que les 5 tables de ce pipeline en alimentent 12.
-      # Conséquence mesurée le 2026-08-21 : pendant les 4 jours de panne, 9 onglets
-      # affichaient des données gelées sans le moindre avertissement.
-      # Opportunités (opps) en est sorti le 2026-11-24 avec son onglet (ADR-58).
+      # Point de départ : l'intersection output_tables × panels[].reads de
+      # dependencies.yaml, soit 14 onglets. Miroir du soir, Carnet d'idées et Radar
+      # n'y sont pas repris : une panne d'ici ne s'y affiche pas. La liste ne nommait
+      # que brief, updates et top jusqu'au 2026-08-21 : pendant 4 jours de panne, les
+      # autres ont montré des données gelées sans le moindre avertissement.
       panels: [brief, updates, top, review, week, claude, search, wiki, signals, stacks, history]
       table: articles
       date_column: fetch_date
       max_age_hours: 30
-      # Run rouge + articles sous 30 h = `degraded` : visible dans Santé, hors
-      # du bandeau du Brief. Le remède ne présume plus de la cause : depuis
+      # Run rouge + articles sous 30 h = `degraded` : visible dans Santé, sans
+      # alarme ailleurs. Le remède ne présume plus de la cause : depuis
       # septembre 2026 le rouge venait d'un flux muet puis du mail, pas du
       # quota Gemini qu'il citait.
-      remediation: >-
-        Ouvrir le dernier run et lire le verdict final du journal (lignes
-        [ÉCHEC], aussi en annotations sur la page du run) : il nomme la cause
-        (flux RSS mort absent de KNOWN_DEAD_FEEDS, collecte sous MIN_ARTICLES,
-        articles non sauvegardés, ou étape interne qui a levé). Une panne Gemini
-        ou un mail refusé ne rougissent plus le run : ce sont des [AVERT].
+      remediation: |-
+        Le journal du dernier passage finit par un verdict qui nomme la cause.
+        1. Ouvrir le dernier passage et lire les lignes [ÉCHEC].
+        2. Une source ne répond plus : corriger son adresse dans main.py.
+        3. Trop peu d'articles, ou rien d'enregistré : relancer daily_digest.yml.
     script: "main.py"
     input_api: "RSS (43 flux veille IA) + Gemini 2.5 Flash-Lite (API v1beta, outil Google Search)"
     output_tables:
@@ -140,10 +141,12 @@ pipelines:
       invalide, ligne [DEAD]) et indisponible (401, 403, 408, 425, 429, 5xx,
       délai, 0 entrée, ligne [INDISPO]). Verdict APRÈS toutes les écritures :
       rouge pour une collecte sous MIN_ARTICLES, un flux mort absent du socle
-      KNOWN_DEAD_FEEDS (nommé), des articles non sauvegardés ou une étape
-      interne en échec (compteurs du wiki, signaux) ; avertissement seulement
-      pour un flux indisponible (avec la date de son dernier article), une
-      étape Gemini en échec ou le mail. Les 30 runs du 2026-10-26 au 2026-11-24,
+      KNOWN_DEAD_FEEDS (nommé), des articles non sauvegardés, une étape
+      interne en échec (compteurs du wiki, signaux) ou un refus définitif de
+      Gemini (400, 401, 403, 404 : clé, modèle ou version d'API, ADR-71) ;
+      avertissement seulement pour un flux indisponible (avec la date de son
+      dernier article), une panne passagère de Gemini ou le mail. Un flux
+      redirigé se juge à la page d'arrivée. Les 30 runs du 2026-10-26 au 2026-11-24,
       tous rouges, seraient tous verts : VentureBeat 429, arXiv 0 entrée le
       week-end, Finextra 403 trois jours, Anthropic Skills 504. Le socle se
       calibre UNIQUEMENT depuis les lignes [DEAD] d'un run réel sur le runner,
@@ -168,11 +171,11 @@ pipelines:
       paused_reason: >-
         les appels à l'API Strava sont réservés aux abonnés payants depuis
         juillet 2026, l'application est inactive côté Strava (ADR-48).
-      remediation: >-
-        Souscrire un abonnement Strava, puis réactiver l'application sur
-        strava.com/settings/api. Les trois secrets GitHub restent valides :
-        le grant OAuth est intact, rejouer scripts/strava_oauth_init.py ne
-        répare rien.
+      remediation: |-
+        Strava réserve ses données à ses abonnés depuis juillet 2026.
+        1. Prendre un abonnement Strava.
+        2. Réactiver l'application sur strava.com/settings/api.
+        3. Remettre la collecte en route : docs/strava-setup.md. Les clés restent valables.
     script: "pipelines/strava_sync.py"
     input_api: "Strava API (OAuth2)"
     output_tables:
@@ -213,11 +216,9 @@ pipelines:
       # Mesurée mais pas sanctionnée : pas de pesée = pas de donnée, pas une panne.
       table: withings_measurements
       date_column: measure_date
-      remediation: >-
-        Rejouer scripts/withings_oauth_init.py, poser le token dans le secret
-        WITHINGS_REFRESH_TOKEN, puis lancer `gh workflow run withings-sync.yml
-        -f backfill=true`. Le backfill n'est pas optionnel : un run normal ne
-        demande que 7 jours et sauterait tout le trou (cf. docs/withings-setup.md).
+      remediation: |-
+        Le plus souvent, l'autorisation a expiré.
+        1. Suivre docs/withings-setup.md, cinq étapes, la première sur le PC.
     script: "pipelines/withings_sync.py"
     input_api: "Withings API (OAuth2)"
     output_tables:
@@ -229,7 +230,7 @@ pipelines:
     avg_duration_s: 30
     budget_usd: 0
     status: active
-    notes: "Mode --backfill via workflow_dispatch pour réimporter depuis l'epoch. Écrit user_profile.withings_refresh_token après rotation OAuth — corrigé le 2026-07-26 : le token tourné était jusque-là jeté dans une variable `_new_refresh` au motif d'une « période de grâce » qui n'existe pas. Withings rotant à chaque appel et invalidant l'ancien immédiatement, le pipeline n'a réussi qu'une fois (2026-04-23) puis a échoué 3 mois sur invalid refresh_token. Le secret GitHub n'est valable que pour le premier run après (ré)autorisation ; ensuite la source de vérité est user_profile. ATTENTION — ce correctif est INERTE tant qu'un OAuth manuel n'a pas été rejoué : il ne s'arme qu'APRÈS un refresh réussi, or le seul token disponible est mort depuis le 2026-04-23. Séquence obligatoire : scripts/withings_oauth_init.py, poser le refresh_token dans le secret WITHINGS_REFRESH_TOKEN, puis déclencher le workflow À LA MAIN dans la foulée — le premier run consomme le secret et écrit user_profile.withings_refresh_token, après quoi la boucle s'auto-entretient. Depuis le 2026-08-21 le log distingue « aucun token en base » (repli nominal sur le secret) de « lecture Supabase refusée » (anomalie d'accès) : les deux rendaient None en silence. RE-VÉRIFIÉ LE 2026-08-25 (ADR-49) : toujours mort (`status=503 Invalid Params: invalid refresh_token`), et `user_profile` ne contient toujours AUCUNE clé `withings_refresh_token` — le correctif n'a jamais pu s'armer. Les cinq points où l'unique essai d'OAuth pouvait être gaspillé ont été audités et sont sains (persistance avant fetch, lève au lieu d'avertir, non court-circuitée par --dry-run, `key` est la PK, et le test de withings_oauth_init.py utilise l'access_token donc ne brûle pas le refresh). La doc de setup, elle, affirmait ENCORE la « période de grâce » inexistante qui a causé la panne — corrigée le 2026-08-25. INCREMENTAL_DAYS=7 impose un premier run en backfill, sans quoi le 2026-04-24 → 2026-08-18 est sauté définitivement."
+    notes: "Mode --backfill via workflow_dispatch pour réimporter depuis l'epoch. Un lot par jeu de colonnes : une pesée au poids seul ne bloque plus les autres jours (ADR-71). Écrit user_profile.withings_refresh_token après rotation OAuth — corrigé le 2026-07-26 : le token tourné était jusque-là jeté dans une variable `_new_refresh` au motif d'une « période de grâce » qui n'existe pas. Withings rotant à chaque appel et invalidant l'ancien immédiatement, le pipeline n'a réussi qu'une fois (2026-04-23) puis a échoué 3 mois sur invalid refresh_token. Le secret GitHub n'est valable que pour le premier run après (ré)autorisation ; ensuite la source de vérité est user_profile. ATTENTION — ce correctif est INERTE tant qu'un OAuth manuel n'a pas été rejoué : il ne s'arme qu'APRÈS un refresh réussi, or le seul token disponible est mort depuis le 2026-04-23. Séquence obligatoire : scripts/withings_oauth_init.py, poser le refresh_token dans le secret WITHINGS_REFRESH_TOKEN, puis déclencher le workflow À LA MAIN dans la foulée — le premier run consomme le secret et écrit user_profile.withings_refresh_token, après quoi la boucle s'auto-entretient. Depuis le 2026-08-21 le log distingue « aucun refresh_token en base » (repli nominal sur le secret) de « lecture du refresh_token refusée » (anomalie d'accès) : les deux rendaient None en silence. RE-VÉRIFIÉ LE 2026-08-25 (ADR-49) : toujours mort (`status=503 Invalid Params: invalid refresh_token`), et `user_profile` ne contient toujours AUCUNE clé `withings_refresh_token` — le correctif n'a jamais pu s'armer. Les cinq points où l'unique essai d'OAuth pouvait être gaspillé ont été audités et sont sains (persistance avant fetch, lève au lieu d'avertir, non court-circuitée par --dry-run, `key` est la PK, et le test de withings_oauth_init.py utilise l'access_token donc ne brûle pas le refresh). La doc de setup, elle, affirmait ENCORE la « période de grâce » inexistante qui a causé la panne — corrigée le 2026-08-25. INCREMENTAL_DAYS=7 impose un premier run en backfill, sans quoi le 2026-04-24 → 2026-08-18 est sauté définitivement."
 
   - id: steam_sync
     name: "Steam bibliothèque + stats"
@@ -242,10 +243,9 @@ pipelines:
       table: steam_games_snapshot   # snapshot quotidien, écrit même sans jeu lancé
       date_column: snapshot_date
       max_age_hours: 30
-      remediation: >-
-        Vérifier la clé STEAM_API_KEY et que le profil Steam est resté public
-        (cf. docs/steam-setup.md) — un profil repassé en privé casse l'API sans
-        message clair.
+      remediation: |-
+        Le plus souvent, la clé n'est plus valable ou le profil Steam est repassé en privé.
+        1. Suivre docs/steam-setup.md.
     script: "pipelines/steam_sync.py"
     input_api: "Steam Web API + Steam Store API"
     output_tables:
@@ -253,11 +253,13 @@ pipelines:
       - gaming_stats_daily
       - steam_game_details
       - steam_achievements
-    read_tables: []
+    read_tables:
+      - steam_games_snapshot  # la veille, pour le temps joué par différence
+      - steam_game_details    # les jeux déjà complétés
     avg_duration_s: 180
     budget_usd: 0
     status: active
-    notes: "Tourne avec --force pour bypasser la gate lundi des achievements. MAX_ENRICH_PER_RUN=20 sur Store API (catch-up lent)."
+    notes: "Tourne avec --force pour bypasser la gate lundi des achievements. Chaque écriture nomme sa clé (on_conflict) et un refus de la base rougit le run (ADR-71). MAX_ENRICH_PER_RUN=20 sur Store API (catch-up lent)."
 
   - id: creator_sync
     name: "Once Upon a Nerd — posts Buffer et leurs chiffres"
@@ -267,14 +269,16 @@ pipelines:
     health:
       domain: business
       panels: [creator]
-      # Chaque run réécrit tous les posts (updated_at = maintenant), même sans
+      # Chaque run réécrit les posts des 40 derniers jours (updated_at = maintenant), même sans
       # nouveau chiffre : une table qui vieillit veut dire que le run n'écrit plus.
       table: creator_posts
       date_column: updated_at
       max_age_hours: 36
-      remediation: >-
-        Vérifier le secret BUFFER_API_KEY (clé régénérée dans Buffer → mettre à
-        jour le secret GitHub) puis relancer le workflow à la main.
+      remediation: |-
+        Le plus souvent, la clé Buffer a été régénérée.
+        1. Créer une clé dans les réglages de Buffer.
+        2. La poser dans le secret GitHub BUFFER_API_KEY.
+        3. Relancer creator-sync.yml.
     script: "pipelines/creator_sync.py"
     input_api: "Buffer GraphQL API (posts + métriques) + pages publiques TikTok / YouTube (compteurs des posts, abonnés)"
     output_tables:
@@ -290,7 +294,7 @@ pipelines:
     avg_duration_s: 20
     budget_usd: 0
     status: active
-    notes: "Huit créneaux à des minutes creuses (GitHub démarre les crons planifiés avec des heures de retard aux heures pleines) : une vingtaine de minutes après chaque publication (heure de New York, en hiver TikTok 17:30, YouTube 19:00, Instagram 23:30 UTC), le matin, et la soirée de Paris où l'onglet est le plus ouvert. Buffer relit chaque réseau une fois par jour (metricsUpdatedAt), à une heure qui dérive d'un jour à l'autre. Un post déjà publié que Buffer ne liste plus n'est jamais rétrogradé en missing. Le journal compte, par réseau, les pages publiques illisibles, avec un avertissement GitHub Actions quand aucune n'a pu être lue ; le compteur YouTube accepte les séparateurs de milliers (avant le 2026-11-24, il se taisait au-delà de 999 vues). Épisode d'un post : base, puis URL de la vidéo hébergée (remplacée par Buffer après publication), puis post frère du même jour à New York (ADR-54). Compteurs publics des posts TikTok et YouTube des 14 derniers jours relus à chaque run, plus frais que Buffer (ADR-55). Aussi lancé à la demande par le bouton Rafraîchir de l'onglet (Edge Function creator-refresh, workflow_dispatch, concurrency creator-sync, ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)."
+    notes: "Huit créneaux à des minutes creuses (GitHub démarre les crons planifiés avec des heures de retard aux heures pleines) : une vingtaine de minutes après chaque publication (heure de New York, en hiver TikTok 17:30, YouTube 19:00, Instagram 23:30 UTC), le matin, et la soirée de Paris où l'onglet est le plus ouvert. Chaque run ne relit que les posts dus depuis 40 jours, soit 6 ou 7 appels sur les 3 000 par 30 jours de l'offre gratuite ; `--all` relit tout, à la main (ADR-71). Buffer relit chaque réseau une fois par jour (metricsUpdatedAt), à une heure qui dérive d'un jour à l'autre. Un post déjà publié que Buffer ne liste plus n'est jamais rétrogradé en missing. Le journal compte, par réseau, les pages publiques illisibles, avec un avertissement GitHub Actions quand aucune n'a pu être lue ; le compteur YouTube accepte les séparateurs de milliers (avant le 2026-11-24, il se taisait au-delà de 999 vues). Épisode d'un post : base, puis URL de la vidéo hébergée (remplacée par Buffer après publication), puis post frère du même jour à New York (ADR-54). Compteurs publics des posts TikTok et YouTube des 14 derniers jours relus à chaque run, plus frais que Buffer (ADR-55). Aussi lancé à la demande par le bouton « Rafraîchir les chiffres » de l'onglet (Edge Function creator-refresh, workflow_dispatch, concurrency creator-sync, ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)."
 
   - id: sport_sync
     name: "Veille sport RSS"
@@ -303,11 +307,12 @@ pipelines:
       table: sport_articles
       date_column: fetch_date
       max_age_hours: 30
-      remediation: >-
-        Un flux RSS sport est mort ou a changé d'URL : lire le log du run pour
-        identifier lequel, puis corriger la liste des flux dans le script.
+      remediation: |-
+        Une source ne répond plus ou a changé d'adresse.
+        1. Ouvrir le dernier passage : son journal la nomme.
+        2. Corriger son adresse dans pipelines/sport_sync.py.
     script: "pipelines/sport_sync.py"
-    input_api: "RSS (L'Équipe, RMC Sport, Millenium, Cyclism'Actu…)"
+    input_api: "RSS (L'Équipe, RMC Sport, Cyclism'Actu)"
     output_tables:
       - sport_articles
     read_tables: []
@@ -326,9 +331,10 @@ pipelines:
       table: gaming_articles
       date_column: fetch_date
       max_age_hours: 30
-      remediation: >-
-        Un flux RSS gaming est mort ou a changé d'URL : lire le log du run pour
-        identifier lequel, puis corriger la liste des flux dans le script.
+      remediation: |-
+        Une source ne répond plus ou a changé d'adresse.
+        1. Ouvrir le dernier passage : son journal la nomme.
+        2. Corriger son adresse dans pipelines/gaming_sync.py.
     script: "pipelines/gaming_sync.py"
     input_api: "RSS (JeuxVideo.com, Gamekult, IGN, Eurogamer, PC Gamer, Dexerto, GamesIndustry.biz…)"
     output_tables:
@@ -348,10 +354,15 @@ pipelines:
       panels: [anime]
       table: anime_articles
       date_column: fetch_date
+      # Les œuvres annoncées de MyAnimeList sont redatées à chaque passage : sans
+      # filtre, elles masqueraient des flux d'actualité muets.
+      filter: "source=neq.MyAnimeList"
       max_age_hours: 30
-      remediation: >-
-        Un flux RSS anime est mort, ou l'API Jikan est en rate limit : lire le
-        log du run pour trancher.
+      remediation: |-
+        Une source ne répond plus, ou MyAnimeList limite les appels.
+        1. Ouvrir le dernier passage : son journal dit lequel des deux.
+        2. Une limite se lève toute seule : attendre le passage suivant.
+        3. Une source : corriger son adresse dans pipelines/anime_sync.py.
     script: "pipelines/anime_sync.py"
     input_api: "RSS (AlloCiné, Première, ANN, Deadline, Variety…) + Jikan API v4 (MyAnimeList)"
     output_tables:
@@ -360,7 +371,7 @@ pipelines:
     avg_duration_s: 60
     budget_usd: 0
     status: active
-    notes: "Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif — nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync : celui-ci alimente le calendrier `anime_articles` de cet onglet, l'autre la médiathèque. Les deux ne partagent que le secret."
+    notes: "Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
 
   - id: anime_tracker_sync
     name: "Médiathèque anime (tracker AniList)"
@@ -376,9 +387,11 @@ pipelines:
       # Sans filtre, une panne AniList est masquée par les écritures TMDB.
       filter: "source=eq.anilist"
       max_age_hours: 30
-      remediation: >-
-        AniList est en rate limit ou une franchise suivie a été retirée du
-        catalogue : lire le log du run.
+      remediation: |-
+        AniList limite les appels, ou une licence suivie a quitté son catalogue.
+        1. Ouvrir le dernier passage : son journal dit lequel des deux.
+        2. Une limite se lève toute seule : attendre le passage suivant.
+        3. Une licence disparue : ne plus la suivre, dans la Médiathèque.
     script: "pipelines/anime_tracker_sync.py"
     input_api: "AniList GraphQL (public, sans clé)"
     output_tables:
@@ -403,11 +416,12 @@ pipelines:
       panels: [mediatheque]
       table: media_entries
       date_column: updated_at
-      filter: "source=in.(tmdb_tv,tmdb_movie)"
+      filter: "source=in.(tmdb_season,tmdb_movie)"
       max_age_hours: 30
-      remediation: >-
-        Vérifier la clé TMDB_API_KEY dans les secrets GitHub, puis relancer
-        tmdb-tracker-sync.yml.
+      remediation: |-
+        Le plus souvent, la clé TMDB n'est plus valable.
+        1. Vérifier le secret GitHub TMDB_API_KEY.
+        2. Relancer tmdb-tracker-sync.yml.
     script: "pipelines/tmdb_tracker_sync.py"
     input_api: "TMDB REST v3 (TMDB_API_KEY)"
     output_tables:
@@ -420,7 +434,7 @@ pipelines:
     avg_duration_s: 45
     budget_usd: 0
     status: active
-    notes: "Jumeau de anime_tracker_sync pour la source TMDB, décalé de 15 min pour ne pas empiler deux syncs de media_entries sur la même minute. Borné à source in (tmdb_movie, tmdb_tv / tmdb_season). Traduit TMDB dans le contrat AniList à l'ingestion — duplication assumée de cockpit/lib/tmdb.js (un pipeline Python ne peut pas importer un module JS), verrouillée par les tests jumeaux tests/test_tmdb_map.py et .mjs. Sans TMDB_API_KEY : sortie [skip] code 0, le workflow reste vert. Journaux publics : identifiants opaques et compteurs (titres avec --verbose en local) ; un échec de fetch n'imprime plus le message de requests, qui citait l'URL TMDB. start_date_precision = 'day' écrite seulement si sql/039 est appliquée. NE PAS confondre avec tmdb_sync.py (calendrier de l'onglet Veille)."
+    notes: "Jumeau de anime_tracker_sync pour la source TMDB, décalé de 15 min pour ne pas empiler deux syncs de media_entries sur la même minute. Borné à source in (tmdb_movie, tmdb_tv / tmdb_season). Traduit TMDB dans le contrat AniList à l'ingestion : duplication assumée de cockpit/lib/tmdb.js (un pipeline Python ne peut pas importer un module JS), verrouillée par les tests jumeaux tests/test_tmdb_map.py et .mjs. Sans TMDB_API_KEY : sortie [skip] code 0, le workflow reste vert. Journaux publics : identifiants opaques et compteurs (titres avec --verbose en local) ; un échec de fetch n'imprime plus le message de requests, qui citait l'URL TMDB. start_date_precision = 'day' écrite seulement si sql/039 est appliquée. NE PAS confondre avec tmdb_sync.py (sorties de l'onglet Anime et séries, sans workflow)."
 
   - id: igdb_tracker_sync
     name: "Tracker jeux (IGDB + seed Steam)"
@@ -429,18 +443,19 @@ pipelines:
     workflow_file: ".github/workflows/igdb-tracker-sync.yml"
     health:
       domain: perso
-      # Gaming consomme game_releases depuis ADR-35/36 (rail « À venir »,
-      # acquittement), au même titre que l'encart Jeux du Brief.
+      # Mes jeux consomme game_releases depuis ADR-35/36 (liste « À venir »,
+      # sorties retirées), au même titre que « Prochaines sorties » du Brief.
       panels: [brief, gaming]
       # Volontairement sans sonde de fraîcheur : depuis le 2026-08-14, le front
       # écrit lui aussi game_titles / game_releases / game_franchises (ADR-36)
       # et aucune colonne ne distingue le pipeline de l'utilisateur. Une sonde
-      # serait verte grâce aux écritures du front. L'onglet Santé affiche donc
-      # « fraîcheur inconnue » plutôt qu'un vert qui mentirait.
-      remediation: >-
-        Vérifier les identifiants Twitch/IGDB dans les secrets GitHub — le token
-        IGDB se renouvelle via l'API Twitch et échoue silencieusement si le
-        client secret a tourné.
+      # serait verte grâce aux écritures du front. L'onglet Santé écrit donc
+      # « inconnu » plutôt qu'un vert qui mentirait.
+      remediation: |-
+        Le plus souvent, le secret de l'application Twitch a changé : IGDB s'en sert pour ouvrir sa base.
+        1. Créer un secret sur dev.twitch.tv.
+        2. Le poser dans le secret GitHub TWITCH_CLIENT_SECRET.
+        3. Relancer igdb-tracker-sync.yml.
     script: "pipelines/igdb_tracker_sync.py"
     input_api: "IGDB v4 (TWITCH_CLIENT_ID + TWITCH_CLIENT_SECRET)"
     output_tables:
@@ -460,7 +475,7 @@ pipelines:
     avg_duration_s: 120
     budget_usd: 0
     status: active
-    notes: "Quatre phases — seed (appids Steam traduits en ids IGDB via external_games), refresh des collections watched, diff, durée de jeu (game_time_to_beats, cap 50/run). Depuis le 2026-11-24, la phase C émet `released` quand un titre connu comme à venir (événement announced ou date_announced en base, lu par upcoming_igdb_ids, ou date stockée encore future au run précédent) atteint sa date au jour près : précision `day` seulement (IGDB encode « 2026 » ou « mars » par un jour arbitraire), statut non terminal, jeu non possédé sur Steam, 30 jours au plus après la date (RELEASED_CATCHUP_DAYS). La bascule de statut IGDB ne vaut plus « sorti » que depuis alpha, beta ou early_access, et seulement si la date est atteinte (igdb_map.py::diff_game_events). Si la lecture des annonces échoue, seul le jour même est couvert. N'écrit JAMAIS game_progress, qui appartient à l'utilisateur — sauf via import_wishlist() en ignore_dupes, qui n'écrase jamais un statut déjà posé (voir docstring du script). La colonne game_franchises.bootstrapped_at garantit qu'une franchise peuplée pour la première fois n'émet aucun événement : sans elle le premier run inonderait le Brief de centaines d'annonces pour des jeux sortis il y a dix ans. Elle n'est posée QUE par la phase B, seule à parcourir réellement la collection — le seed Steam et l'import wishlist n'écrivent qu'un titre et ne tamponnent rien. Le run sort en 1 (workflow rouge) si aucun appid Steam ne se traduit en id IGDB ou si toutes les licences surveillées échouent ; la phase D, enrichissement facultatif, est encapsulée et ne fait jamais rougir un run dont A/B/C ont écrit. IGDB limite à 4 req/s (throttle 0.25 s) et refuse le CORS navigateur — la recherche front du lot 2 exigera une Edge Function. Sans les secrets Twitch : sortie [skip] code 0."
+    notes: "Quatre phases : seed (appids Steam traduits en ids IGDB via external_games), refresh des collections watched, diff, durée de jeu (game_time_to_beats, tous les titres sans durée en une requête, 500 au plus). Depuis le 2026-11-24, la phase C émet `released` quand un titre connu comme à venir (événement announced ou date_announced en base, lu par upcoming_igdb_ids, ou date stockée encore future au run précédent) atteint sa date au jour près : précision `day` seulement (IGDB encode « 2026 » ou « mars » par un jour arbitraire), statut non terminal, jeu non possédé sur Steam, 30 jours au plus après la date (RELEASED_CATCHUP_DAYS). La bascule de statut IGDB ne vaut plus « sorti » que depuis alpha, beta ou early_access, et seulement si la date est atteinte (igdb_map.py::diff_game_events). Si la lecture des annonces échoue, seul le jour même est couvert. N'écrit JAMAIS game_progress, qui appartient à l'utilisateur, sauf via import_wishlist() en ignore_dupes, qui n'écrase jamais un statut déjà posé (voir docstring du script). La colonne game_franchises.bootstrapped_at réserve les changements (date, sortie, annulation) aux licences déjà parcourues : à son premier peuplement, une licence n'annonce que ses titres à venir. Elle n'est posée QUE par la phase B, seule à parcourir réellement la collection : le seed Steam et l'import wishlist n'écrivent qu'un titre et ne tamponnent rien. Le run sort en 1 (workflow rouge) si aucun appid Steam ne se traduit en id IGDB alors que la base n'en connaît encore aucun, ou si toutes les licences surveillées échouent ; la phase D, enrichissement facultatif, est encapsulée et ne fait jamais rougir un run dont A/B/C ont écrit. IGDB limite à 4 req/s (throttle 0.25 s) et refuse le CORS navigateur : la recherche de Mes jeux passe par l'Edge Function igdb-proxy (ADR-36). Sans les secrets Twitch : sortie [skip] code 0."
 
   - id: news_sync
     name: "Actualités généralistes RSS"
@@ -473,9 +488,10 @@ pipelines:
       table: news_articles
       date_column: fetch_date
       max_age_hours: 30
-      remediation: >-
-        Un flux RSS actualités est mort ou a changé d'URL : lire le log du run
-        pour identifier lequel.
+      remediation: |-
+        Une source ne répond plus ou a changé d'adresse.
+        1. Ouvrir le dernier passage : son journal la nomme.
+        2. Corriger son adresse dans pipelines/news_sync.py.
     script: "pipelines/news_sync.py"
     input_api: "RSS (Le Monde, Le Figaro, FranceInfo, BFM Paris, BBC World, France 24, RFI…)"
     output_tables:
@@ -496,35 +512,40 @@ pipelines:
     output_tables:
       - daily_picks
       - user_profile          # veille_pref_rules + veille_pref_updated_at
+      - gemini_api_calls
     read_tables:
       - articles
       - article_feedback
       - user_profile
+      - daily_picks           # l'ancienne sélection, remise si l'écriture échoue
     avg_duration_s: 30
     budget_usd: 0
     status: active
     health:
       domain: veille_ia
-      panels: [brief, top]
+      panels: [brief, updates, top, review]
       table: daily_picks
       date_column: created_at
       max_age_hours: 30
-      remediation: >-
-        Dépend des articles du jour : vérifier d'abord daily_digest. Si la veille
-        tourne, relancer veille-picks.yml.
+      remediation: |-
+        Elle choisit parmi les articles du jour : sans eux, elle n'a rien à choisir.
+        1. Vérifier d'abord que la veille IA tourne.
+        2. Si elle tourne, relancer veille-picks.yml.
     notes: >
       Démarre à la fin de chaque run de daily_digest (workflow_run, branche main) depuis le
       2026-11-24 : le cron de 06:30 UTC partait à heure fixe alors que GitHub retardait
       daily_digest de 7 à 9 h. Pas de cron de repli : chaque passage retire une nouvelle
-      sélection et REMPLACE celle du jour (effacée puis réécrite ; l'upsert seul laissait un rang
+      sélection et REMPLACE celle du jour (effacée puis réécrite, avec deux nouveaux essais, puis
+      remise de l'ancienne si la base refuse, ADR-71 ; l'upsert seul laissait un rang
       périmé et levait sur l'unicité (pick_date, article_id) quand deux articles échangeaient
       leur rang), donc le pipeline n'est pas idempotent, et un repli pouvait partir avant
       l'amont pour sortir rouge sur une table vide. Un daily_digest rouge déclenche quand même
       la sélection (son verdict tombe après l'écriture des articles) ; annulé ou sauté, non.
       Nouvelles tentatives Gemini sur 429/5xx (10 puis 30 s) : le 503 du 2026-11-16 avait
       laissé la journée sans sélection. Pipeline SÉPARÉ de
-      main.py délibérément : si la sélection casse, le brief doit continuer — le front retombe
-      alors sur l'ordre de crawl (buildTop, drapeau `picked: false`). Mais « continuer » n'est
+      main.py délibérément : si la sélection casse, le brief doit continuer. Le Brief montre
+      alors les articles que la synthèse résume (buildBriefTop), et le Top la dernière sélection
+      ou, passé deux jours, les derniers arrivés (buildTop, `picked: false`). Mais « continuer » n'est
       pas « se taire » : depuis le 2026-08-21 les DEUX vides sortent en code 1, et se distinguent
       par le message. Table `articles` du jour vide = l'amont est mort, daily_digest n'a rien
       écrit, la sélection ne PEUT pas tourner (c'est le cas resté invisible du 18 au 21 août :
@@ -545,6 +566,7 @@ pipelines:
     input_api: "Gemini 2.5 Flash-Lite"
     output_tables:
       - jp_words
+      - gemini_api_calls
     read_tables:
       - media_franchises
       - jp_words
@@ -558,14 +580,15 @@ pipelines:
       date_column: created_at
       # Pas de max_age_hours : le vocabulaire n'est alimenté qu'à l'ajout d'une
       # franchise. Ne rien écrire pendant des semaines est nominal. On mesure
-      # pour pouvoir dire « rien depuis N jours », jamais pour sanctionner.
-      remediation: >-
-        Vérifier le secret GEMINI_API_KEY dans les secrets GitHub du dépôt,
-        puis relancer jp-vocab-sync.yml.
+      # pour pouvoir dire « Rien de nouveau depuis N jours », jamais pour sanctionner.
+      remediation: |-
+        Le plus souvent, la clé Gemini n'est plus valable.
+        1. Vérifier le secret GitHub GEMINI_API_KEY.
+        2. Relancer jp-vocab-sync.yml.
     notes: >
-      Tourne après anime_tracker_sync (07:30), seul pipeline pouvant faire apparaître de
-      nouvelles franchises. Ne retraite jamais une franchise déjà traitée : les 44 franchises
-      actuelles coûtent 44 appels au premier run, puis zéro. Une franchise SANS mot retenu ne
+      Tourne après les suivis AniList (07:30) et TMDB (07:45). Une franchise n'apparaît que par
+      un ajout dans la Médiathèque, et n'est jamais retraitée une fois ses mots trouvés : un
+      appel chacune, puis zéro. Une franchise SANS mot retenu ne
       coûte plus un appel par jour (constaté jusqu'au 2026-11-21) : titre sans kanji ni hiragana
       écarté sans appel, franchise ajoutée depuis plus de 2 jours retentée une fois par semaine
       (jour tiré de son uuid, rien de stocké, aucune migration). Borné à media_type=anime — un
@@ -587,11 +610,12 @@ pipelines:
       domain: socle
       panels: []
       impact: >-
-        Les états affichés partout ailleurs gèlent sur leur dernier verdict connu :
-        un « tout va bien » périmé est pire que pas de verdict du tout.
-      remediation: >-
-        Ouvrir le dernier run : le plus souvent, un GITHUB_TOKEN expiré ou un
-        SUPABASE_SERVICE_KEY tourné.
+        Sans lui, le Brief et les onglets gardent le dernier état connu, même faux.
+      remediation: |-
+        Sans lui, l'état des autres collectes n'est plus sûr.
+        1. Ouvrir le dernier passage et lire son erreur.
+        2. Si elle parle de Supabase, vérifier le secret GitHub SUPABASE_SERVICE_KEY.
+        3. Relancer pipeline-health.yml.
     script: "pipelines/pipeline_health.py"
     input_api: "API GitHub Actions (lecture des conclusions de run)"
     output_tables:
@@ -621,17 +645,19 @@ pipelines:
     # DECISIVE_CONCLUSIONS et chaque run rapporte le verdict du précédent, si bien
     # qu'un échec isolé finit par sortir. La panne DÉFINITIVE (token expiré, plus
     # aucun run) ne laisse personne pour l'écrire : c'est le front qui la voit, en
-    # comparant pipeline_health.checked_at à l'heure courante — cf.
-    # PipelineHealthBanner, et l'onglet Santé qui en fait une ligne visible.
+    # comparant pipeline_health.checked_at à l'heure courante (bannerModel, dans
+    # lib/sante-view.js) : « Surveillance à l'arrêt » dans le Brief et les onglets,
+    # « Le contrôle est arrêté » dans Santé.
     notes: >-
       Tourne à 09:00 UTC, après le dernier cron planifié du matin (igdb_tracker_sync,
       08:30), donc en principe sur un état stabilisé ; GitHub retardant les crons de
       plusieurs heures, une brique lancée après le contrôle n'est jugée que le
       lendemain. Sort en code 0 même quand des pipelines sont dégradés : il rapporte
-      l'état, il ne le subit pas. Depuis le 2026-08-17 (ADR-38) il tient aussi à jour
-      UNE issue GitHub « [pipelines] Pipelines dégradés » — corps réécrit à chaque
-      passage (le cron est quotidien, commenter ferait 365 notifications/an), fermée
-      automatiquement au retour au vert. C'est le seul canal qui voit les DEUX cas :
+      l'état, il ne le subit pas. Si GitHub ne répond pas après trois essais, il
+      s'arrête en rouge sans rien écrire (ADR-71). Depuis le 2026-08-17 (ADR-38) il tient
+      aussi à jour UNE issue GitHub « [pipelines] Pipelines dégradés » : corps réécrit à
+      chaque passage, commentaire (la seule chose qui notifie) quand la liste change
+      (ADR-45), fermeture automatique quand elle se vide. C'est le seul canal qui voit les DEUX cas :
       un hook `if: failure()` ne verrait pas un pipeline `stale`, c'est-à-dire vert
       mais n'écrivant rien — la panne exacte qui s'est cachée cinq semaines.
       Requiert `issues: write` : les permissions par défaut du dépôt sont `read`.
@@ -645,7 +671,7 @@ pipelines:
     input_api: "PostgREST (service key) — aucun appel externe"
     output_tables: []
     # Même liste que pipelines/backup_supabase.py::TABLES (et que l'export
-    # « Mes données, chez moi » de l'onglet Santé).
+    # « Copie de tes données » de l'onglet Santé).
     read_tables:
       - jobs
       - job_scans
@@ -714,8 +740,8 @@ pipelines:
     avg_duration_s: 30
     budget_usd: 0
     # En pause tant que le secret BACKUP_PASSPHRASE n'existe pas : le workflow
-    # est désactivé exprès (ADR-68). En `active`, la brique passait `stale`
-    # chaque jour et le Brief l'annonçait comme une « source figée ».
+    # est désactivé exprès (ADR-68). En `active`, la brique serait `stale` tous
+    # les jours et le Brief la rangerait parmi ses sources en panne ou à l'arrêt.
     status: paused
     # Bloc `health` sans sonde de fraîcheur : ce pipeline n'écrit aucune table,
     # sa sortie est un artefact de run (ADR-37). C'est le troisième cas du
@@ -735,15 +761,15 @@ pipelines:
         workflow désactivé en attendant le secret BACKUP_PASSPHRASE : ses
         anciennes archives partaient en clair sur un dépôt public (ADR-68).
       impact: >-
-        Aucune surface ne le montre. Les saisies que rien ne sait refabriquer
+        Aucun onglet ne le montre. Les saisies que rien ne sait refabriquer
         (offres et candidatures, profil, idées, notes, progression média, chiffres
-        de la chaîne) n'ont plus de copie automatique. L'export « Mes données,
-        chez moi » de cet onglet en fait une à la main.
-      remediation: >-
-        Si le workflow est désactivé : poser le secret BACKUP_PASSPHRASE (au moins
-        20 caractères, cf. docs/secrets.md), le réactiver dans l'onglet Actions,
-        puis le lancer à la main. S'il tourne et échoue : ouvrir le dernier run,
-        le script sort en code 1 dès qu'une table manque ou que le total est vide.
+        de la chaîne) n'ont plus de copie automatique. « Copie de tes
+        données », dans cet onglet, en fait une à la main.
+      remediation: |-
+        Il lui faut une phrase secrète, qui chiffre la copie.
+        1. Choisir une phrase d'au moins 20 caractères et la garder hors du dépôt.
+        2. La poser dans le secret GitHub BACKUP_PASSPHRASE.
+        3. Réactiver la sauvegarde dans l'onglet Actions de GitHub, puis relancer backup-supabase.yml.
     notes: >-
       Périmètre : les données qu'aucun pipeline ne sait refabriquer À L'IDENTIQUE.
       Le critère a été élargi le 2026-08-21 : il ne suffit pas de demander « qui produit
@@ -768,9 +794,10 @@ pipelines:
       Transport PostgREST et non pg_dump, faute de mot de passe Postgres dans les secrets.
       ADR-37, élargi par ADR-45, chiffré le 2026-11-24.
 
-# Routines Claude Code distantes (claude.ai, hors GitHub Actions) — listées pour
-# la vue d'ensemble, NON incluses dans la timeline crons côté UI (le renderer ne
-# lit que `pipelines:`). Sandbox cloud Anthropic, planifiées via le skill `schedule`.
+# Routines Claude Code distantes (claude.ai, hors GitHub Actions), dans le sandbox
+# cloud d'Anthropic, planifiées via le skill `schedule`. Surveillées comme le reste si
+# elles ont un bloc `health`, et présentes dans « Horaires des collectes », qui relit
+# leur heure dans `trigger` : « cron … » ou « entre HH:MM et HH:MM UTC ».
 external_routines:
   - id: jobs_radar_routine
     name: "Jobs Radar (JSearch + Sonnet, routine distante)"
@@ -795,12 +822,12 @@ external_routines:
       # Cron lun/mer/ven : le plus grand trou nominal est vendredi→lundi, soit
       # ~72 h. 96 h laisse une marge d'un run raté sans crier au loup.
       max_age_hours: 96
-      remediation: >-
-        Lire job_scans.tendances->'fetch' (codes HTTP, quota restant) : le quota
-        JSearch est de 200 req/mois ; sa date de reset se lit dans l en-tête
-        X-RateLimit-Requests-Reset, elle ne se devine pas (ADR-50). Puis vérifier la
-        routine trig_01JtTsMm27eTAGxR5po5KmMQ sur claude.ai.
-    notes: "Remplace la routine Cowork LinkedIn (ADR-19). 11 requêtes validées (5 IA + 2 EM/delivery, ADR-22 ; requête complète sans suffixe 'in France', ADR-21), dédup logique (employeur+titre normalisé, fallback linkedin_job_id=id JSearch ; ADR-25), scoring rubric /10 + skills on_cv + salaire. v2.1 (ADR-20) : filtre FULLTIME pré-scoring, skills depuis job_highlights, colonne is_remote, logo employeur. v2.2 (ADR-21) : requêtes réorientées IA + job_pref_rules de l'utilisateur ; JSearch 403 en cloud (IP datacenter) → fetch local de secours. v2.3 (ADR-22) : Engagement/Delivery Manager = rôle cible (scope tech/IA, exclusion conseil/ESN maintenue), valeur role_category 'em'. v2.4 (ADR-25) : dédup logique (employeur+titre) anti-doublons-syndiqués + sélection d'URL durable (apply_options.is_direct → ATS/officiel → linkedin, rejet des endpoints jsearch.p.rapidapi.com), tracé dans intel.link_source. v2.5 (ADR-26) : ÉTAPE 6 vieillissement = auto-archive des leads 'new' non revus >30j (annonce fermée), gardé contre les échecs de fetch (total_fetche>0), jamais applied/snoozed/décisions user. v2.6 (ADR-27) : fréquence ramenée à 3×/sem (lun/mer/ven) pour tenir sous le quota JSearch 200/mois (4×/sem ≈191 saturait → 429 le 2026-06-26, raw_count 110→0). v2.7 (ADR-31) : 2e panne quota (10→27/07, 3 semaines à raw_count 0, non détectée) → santé du fetch journalisée dans job_scans.tendances->'fetch' (une panne n'est plus indiscernable d'un jour calme), discipline quota (zéro retry, arrêt sur 429, lecture de X-RateLimit dès la 1re requête), 8 requêtes/run en socle+rotation A/B/C par jour_de_l_année mod 3 (couverture 14 requêtes distinctes contre 11, conso ≈104/mois), ÉTAPE 6 comptée en scans réussis et non en jours calendaires (la panne aurait auto-archivé 38 leads vivants), ÉTAPE 7 recalibrage hebdo de user_profile.job_pref_observed (lundi, seuil ≥3 nouveaux verdicts ; job_pref_rules jamais touché), intel.source_query pour mesurer le rendement par requête, intel.link_source reverrouillé sur son vocabulaire fermé. v2.8 (ADR-32, migration sql/026) : fin des offres mortes qui ressortent — la dédup passe par la colonne générée indexée jobs.logical_key (fonction IMMUTABLE jobs_logical_key, source unique partagée avec le trigger) et n'a PLUS de fenêtre temporelle (les 45j rataient Postman d'un jour) ; le trigger jobs_inherit_user_status hérite closed_at sans péremption et applied, et exclut les auto-archivages via le marqueur user_notes ; la routine ne recalcule plus la clé et ne ressuscite jamais une offre déjà jugée. v2.9 (ADR-33) : la calibration tournait (27/27 offres avec clé calibrage) mais ne mordait pas — un TPM Défense chez Cohere portait « résonne avec rejet Mistral TPM. Score ajusté » et sortait à 8.0 en new. user_profile.job_pref_observed devient une TABLE DE PÉNALITÉS CHIFFRÉES dérivée des 17 verdicts (tous commentés), avec VETO sur expertise verticale absente ; l'ÉTAPE 3 l'applique en cumulant et doit nommer chaque montant dans rubric_justif.calibrage ; l'ÉTAPE 7 doit préserver ce format. Intel warm + reco CV abandonnés. Clé RapidAPI inline dans le prompt (pas un secret GitHub). v3.0 (ADR-50) : le pilotage cesse d etre une exception toleree. Mesure sur 60j : pgm 91 offres → 12 new, em 63 → 3, pjm 30 → 0, alimentes par Safran/Capgemini/Wavestone/Accenture/MBDA (zero licorne, zero GAFAM). Deux causes traitees separement — sourcing (le suffixe 'in France' ramene des employeurs nationaux : senior program manager in France = 0 retenue sur 10, la variante Paris ramene Criteo/Databricks/Parloa) et rubric (l IA au coeur etait exigee sur score_sector). Passage a 10 req/run (socle 6 + rotation 4), 18 requetes distinctes contre 14, les 8 nouvelles validees contre JSearch le 2026-08-27 avant ecriture. Scoring : deux rangs de roles cibles (le pilotage en boite tech desirable devient premier rang), definition ecrite de 'boite tech desirable' dans job_pref_rules (anti-critere prestation intellectuelle + 2 criteres sur 4 + liste d ancrage), bonus +1.5 non cumulable avec le +1.0 de job_pref_observed, plafond 6.9 pour un pilotage sans angle IA (visible, jamais hot lead), score_seniority sur DEUX compteurs d experience (pilotage, produit ; valeurs dans job_pref_rules, pas dans le depot) a chiffrer dans rubric_justif.seniority, penalite TPM relue sur la substance et non sur le titre. Aucun re-scoring retroactif : jobs ne stocke pas la description de l annonce. Doc : docs/cowork-routines/jobs-radar.md."
+      remediation: |-
+        Le plus souvent, les 200 recherches gratuites du mois sont épuisées.
+        1. Ouvrir la routine Jobs Radar sur claude.ai et lire son dernier passage.
+        2. S'il parle de quota, attendre la date de retour qu'il donne.
+        3. Sinon, vérifier que Supabase y est toujours branché, puis la relancer.
+    notes: "Remplace la routine Cowork LinkedIn (ADR-19). 10 requêtes par run, prises parmi 18 validées (6 de socle, 4 en rotation, ADR-50), dédup logique (employeur+titre normalisé, fallback linkedin_job_id=id JSearch ; ADR-25), scoring rubric /10 + skills on_cv + salaire. v2.1 (ADR-20) : filtre FULLTIME pré-scoring, skills depuis job_highlights, colonne is_remote, logo employeur. v2.2 (ADR-21) : requêtes réorientées IA + job_pref_rules de l'utilisateur ; JSearch 403 en cloud (IP datacenter) → fetch local de secours. v2.3 (ADR-22) : Engagement/Delivery Manager = rôle cible (scope tech/IA, exclusion conseil/ESN maintenue), valeur role_category 'em'. v2.4 (ADR-25) : dédup logique (employeur+titre) anti-doublons-syndiqués + sélection d'URL durable (apply_options.is_direct → ATS/officiel → linkedin, rejet des endpoints jsearch.p.rapidapi.com), tracé dans intel.link_source. v2.5 (ADR-26) : ÉTAPE 6 vieillissement = auto-archive des leads 'new' non revus >30j (annonce fermée), gardé contre les échecs de fetch (total_fetche>0), jamais applied/snoozed/décisions user. v2.6 (ADR-27) : fréquence ramenée à 3×/sem (lun/mer/ven) pour tenir sous le quota JSearch 200/mois (4×/sem ≈191 saturait → 429 le 2026-06-26, raw_count 110→0). v2.7 (ADR-31) : 2e panne quota (10→27/07, 3 semaines à raw_count 0, non détectée) → santé du fetch journalisée dans job_scans.tendances->'fetch' (une panne n'est plus indiscernable d'un jour calme), discipline quota (zéro retry, arrêt sur 429, lecture de X-RateLimit dès la 1re requête), 8 requêtes/run en socle+rotation A/B/C par jour_de_l_année mod 3 (couverture 14 requêtes distinctes contre 11, conso ≈104/mois), ÉTAPE 6 comptée en scans réussis et non en jours calendaires (la panne aurait auto-archivé des leads vivants), ÉTAPE 7 recalibrage hebdo de user_profile.job_pref_observed (lundi, seuil ≥3 nouveaux verdicts ; job_pref_rules jamais touché), intel.source_query pour mesurer le rendement par requête, intel.link_source reverrouillé sur son vocabulaire fermé. v2.8 (ADR-32, migration sql/026) : fin des offres mortes qui ressortent : la dédup passe par la colonne générée indexée jobs.logical_key (fonction IMMUTABLE jobs_logical_key, source unique partagée avec le trigger) et n'a PLUS de fenêtre temporelle (45 jours rataient une offre d'un jour) ; le trigger jobs_inherit_user_status hérite closed_at sans péremption et applied, et exclut les auto-archivages via le marqueur user_notes ; la routine ne recalcule plus la clé et ne ressuscite jamais une offre déjà jugée. v2.9 (ADR-33) : la calibration tournait mais ne mordait pas : une offre proche d'un rejet portait « Score ajusté » et sortait quand même en tête. user_profile.job_pref_observed devient une TABLE DE PÉNALITÉS CHIFFRÉES dérivée des verdicts commentés, avec VETO sur expertise verticale absente ; l'ÉTAPE 3 l'applique en cumulant et doit nommer chaque montant dans rubric_justif.calibrage ; l'ÉTAPE 7 doit préserver ce format. Intel warm + reco CV abandonnés. Clé RapidAPI inline dans le prompt (pas un secret GitHub). v3.0 (ADR-50) : le pilotage cesse d etre une exception toleree. Mesure sur 60j : presque toutes les offres de pilotage etaient ecartees, car venues de grands groupes nationaux et du conseil. Deux causes traitees separement : sourcing (le suffixe 'in France' ramene des employeurs nationaux, la variante Paris des boites tech) et rubric (l IA au coeur etait exigee sur score_sector). Passage a 10 req/run (socle 6 + rotation 4), 18 requetes distinctes contre 14, les 8 nouvelles validees contre JSearch le 2026-08-27 avant ecriture. Scoring : deux rangs de roles cibles (le pilotage en boite tech desirable devient premier rang), definition ecrite de 'boite tech desirable' dans job_pref_rules (anti-critere prestation intellectuelle + 2 criteres sur 4 + liste d ancrage), bonus +1.5 non cumulable avec le +1.0 de job_pref_observed, plafond 6.9 pour un pilotage sans angle IA (visible, jamais hot lead), score_seniority sur DEUX compteurs d experience (pilotage, produit ; valeurs dans job_pref_rules, pas dans le depot) a chiffrer dans rubric_justif.seniority, penalite TPM relue sur la substance et non sur le titre. Aucun re-scoring retroactif : jobs ne stocke pas la description de l annonce. Doc : docs/cowork-routines/jobs-radar.md."
 
   - id: daily_mirror_routine
     name: "Miroir du soir (routine distante)"
@@ -813,6 +840,7 @@ external_routines:
       - usage_events
       - articles
       - business_ideas
+      - weekly_challenges    # jointe à `challenge_completed`, qui n'est plus émis
       - daily_briefs
       - strava_activities
       - withings_measurements
@@ -831,8 +859,9 @@ external_routines:
       # Un passage par jour : 36 h laisse passer le retard du jour, pas un soir
       # sauté (constaté le 2026-11-14).
       max_age_hours: 36
-      remediation: >-
-        Ouvrir la routine « Miroir du soir » sur claude.ai : dernier passage, et
-        connecteur Supabase toujours branché. La relancer à la main pour le soir
-        même ; le prompt est dans docs/cowork-routines/daily-mirror.md.
+      remediation: |-
+        Le plus souvent, la routine a perdu sa connexion à Supabase.
+        1. Ouvrir la routine Miroir du soir sur claude.ai et lire son dernier passage.
+        2. Rebrancher Supabase s'il le demande.
+        3. La relancer pour le soir même. Son texte est dans docs/cowork-routines/daily-mirror.md.
     notes: "Récap réflexif du soir, une ligne par jour dans daily_mirror (UPSERT sur mirror_date). Routine Cowork en mode remote (sandbox cloud), prompt v1 dans docs/cowork-routines/daily-mirror.md. Jugée sur la seule fraîcheur de generated_at, comme Jobs Radar : aucun run GitHub à interroger."

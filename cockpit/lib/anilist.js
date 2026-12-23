@@ -1,5 +1,5 @@
 // cockpit/lib/anilist.js
-// Client AniList GraphQL (recherche + walk franchise) — SANS clé API.
+// Client AniList GraphQL (recherche, et parcours d'une licence), sans clé API.
 // Script classique compatible Babel standalone : expose window.anilist.
 // Guard module.exports => testable sous node (tests/test_franchise_walk.mjs).
 //
@@ -107,11 +107,11 @@
     relations { edges { relationType node { id type format } } }`;
   // La recherche est bornée par type (on cherche « des animes » ou « des mangas »),
   // le batch ne l'est PAS : les ids AniList sont uniques entre ANIME et MANGA
-  // (Media(id:30642, type:ANIME) -> Not Found, vérifié le 2026-08-21), donc un
+  // (Media(id:30642, type:ANIME) -> Not Found), donc un
   // même appel rafraîchit les deux et fetchFranchiseLive marche pour les deux
   // sans changer de signature.
   const SEARCH_QUERY = (type) =>
-    `query($q:String){Page(page:1,perPage:12){media(search:$q,type:${type},sort:SEARCH_MATCH){${MEDIA_FIELDS}}}}`;
+    `query($q:String){Page(page:1,perPage:12){media(search:$q,type:${type},isAdult:false,sort:SEARCH_MATCH){${MEDIA_FIELDS}}}}`;
   const BATCH_QUERY = `query($ids:[Int]){Page(page:1,perPage:25){media(id_in:$ids){${MEDIA_FIELDS}}}}`;
 
   // File d'attente : 1 requête / 700 ms mini, retry x2 sur 429 (Retry-After).
@@ -184,13 +184,9 @@
       if (!edges) continue;
       m.relations.edges = edges.filter((edge) => {
         const target = mediaById[(edge.node || {}).id];
-        // On élague les TOMBSTONES, pas les types. `type === "ANIME"` était un
-        // proxy pour « média réel » du temps où tout était de l'anime : il
-        // supprimait de fait chaque arête manga→manga, réduisant toute
-        // franchise manga à son seul ancrage — et prune tourne AVANT
-        // buildFranchise, donc en silence. L'enum MediaType d'AniList ne
-        // connaît que ANIME et MANGA ; « OTHER » n'est écrit que par le
-        // tombstone de fetchFranchiseLive.
+        // Seuls les médias disparus partent : « OTHER » n'est écrit que par
+        // fetchFranchiseLive, AniList ne connaît que ANIME et MANGA. Filtrer sur
+        // ANIME réduirait une licence de mangas à son premier titre.
         return !target || target.type !== "OTHER";
       });
     }
@@ -278,8 +274,8 @@
           ? (m.volumes != null ? m.volumes : null)
           : (m.episodes != null ? m.episodes : (m.format === "MOVIE" ? 1 : null)),
         // Durée d'UN épisode (ou du film). Alimente le filtrage par budget de
-        // pickTonight(). null si AniList ne la connaît pas — jamais 0, qui
-        // ferait passer l'entrée pour instantanée.
+        // pickTonight(). null si AniList ne la connaît pas, jamais 0, qui ferait
+        // passer l'entrée pour instantanée.
         runtime_minutes: m.duration != null ? m.duration : null,
         start_date: fuzzyDate(m.startDate),
         end_date: fuzzyDate(m.endDate),
@@ -349,7 +345,8 @@
   const STREAM_QUERY = "query($ids:[Int]){Page(page:1,perPage:25){media(id_in:$ids){"
     + "id streamingEpisodes{title url site} externalLinks{url site type isDisabled}}}}";
   const WATCH_KEY = "mdt.watch.anilist.v1";
-  const WATCH_TTL_MS = 24 * 3600 * 1000;
+  const WATCH_TTL_MS = 24 * 3600 * 1000;       // au-delà, on redemande
+  const WATCH_KEEP_MS = 90 * WATCH_TTL_MS;     // au-delà, on oublie
 
   function readWatchCache() {
     try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "{}") || {}; } catch (_) { return {}; }
@@ -358,9 +355,17 @@
     try { localStorage.setItem(WATCH_KEY, JSON.stringify(c)); } catch (_) { /* quota, mode privé */ }
   }
 
+  // Les derniers liens connus, même anciens : de quoi montrer le bouton tout de
+  // suite, le temps de redemander, ou quand AniList ne répond pas.
+  function knownStreaming(ids) {
+    const cache = readWatchCache(), out = {};
+    for (const id of ids || []) if (cache[id]) out[id] = cache[id].media;
+    return out;
+  }
+
   // { [id]: forme réduite } pour les ids demandés. Une fiche sans service
   // joignable est mise en cache aussi (vide) : on ne la redemande pas à chaque
-  // rendu. Échec réseau : on rend ce qu'on a, sans rien mettre en cache.
+  // rendu. Échec réseau : les derniers liens connus, sans rien mettre en cache.
   async function fetchStreamingInfo(ids) {
     const now = Date.now();
     const cache = readWatchCache();
@@ -379,9 +384,9 @@
         for (const m of (data.Page && data.Page.media) || []) fresh[m.id] = compactStreaming(m);
       }
     } catch (_) {
-      return out;   // AniList muet : le bouton reste masqué, rien n'est mis en cache
+      return Object.assign(knownStreaming(missing), out);
     }
-    for (const id of Object.keys(cache)) if (now - cache[id].at >= WATCH_TTL_MS) delete cache[id];
+    for (const id of Object.keys(cache)) if (now - cache[id].at >= WATCH_KEEP_MS) delete cache[id];
     for (const id of missing) {
       const media = fresh[id] || { streamingEpisodes: [], externalLinks: [] };
       cache[id] = { at: now, media };
@@ -393,7 +398,7 @@
 
   const api = { chainIds, missingIds, buildFranchise, gql, searchAnime, searchManga,
     fetchFranchiseLive, pruneDanglingEdges, fuzzyDate, fuzzyPrecision, toFranchiseRow, toEntryRows,
-    pickStreamingLink, compactStreaming, fetchStreamingInfo, safeUrl };
+    pickStreamingLink, compactStreaming, knownStreaming, fetchStreamingInfo, safeUrl };
   if (typeof window !== "undefined") window.anilist = Object.assign(window.anilist || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

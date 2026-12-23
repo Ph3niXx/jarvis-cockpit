@@ -1,110 +1,107 @@
 # Top du jour
 
-> Magazine éditorial : les 3 articles du jour présentés en hero + side cards, filtrables par section et exportables en markdown.
+> La sélection de la veille en version à lire : pourquoi chaque article a été choisi, son résumé, et le vote qui règle les suivantes.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Prolongement du Brief pour qui veut plus que les 3 incontournables de la home et souhaite : (1) les relire dans une vue typo magazine, (2) filtrer par section (LLMs, Agents, Régulation…), (3) exporter la sélection en markdown (copie presse-papier) pour Slack / notes. Le panel est Tier 1 (data pré-chargée au boot, aucun fetch propre).
+Le Brief donne les titres de la sélection ; ici, on la lit. Trois articles par jour au plus, retenus d'après le profil, les votes passés et les articles du jour. L'onglet répond à une question : qu'est-ce qui vaut la peine d'être lu, et pourquoi moi ? Toute date vient de la donnée : le matin, on lit la sélection d'hier et le titre le dit. Quand il n'y a pas de sélection récente, l'onglet le dit aussi, et ne montre les derniers articles arrivés que pour ce qu'ils sont.
 
 ## Parcours utilisateur
-1. Clic sidebar "Top du jour", raccourci "Lire les 3 incontournables" depuis le Brief, ou raccourci clavier Ctrl/Cmd+8.
-2. La vue apparaît immédiatement — les articles du jour sont déjà en mémoire.
-3. Lecture du titre éditorial "Les N lectures incontournables, triées par impact métier" et de sa sous-ligne explicative.
-4. Clic sur une pill de section pour filtrer le top (LLMs / Agents / Régulation…) — chaque pill affiche son compteur d'articles.
-5. Layout magazine : carte 01 en hero à gauche, cartes 02 et 03 en secondaires à droite. Clic sur une carte pour ouvrir l'article en onglet externe (marqué lu automatiquement).
-6. Parcours de la suite du classement en liste dense quand il y a plus de trois articles disponibles.
-7. Clic sur "Exporter" pour copier la sélection formatée en markdown dans le presse-papiers — feedback "Copié !" pendant environ deux secondes, prêt à coller dans Slack ou un carnet de notes.
+1. Ouvre « Top » depuis la navigation, la recherche rapide, Ctrl+8, ou le Brief tant que la sélection du jour n'est pas arrivée. Le titre dit de quand date la sélection : « La sélection du jour », « d'hier », « de vendredi ».
+2. Lit la ligne sous le titre : ce qu'il reste à lire, puis l'état de la sélection du jour si elle manque : elle n'est pas encore arrivée, n'a pas pu être lue, ou a échoué, avec l'heure.
+3. Lit le premier article, le plus grand : le motif du choix, les gestes, puis le résumé entier, en retrait. Les autres suivent, en dessous ou à côté selon la place.
+4. Clique le titre ou « Lire l'article » : l'article s'ouvre dans un nouvel onglet et passe en lu. « Marquer lu » le fait sans ouvrir ; le même bouton remet à lire.
+5. Donne un pouce haut ou un pouce bas. Le pouce bas demande pourquoi.
+6. Une fois tout lu, « Faire la revue » devient l'action principale, avec le nombre d'articles encore à voir. Elle monte alors dans l'en-tête, ou à la visite suivante sur une seule colonne. « Copier la sélection » en donne une version datée, prête à coller.
+7. Sans sélection récente, trouve « Faire la revue » dans l'en-tête dès l'ouverture, et dessous les derniers articles arrivés.
+8. Dans « Les jours d'avant », choisit un jour : sa sélection prend la place de la fiche, et celle du moment rejoint la liste, où on la retrouve. Sur une seule colonne, le jour s'ouvre par-dessus, et le geste retour ramène à la sélection du moment.
 
 ## Fonctionnalités
-- **Titre daté** : en tête de page, la mention "Top du jour · semaine S… · date du jour en toutes lettres" pour situer la sélection en un coup d'œil.
-- **Filtre par section** : une barre de pills (Tous / LLMs / Agents / Régulation…) générée automatiquement à partir des sections présentes, avec le nombre d'articles inscrit sur chaque pill.
-- **Sélection motivée, pas classement** : les articles retenus le sont par une sélection quotidienne qui lit le profil, les règles apprises des votes passés et les articles du jour. Chaque article porte **le motif pour lequel il a été retenu pour cette personne**, affiché avant le résumé — pas un résumé de plus. Quand la sélection n'a pas tourné, l'onglet le dit et n'affiche que les derniers articles récupérés, sans prétendre les avoir triés.
-- **Fin du score inventé** : l'écran affichait auparavant un « score sur 100 · impact » et une barre de progression remplie en conséquence, sous un sous-titre annonçant un calcul « sur la pertinence pour ton rôle, la fraîcheur et la convergence de signaux entre sources ». Aucun de ces calculs n'existait : la valeur était dérivée du rang dans la liste, soit 94, 88 puis 82, toujours. Remplacé par le niveau de confiance réel de la sélection, affiché seulement quand il existe.
-- **Layout magazine 1-2-3** : le premier article en grande carte hero, les deuxième et troisième en cartes secondaires plus compactes à droite.
-- **Suite du classement** : liste dense (rang, source, titre, section, date) en dessous pour parcourir les articles suivants quand il y en a plus de trois.
-- **Export markdown** : un bouton qui copie la sélection du jour au format markdown dans le presse-papiers (titre daté + liste de liens), prêt à coller dans Slack ou un carnet de notes, avec un feedback "Copié !" visuel.
-- **Message vide** : quand un filtre ne retourne aucun article, un message explicite invite à élargir la sélection.
-- **Tag temps de lecture** : sur chaque carte (hero + side), un petit badge mono "X min" estime le temps de lecture à 230 mots/minute (titre + résumé), pour permettre de doser une session matinale en un coup d'œil.
+- **Titre et ligne d'état** : le jour de la sélection dans le titre, le nombre d'articles à lire dessous. Si le choix du jour a échoué, la ligne le dit avec l'heure, et le bandeau des sources en panne ne le répète pas. Une sélection arrivée depuis le démarrage du cockpit s'affiche à l'ouverture de l'onglet.
+- **Articles motivés** : chacun porte la raison pour laquelle il a été retenu, puis son résumé débarrassé de ce qui vient du flux (en-tête, renvoi, titre répété). Un résumé coupé finit sur une phrase entière, sinon sur « … ».
+- **Gestes sous le motif** : ouvrir et marquer lu d'un côté, voter au bout de la ligne, comme dans le Brief. Sur le téléphone fermé, on décide du premier article sans défiler.
+- **Notes d'une version** : quand la sélection retient une nouvelle version d'un outil, ses notes se lisent en liste, et le bouton dit « Lire les notes ».
+- **Choix moins sûr** : une étiquette le dit quand la sélection n'était pas sûre d'elle. Rien n'est affiché quand elle l'était.
+- **Articles à côté** : sur le Duo ouvert en paysage et sur ordinateur, la liste des articles de la sélection, avec ce qui est lu et le pouce donné. Celui qu'on lit y est marqué ; un clic y mène. Sur un très grand écran, ils sont tous en vue ensemble et la liste laisse sa place aux jours d'avant.
+- **Lu et à lire** : ouvrir un article le marque lu, partout dans le cockpit. Un article lu s'éteint ; « Marquer non lu » annule le geste, à l'endroit où il a été fait. Un article gardé, ou devenu une idée, le reste quand on l'ouvre ; remis à lire, il quitte les gardés, et « Annuler » l'y remet.
+- **Vote** : pouce haut ou pouce bas, avec quatre motifs de rejet (déjà vu, pas mon sujet, trop superficiel, rien à en tirer). Il règle les sélections suivantes. S'il n'est pas enregistré, l'écran le dit et le bouton revient à son état.
+- **Les jours d'avant** : une dizaine de sélections passées, avec leur premier titre et ce qui en a été lu.
+- **Plier le téléphone** : la lecture reprend au même paragraphe, pour un jour passé aussi. Quitté puis rouvert dans les dix minutes, l'onglet montre encore ce jour.
+- **Copie** : la sélection affichée, avec sa date, titres, motifs, résumés et liens, dans le presse-papiers. Sans sélection récente, « Copier la liste » prend les derniers articles arrivés.
+- **Sans sélection récente** : le titre dit depuis quand (« Aucune sélection depuis vendredi »), la ligne dit si la suite a échoué, « Faire la revue » est l'action de l'écran, et la fiche liste les douze derniers articles arrivés, du plus récent au plus ancien, sans classement. Un très grand écran montre aussi la première phrase de leur résumé.
 
-## Front — structure UI
-Fichier : [cockpit/panel-top.jsx](cockpit/panel-top.jsx) — 183 lignes, monté par [app.jsx:366](cockpit/app.jsx:366).
+## Front : structure UI
+Fichiers : [cockpit/panel-top.jsx](../../cockpit/panel-top.jsx), [cockpit/styles-top.css](../../cockpit/styles-top.css). Pièces du kit : [design-system.md](../architecture/design-system.md).
 
-Structure DOM :
-- `.panel-page` (wrapper)
-- `.panel-hero` — eyebrow + h1 + sub
-- `.panel-toolbar` — label + `.panel-toolbar-group` (pills filtre) + export button aligné à droite via `margin-left: auto`
-- `.top-list-wrap`
-  - `.top-list-feat` — conteneur flex/grid
-    - `.top-feat-main` (feat1) — rank 01 + meta + titre + summary + score + CTA
-    - `.top-feat-side` × 2 (feat2, feat3) — layout plus compact
-  - `.top-rest-title` + `.top-rest-list` — activés seulement si `rest.length > 0`
+| Bande | Matière | Contenu |
+|---|---|---|
+| `.top-head` | tôle | `Head` : titre daté, ligne d'état, alerte des sources en panne posée par la coque |
+| `.top-read` | fiche | `.top-articles` : un `<article>` par choix (`.is-lead` pour le premier, `.is-read`), avec le motif, `.top-acts` (lien, `.top-check` pour marquer lu, vote au bout de la ligne), le résumé ou les notes (`.top-text`) ; puis `.top-after` (revue, copie). Sans sélection : la liste des derniers arrivés (`.top-latest`) |
+| `.top-days` | tôle | `Strips` des articles de la sélection (`.top-parts`), celui qu'on lit rejoint la fiche ; puis « Les jours d'avant » (« Les autres jours » quand un jour passé est affiché) |
 
-Pas d'id HTML stable. Route id = `"top"`, URL hash `#top`, panel Tier 1.
+- Une colonne sous 800 px : en-tête, sélection, jours. `.top-parts` est alors masqué, les articles sont juste au-dessus ; un jour passé s'ouvre dans un `Sheet` pleine hauteur, que `UI.useCarried` remplit avec la fiche elle-même.
+- Dès 800 px : la tôle à gauche, la fiche à droite avec son propre défilement, et la revue dans l'en-tête une fois tout lu. Sous 800 px, elle n'y entre qu'à la visite suivante (`.top-late`) et quitte alors le bas de la fiche : rien ne se décale sous le doigt, rien n'est écrit deux fois. Sans sélection récente, elle est dans l'en-tête à toutes les largeurs.
+- Les articles 2 et 3 sont côte à côte entre 620 et 799 px et dès 1 080 px ; dès 1 500 px ils passent à droite du premier, et `.top-parts`, qui répéterait leurs titres, est masqué.
+- `.is-bare` : aucun jour à lister, la fiche va jusqu'au bas de la fenêtre.
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelTop({ data, onNavigate })` | Composant racine — lit `data.top` | [panel-top.jsx:44](cockpit/panel-top.jsx:44) |
-| `isoWeekTop(d)` | Numéro de semaine ISO 8601 local pour l'eyebrow | [panel-top.jsx:4](cockpit/panel-top.jsx:4) |
-| `openArticleTop(t)` | Ouvre `t._url` en `_blank` + marque lu dans `localStorage.read-articles` | [panel-top.jsx:12](cockpit/panel-top.jsx:12) |
-| `exportTopAsMarkdown(items)` | Formate un markdown avec titre + liste numérotée → clipboard (API moderne ou fallback) | [panel-top.jsx:26](cockpit/panel-top.jsx:26) |
-| `handleExport()` (inline) | Déclenche export + état visuel "Copié !" pendant 1,8 s | [panel-top.jsx:56-60](cockpit/panel-top.jsx:56) |
-| `buildTop(articles)` | Mappe les 3 premiers articles du jour en cards (rank / score hardcodé / tags / source) | [data-loader.js:167](cockpit/lib/data-loader.js:167) |
-| `loadArticlesToday()` | `GET articles?fetch_date=eq.<today>&order=date_fetched.desc&limit=100` — Tier 1 | [data-loader.js:73](cockpit/lib/data-loader.js:73) |
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelTop({ data, onNavigate })` | L'onglet : sélection affichée, titre, ligne d'état, trois bandes | panel-top.jsx |
+| `byDay(rows)` | Lignes de `daily_picks` regroupées par jour, le plus récent d'abord | panel-top.jsx |
+| `usePastSelections()` | Relit les derniers jours à l'ouverture, celui du jour compris : il rejoint la sélection chargée au démarrage et la plus récente l'emporte. Écarte le jour le plus ancien si la limite a pu le couper. En échec, garde les jours déjà lus | panel-top.jsx |
+| `lateness(broke, unread)` | Où en est la sélection du jour quand c'en est une autre qui s'affiche | panel-top.jsx |
+| `useReading(pane, day)` | L'article en cours de lecture dans la fiche, et comment y mener | panel-top.jsx |
+| `articleView.read(row)`, `byline`, `opening` | Mise en forme d'un article : source, version, date, résumé sans formules d'arXiv brutes, adresses de liens ni accueil de lettre d'information ; la première phrase qui en dit assez. Partagé par tous les écrans qui montrent un article | lib/article-view.js |
+| `UI.ArticleText({ item })` | Le résumé, ou les notes d'une version en liste (`item.notes`), comme dans la Revue | ui.jsx |
+| `Latest({ items, … })` | Les derniers articles arrivés, par date, quand il n'y a pas de sélection récente | panel-top.jsx |
+| `UI.useVotes(data)`, `UI.Vote` | Votes connus et envoi, communs avec le Brief ; retour en arrière si l'écriture échoue | ui.jsx |
+| `UI.useSamePlace()`, `UI.useCarried(…)` | Quand la largeur change, revenir au paragraphe qu'on lisait : dans la sélection du moment ; dans un jour passé, porté de la fiche à la fenêtre | ui.jsx |
+| `open(t)`, `toggleRead(t)` | Marquer lu en ouvrant, sans toucher à un article gardé ou devenu une idée ; marquer lu ou remettre à lire dans `read-articles` | panel-top.jsx |
+| `pick(day)` | Affiche un autre jour, depuis son début. Dès 800 px, il prend la fiche et le clavier revient au haut de la page ; sinon, il s'ouvre par-dessus | panel-top.jsx |
+| `toMarkdown(title, items)` | Texte de la copie | panel-top.jsx |
+| `loadDailyPicks()`, `loadArticlesToday()` | Sélection la plus récente des deux derniers jours ; articles du jour ou de la dernière journée connue (14 jours au plus) | lib/data-loader.js |
 
-**Pas d'écouteur d'événement global** : seuls les `onClick` inline sur cards et pills.
-
-## Back — sources de données
-
+## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `articles` | `id, title, summary, source, section, tags, url, date_published, fetch_date` | 100 lignes/jour (limit Tier 1) mais `buildTop` ne garde que les **3 premières** |
+| `daily_picks` (+ `articles` embarqué) | `pick_date, rank, why, confidence, created_at` | au démarrage, la sélection la plus récente (3 lignes) ; à l'ouverture de l'onglet, les 36 dernières lignes |
+| `articles` | toutes | déjà chargés au démarrage : ceux du jour (1 000 lignes au plus) ou, si rien n'est arrivé, la dernière journée reçue (100 au plus) |
+| `article_feedback` | `article_id, verdict, reason` | 200 derniers votes |
+| `pipeline_health` | `status`, `last_run_at` | la ligne `veille_picks`, déjà chargée |
 
-Aucun autre table. Pas de fetch propre au panel (Tier 1 only).
+Une seule écriture : le vote, en `article_feedback` (clé `article_id`, avec `verdict`, `reason` et le `pick_date` de la sélection votée).
 
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) — cron `0 6 * * 1-5` dans [daily_digest.yml](.github/workflows/daily_digest.yml) :
-  - Fetch RSS → enrichissement Gemini → `POST articles` par batch de 50 ([main.py:797](main.py:797))
-  - L'ordre d'insertion détermine le top puisque `buildTop` lit `articles.slice(0, 3)` sur `order=date_fetched.desc` — c'est donc les **3 derniers articles fetchés** et pas un vrai score d'impact.
+## Back : pipelines qui alimentent
+- **`veille_picks`** ([pipelines/veille_picks.py](../../pipelines/veille_picks.py), [veille-picks.yml](../../.github/workflows/veille-picks.yml)) : démarre à la fin de chaque run du daily, recalcule ses règles à partir des votes (dès huit), puis retient trois articles du jour au plus.
+- **Daily pipeline** ([main.py](../../main.py)) : `articles`.
 
 ## Appels externes
-- **Supabase REST** : partagé avec la Home via `loadArticlesToday()` — aucun appel dédié au panel Top.
-- **Clipboard API** : `navigator.clipboard.writeText(md)` avec fallback `document.execCommand('copy')` sur `<textarea>` temporaire ([panel-top.jsx:34-41](cockpit/panel-top.jsx:34)).
-- **`window.open(url, "_blank", "noopener")`** : ouverture articles externes.
-- **localStorage** : lecture/écriture `read-articles` pour marquer lu.
+- **Supabase REST** : `sb.query` pour les jours précédents, `sb.write` pour le vote (fusion sur doublon).
+- **Presse-papiers** : `UI.copy`, avec repli par zone de texte.
+- **localStorage** : `read-articles`.
+- **Télémétrie** : `veille_feedback` après un vote enregistré ; `link_clicked` par la délégation globale.
 
 ## Dépendances
-- **Onglets** : consomme la même donnée Tier 1 que la Home (`data.top`). Aucune navigation out-going depuis ce panel.
-- **Pipelines** : `daily_digest.yml` obligatoire (sinon table `articles` vide → hero dégradé + export vide).
-- **Variables d'env / secrets** : aucune côté front. Backend même config que Brief.
+- **Onglets aval** : `review` (faire la revue), `sante` (état des sources).
+- **Onglets liés** : `brief` (mêmes votes, mêmes articles lus ; il mène ici tant que la sélection du jour manque), `updates` (qui montre aussi la sélection).
+- **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Loading** : pas de skeleton dédié. Data déjà là via Tier 1 (panel non listé dans `TIER2_PANELS` à [data-loader.js:4248](cockpit/lib/data-loader.js:4248)) donc le rendu est immédiat.
-- **Empty state (`allTop.length === 0`)** : titre hero bascule sur "Aucun top disponible pour aujourd'hui" ([panel-top.jsx:69](cockpit/panel-top.jsx:69)) ; toolbar rend quand même les pills (mais `sections = ["all"]`) ; `feat1` undefined → rien ne rend.
-- **Empty filtré (`filtered.length === 0`)** : message centré `"Pas encore d'articles pour ce filtre."` ([panel-top.jsx:102](cockpit/panel-top.jsx:102)). Bouton export disabled.
-- **Articles sans `section`** : exclus de la liste des pills grâce au `.filter(Boolean)` mais restent dans `allTop`.
-- **Articles sans `_url`** : cartes rendues sans cursor:pointer, `openArticleTop` no-op ; export markdown affiche le titre en texte brut au lieu d'un lien.
-- **Clipboard API refusée** (permissions, non-HTTPS) : fallback `document.execCommand("copy")` sur `<textarea>` temporaire ; silencieux en cas d'échec.
-- **Erreur réseau Tier 1** : pas de gestion propre à ce panel — `data.top = []` via le `.catch(() => [])` en amont ([data-loader.js:1138](cockpit/lib/data-loader.js:1138)).
-- **RLS 401** : identique au Brief — fallback empty silencieux.
+- **Sélection d'hier, choix du jour en échec** : la ligne d'état donne l'heure ; `Head` reçoit `said={["veille_picks"]}` et la coque retire cette source du bandeau. Les autres pannes y restent.
+- **Dernière sélection vieille de plus de deux jours** : ce n'est plus celle du moment. La fiche montre les derniers articles arrivés, et les jours précédents restent consultables ; côte à côte, la bande « Derniers articles arrivés » y ramène ensuite.
+- **Lecture en échec** : « La sélection n'a pas pu être lue », « La base n'a pas répondu », avec « Faire la revue » et « Réessayer ». Si les articles manquent aussi, la fiche le dit ; si seuls les jours précédents manquent, leur section le dit. Déjà lus, ils restent, et la ligne d'état dit que la sélection du jour n'a pas pu être lue.
+- **Aucun article depuis deux semaines** : la fiche le dit et mène à l'état des sources.
+- **Article sans lien** : titre en texte, pas de bouton. **Sans résumé**, ou version publiée sans notes : l'écran l'écrit.
+- **Numéro de version seul** (« v2.3.0 ») : le nom de l'outil passe devant.
 
 ## Limitations connues / TODO
-- [ ] **Décalage UI/data majeur** : le panel UI est conçu pour afficher un **top N** (feat1/2/3 + "La suite du classement" en liste), mais `buildTop` ne retourne jamais que **3 articles** ([data-loader.js:169](cockpit/lib/data-loader.js:169)). Le bloc `rest` est donc toujours vide. Soit relever la limite à 10-15 dans `buildTop`, soit ajouter un `case "top"` Tier 2 qui charge plus d'articles.
-- [ ] **Score hardcodé** : `94 - i*6` ([data-loader.js:174](cockpit/lib/data-loader.js:174)) — 94, 88, 82 par rang. Pas de vrai score d'impact métier malgré le tagline "Score calculé sur la pertinence pour ton rôle (RTE, assurance), la fraîcheur…" ([panel-top.jsx:72](cockpit/panel-top.jsx:72)). Claim marketing > réalité.
-- [ ] **Filtre par section** peu utile : avec seulement 3 items, filtrer vide presque toujours la vue.
-- [ ] **Aucun "Garder" / bookmark** : la home a un bouton "Garder" ([home.jsx:303](cockpit/home.jsx:303)) mais aucun équivalent ici. Le seul état persistant est "lu".
-- [ ] **Pas de tri manuel** : l'ordre est figé par `date_fetched.desc` — pas d'options "par score" (même simulé) ni "par source".
-- [ ] **Export markdown invisible** : aucune modal/preview — on copie direct, l'utilisateur doit coller ailleurs pour voir. Un aperçu serait utile.
-- [ ] **`isoWeekTop` dupliqué** : même logique d'ISO week que dans [data-loader.js:40-50](cockpit/lib/data-loader.js:40) environ — à mutualiser dans `cockpit/lib/`.
+- [ ] Un vote se change, il ne se retire pas : la base n'autorise pas la suppression.
+- [ ] La base ne garde que 800 caractères de résumé.
 
 ## Dernière MAJ
-2026-11-24 : le raccourci clavier passe de Ctrl/Cmd+2 à Ctrl/Cmd+8 (liste des raccourcis 1 à 8 refaite après le retrait des onglets Jarvis et Opportunités, ADR-57 et ADR-58). Retrait des lignes « Weekly pipeline » et « Jarvis (local) », pipelines supprimés.
+2026-12-23 : **refonte (ADR-69).** Page de lecture sur la fiche au lieu de cartes numérotées : motif, gestes, puis résumé entier. Ajoutés : les articles à côté de la fiche, les sélections des jours précédents, le vote, l'échec du choix du jour et son heure, la reprise de lecture quand on plie le téléphone. Retirés : le filtre par section (trois articles), les grands numéros, le temps de lecture (il ne mesurait que le résumé) et « La suite du classement », toujours vide.
 
-2026-07-26 — la veille qui apprend. Le « Top du jour » n'était pas un top : `buildTop()` prenait `order=date_fetched.desc` puis `.slice(0, 3)` — les trois derniers articles aspirés par le crawler — et leur affectait `Math.max(60, 94 - i * 6)` affiché comme un score de pertinence. En face : 40 000 articles en base et `link_clicked` à 24 événements au total, le dernier le 25 avril. Remplacé par une vraie sélection (`pipelines/veille_picks.py`, cron 06:30 UTC, tables `daily_picks` / `article_feedback`, migration `sql/025_veille_learning.sql`) avec un motif par article et un vote 👍/👎 qui recalibre `user_profile.veille_pref_rules`. Boucle calquée sur Jobs Radar, la seule du cockpit dont on ait la preuve qu'elle ajuste réellement quelque chose. Le score fabriqué a été retiré de ses trois points d'affichage (Top, Brief, Historique).
-
-2026-04-26 — tag temps de lecture estimé "X min" (230 mots/min, titre + résumé) sur chaque carte feat hero et side. Helper `estimateReadingTime` partagé via `window` depuis home.jsx.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — d752b79
+2026-07-26 : la sélection motivée remplace les trois derniers articles arrivés et leur score inventé (`daily_picks`, `article_feedback`). Avant : voir l'historique git de ce fichier.

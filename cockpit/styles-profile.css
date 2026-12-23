@@ -1,658 +1,83 @@
-/* ═══════════════════════════════════════════════════════════════
-   PROFILE v2 — Contrat système
-   Terminal/monospace dominante. Accents color uniquement pour
-   fresh (vert) / drift (amber) / critical (red).
-   ═══════════════════════════════════════════════════════════════ */
+/* cockpit/styles-profile.css
+   Mon profil (cockpit/panel-profile.jsx) : les engagements sur la tôle, ce que
+   Claude sait sur la fiche. Les deux volets et leur défilement viennent du kit. */
 
-.pf2-wrap {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 28px 48px 80px;
-  color: var(--tx);
-  background: var(--bg);
-  font-family: var(--font-sans);
-}
+@container main (min-width: 1080px) { .pf.is-split { grid-template-columns: 460px minmax(0, 1fr); } }
+@container main (min-width: 1500px) { .pf.is-split { grid-template-columns: 520px minmax(0, 1fr); } }
 
-/* ── Status colors ─────────────────────────────── */
-.pf2-wrap {
-  --fresh: #2d7a4e;
-  --drift: #b8862f;
-  --critical: #b43a3a;
-  --muted: var(--tx3);
+/* ── Engagements ────────────────────────────────────────────────────────── */
+.pf-pledges { display: grid; gap: 4px; }
+.pf-pledges > li { display: flex; gap: 8px; min-inline-size: 0; }
+.pf-pledges > li > .u-btn { flex: none; align-self: center; }
+.pf-pledge { flex: 1 1 auto; min-inline-size: 0; display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: center; min-block-size: 54px; border-radius: var(--r-1); }
+.pf-pledge > .u-lamp { align-self: stretch; }
+.pf-pledge-text { display: grid; min-inline-size: 0; padding: 4px 6px 4px 0; text-wrap: pretty; }
+.pf-pledge-text > * { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.pf-pledge-text > strong { line-height: 1.3; }
+.pf-pledge-text > span { -webkit-line-clamp: 3; color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+.pf-pledge-text b { color: var(--tx); font-weight: var(--w-text); }
+.pf-pledge-text > .pf-pledge-last { display: none; }
+.pf-calm { padding: 14px 8px; color: var(--tx2); }
+.pf-search { margin-block-end: var(--s-2); }
+@media (hover: hover) { button.pf-pledge:hover strong { text-decoration: underline; text-underline-offset: 3px; } }
+/* Téléphone fermé : une ligne de détail par engagement, pour que la fiche entre
+   au premier écran. */
+@container main (max-width: 619px) {
+  .pf-pledge:not(.is-gone) > .pf-pledge-text > span:not(.pf-pledge-last) { display: block; white-space: nowrap; text-overflow: ellipsis; }
+  /* À côté d'« Annuler », le nom entier : c'est lui qui dit ce qu'on annule. */
+  .pf-pledge.is-gone > .pf-pledge-text > strong { -webkit-line-clamp: 3; }
+  .pf-pledges > li > .u-btn { padding-inline: 10px; }
 }
-
-/* ══ HEADER compact ══════════════════════════════ */
-.pf2-head {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 32px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--bd);
-  align-items: end;
-}
-.pf2-head-main { min-width: 0; }
-.pf2-head-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: 8px;
-}
-.pf2-head-name {
-  font-family: var(--font-serif);
-  font-size: 38px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.05;
-  color: var(--tx);
-  margin: 0 0 4px;
-}
-.pf2-head-role {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  color: var(--tx2);
-  font-style: italic;
-}
-.pf2-head-stats {
-  display: flex;
-  gap: 28px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx2);
-  letter-spacing: 0.02em;
-  margin-top: 14px;
-  flex-wrap: wrap;
-}
-.pf2-head-stats strong { color: var(--tx); font-weight: 500; }
-.pf2-head-energy {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--tx2);
-}
-.pf2-head-energy-bar {
-  width: 90px; height: 3px;
-  background: var(--bd);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.pf2-head-energy-bar div { height: 100%; background: var(--fresh); }
-.pf2-head-energy strong { color: var(--tx); font-family: var(--font-sans); font-size: 13px; text-transform: none; letter-spacing: 0; }
-
-/* ── Identité déclarée (bandeau cliquable sous la barre d'outils) ── */
-.pf2-last-uq {
-  margin-top: 20px;
-  padding: 18px 22px;
-  border: 1px solid var(--bd);
-  background: var(--bg2);
-  border-left: 3px solid var(--brand);
-  display: grid;
-  grid-template-columns: 180px 1fr;
-  gap: 28px;
-  align-items: start;
-}
-.pf2-last-uq-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-}
-.pf2-last-uq-date { color: var(--tx3); font-size: 10px; margin-top: 4px; }
-.pf2-last-uq-q {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-style: italic;
-  color: var(--tx);
-  line-height: 1.4;
-  letter-spacing: -0.005em;
-  margin-bottom: 12px;
-  text-wrap: pretty;
+@container main (min-width: 620px) and (max-width: 799px) { .pf-pledges { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container main (min-width: 800px) { .pf-pledge-text > .pf-pledge-last { display: -webkit-box; } }
+@container main (min-width: 1080px) {
+  .pf-pledge { grid-template-columns: 92px minmax(0, 1fr); gap: 16px; min-block-size: 68px; }
+  .pf-pledge > .u-lamp .u-lamp-value { font-size: 26px; }
 }
 
-/* ══ ZONE HEADER shared ══════════════════════════ */
-.pf2-zone { padding: 44px 0; border-bottom: 1px solid var(--bd); }
-.pf2-zone:last-of-type { border-bottom: none; }
-.pf2-zone-head {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 20px;
-  align-items: baseline;
-  margin-bottom: 20px;
+/* ── Fiche ──────────────────────────────────────────────────────────────── */
+.pf-read > .u-section + .u-section { margin-block-start: var(--s-6); }
+.pf-read > .u-section:first-child > .u-section-head { align-items: flex-start; row-gap: var(--s-3); }
+.pf-fields { display: grid; border-block-start: 1px solid var(--line); }
+.pf-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 3px 8px; padding-block: 12px; border-block-end: 1px solid var(--line); }
+.pf-field-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.pf-field-name > h3 { min-inline-size: 0; overflow-wrap: anywhere; }
+.pf-field-name > .u-btn { margin: -8px -10px -8px auto; color: var(--tx2); }
+.pf-field-value, .pf-editor { grid-column: 1 / -1; grid-row: 2; }
+.pf-field-value { white-space: pre-line; max-inline-size: var(--measure); }
+/* Cible de 44 px, sans écarter l'intitulé du texte. */
+.pf-field-edit { align-self: start; margin: calc((24px - var(--tap)) / 2) -10px calc((24px - var(--tap)) / 2) 0; color: var(--tx2); }
+.pf-field.is-blank :is(.u-h3, .pf-field-value) { color: var(--tx2); font-weight: var(--w-text); }
+.pf-editor { display: grid; gap: var(--s-2); padding-block-start: 4px; scroll-margin-block-start: 40px; }
+.pf-failed { color: var(--bad); }
+.pf-add { margin: 6px 0 0 -10px; }
+.pf-new { padding-block-start: var(--s-4); scroll-margin-block-end: 40px; }
+/* Une saisie est ouverte : c'est elle, l'action principale. */
+.pf-read:has(.pf-editor, .pf-new) .pf-confirm { background: var(--fill); color: var(--tx); }
+/* L'intitulé passe à gauche du texte quand la fiche a toute la largeur. */
+@container main ((min-width: 620px) and (max-width: 799px)) or ((min-width: 1080px) and (max-width: 1499px)) {
+  .pf-field { grid-template-columns: 168px minmax(0, 1fr) auto; column-gap: 20px; }
+  .pf-field-name { display: grid; align-content: start; justify-items: start; }
+  .pf-field-name > .u-btn { margin: 0 0 0 -10px; }
+  .pf-field-value { grid-column: 2; grid-row: 1; }
+  .pf-field > .pf-editor { grid-column: 2 / -1; grid-row: 1; padding: 0; }
 }
-.pf2-zone-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  color: var(--tx3);
-}
-.pf2-zone-title {
-  font-family: var(--font-serif);
-  font-size: 26px;
-  font-weight: 500;
-  color: var(--tx);
-  letter-spacing: -0.015em;
-  margin: 0;
-}
-.pf2-zone-title em { font-style: italic; color: var(--brand); font-weight: 400; }
-.pf2-zone-meta {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx2);
-  letter-spacing: 0.03em;
-}
-.pf2-zone-intro {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  color: var(--tx2);
-  line-height: 1.5;
-  max-width: 640px;
-  margin: 0 0 24px;
-  text-wrap: pretty;
-}
+/* Très grand écran : deux colonnes de champs. */
+@container main (min-width: 1500px) { .pf-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-7); } }
 
-/* ══ ZONE 1 — CONTRACT (terminal) ════════════════ */
-.pf2-toggle {
-  display: inline-flex;
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 16px;
-  background: var(--bg);
-}
-.pf2-toggle-btn {
-  padding: 7px 14px;
-  background: none;
-  border: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--tx2);
-  cursor: pointer;
-  text-transform: uppercase;
-  transition: all 120ms;
-}
-.pf2-toggle-btn + .pf2-toggle-btn { border-left: 1px solid var(--bd); }
-.pf2-toggle-btn.is-active {
-  background: var(--tx);
-  color: var(--bg);
-}
-
-.pf2-terminal {
-  background: #0e1013;
-  color: #c8d0c6;
-  border-radius: 6px;
-  padding: 22px 26px;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.65;
-  overflow-x: auto;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.08);
-}
-[data-theme="obsidian"] .pf2-terminal { background: #080a0d; border: 1px solid #1a2028; }
-
-.pf2-term-line {
-  display: grid;
-  grid-template-columns: 180px 1fr auto auto;
-  gap: 16px;
-  padding: 6px 0;
-  align-items: baseline;
-  border-bottom: 1px dotted rgba(200, 208, 198, 0.06);
-}
-.pf2-term-line:last-child { border-bottom: none; }
-.pf2-term-key { color: #7fb3a8; white-space: nowrap; }
-.pf2-term-value {
-  color: #d8dfd4;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-.pf2-term-tokens { color: #6a7a6e; text-align: right; font-size: 11px; white-space: nowrap; }
-.pf2-term-status {
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-align: center;
-  padding: 2px 7px;
-  border-radius: 2px;
-  white-space: nowrap;
-  align-self: center;
-}
-.pf2-term-status[data-s="fresh"] { color: #7fd99a; background: rgba(127, 217, 154, 0.1); }
-.pf2-term-status[data-s="stable"] { color: #6a7a6e; background: rgba(200, 208, 198, 0.04); }
-.pf2-term-status[data-s="stale"] { color: #e0a05a; background: rgba(224, 160, 90, 0.12); }
-
-.pf2-term-line.is-excluded { opacity: 0.35; text-decoration: line-through; text-decoration-color: #e0a05a; }
-
-.pf2-term-divider {
-  border-top: 1px dashed #2a3138;
-  margin: 12px 0;
-  padding-top: 10px;
-  color: #6a7a6e;
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.pf2-term-foot {
-  border-top: 1px solid #1e2429;
-  margin-top: 16px;
-  padding-top: 12px;
-  color: #8a9488;
-  font-size: 11.5px;
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.pf2-term-foot strong { color: #d8dfd4; font-weight: 500; }
-.pf2-term-foot .ok { color: #7fd99a; }
-
-/* ══ ZONE 2 · COMMITMENTS ════════════════════════ */
-.pf2-cm-head, .pf2-cm-row {
-  display: grid;
-  grid-template-columns: 2fr 130px 2fr 140px 90px 90px;
-  gap: 16px;
-  padding: 12px 14px;
-  align-items: center;
-}
-.pf2-cm-head {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  border: 1px solid var(--bd);
-  border-bottom: none;
-  background: var(--bg2);
-  border-radius: 4px 4px 0 0;
-}
-.pf2-cm {
-  border: 1px solid var(--bd);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-}
-.pf2-cm-row {
-  border-top: 1px solid var(--bd);
-  background: var(--bg);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-.pf2-cm-row:first-child { border-top: none; }
-.pf2-cm-row:hover { background: var(--bg2); }
-
-.pf2-cm-label {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--tx);
-  letter-spacing: -0.005em;
-}
-.pf2-cm-deadline { color: var(--tx); }
-.pf2-cm-deadline small { color: var(--tx3); display: block; font-size: 10px; margin-top: 2px; }
-.pf2-cm-action {
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  color: var(--tx);
-  font-style: italic;
-  line-height: 1.4;
-}
-.pf2-cm-move { color: var(--muted); font-size: 11px; }
-.pf2-cm-move.is-fresh { color: var(--fresh); }
-.pf2-cm-move.is-stale { color: var(--drift); }
-.pf2-cm-status {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 3px 8px;
-  border-radius: 3px;
-  text-align: center;
-  width: fit-content;
-}
-.pf2-cm-status[data-s="on-track"] { color: var(--fresh); background: color-mix(in srgb, var(--fresh) 10%, transparent); }
-.pf2-cm-status[data-s="at-risk"] { color: var(--drift); background: color-mix(in srgb, var(--drift) 14%, transparent); }
-.pf2-cm-status[data-s="stale"] { color: var(--critical); background: color-mix(in srgb, var(--critical) 10%, transparent); }
-.pf2-cm-status[data-s="done"] { color: var(--muted); background: var(--bg2); }
-
-/* ══ ZONE 3 · DRAWER + HISTORY ═══════════════════ */
-.pf2-z4 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 40px;
-}
-@media (max-width: 720px) { .pf2-z4 { grid-template-columns: 1fr; } }
-
-.pf2-drawer {
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg);
-}
-.pf2-drawer-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--bd);
-  background: var(--bg2);
-  cursor: pointer;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  user-select: none;
-}
-.pf2-drawer-head strong { color: var(--tx); font-weight: 500; }
-.pf2-drawer-head::after {
-  content: "+";
-  font-size: 16px;
-  color: var(--tx2);
-  transition: transform 200ms;
-}
-.pf2-drawer.is-open .pf2-drawer-head::after { transform: rotate(45deg); }
-
-.pf2-drawer-body {
-  padding: 16px;
-  display: none;
-}
-.pf2-drawer.is-open .pf2-drawer-body { display: block; }
-
-.pf2-field {
-  display: grid;
-  grid-template-columns: 160px 1fr auto;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px dashed var(--bd);
-  align-items: baseline;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-.pf2-field:last-child { border-bottom: none; }
-.pf2-field-key { color: var(--tx2); letter-spacing: 0.02em; }
-.pf2-field-value {
-  color: var(--tx);
-  line-height: 1.5;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-}
-.pf2-field-updated {
-  color: var(--tx3);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-/* History timeline */
-.pf2-history {
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg);
-}
-.pf2-history-head {
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--bd);
-  background: var(--bg2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  display: flex;
-  justify-content: space-between;
-}
-.pf2-history-head strong { color: var(--tx); font-weight: 500; }
-.pf2-hist-item {
-  display: grid;
-  grid-template-columns: 100px 1fr auto;
-  gap: 16px;
-  padding: 10px 16px;
-  border-bottom: 1px dashed var(--bd);
-  align-items: start;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: background 120ms;
-}
-.pf2-hist-item:last-child { border-bottom: none; }
-.pf2-hist-item:hover { background: var(--bg2); }
-.pf2-hist-date { color: var(--tx3); font-size: 10.5px; }
-.pf2-hist-body { display: flex; flex-direction: column; gap: 2px; }
-.pf2-hist-field { color: var(--tx); font-weight: 500; }
-.pf2-hist-source {
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 2px;
-  width: fit-content;
-  margin-top: 4px;
-}
-.pf2-hist-source[data-s="self"] { color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); }
-.pf2-hist-diff {
-  display: none;
-  grid-column: 1 / -1;
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: var(--bg2);
-  border-radius: 3px;
-  font-size: 11px;
-  line-height: 1.5;
-}
-.pf2-hist-item.is-open .pf2-hist-diff { display: block; }
-.pf2-hist-diff-from { color: var(--critical); text-decoration: line-through; }
-.pf2-hist-diff-to { color: var(--fresh); margin-top: 4px; display: block; }
-.pf2-hist-diff-to::before { content: "+ "; }
-.pf2-hist-diff-from::before { content: "- "; text-decoration: none; display: inline; }
-
-/* ══ ZONE 3 · EDITOR ═══════════════════════════ */
-.pf2-field-edit {
-  padding: 12px 0;
-  border-bottom: 1px dashed var(--bd);
-}
-.pf2-field-edit:last-child { border-bottom: none; }
-.pf2-field-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
-}
-.pf2-field-value-row {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-.pf2-field-value-row .pf2-field-value {
-  flex: 1;
-  font-family: var(--font-sans);
-  font-size: 13px;
-  color: var(--tx);
-  line-height: 1.5;
-  word-wrap: break-word;
-  overflow-wrap: anywhere;
-}
-.pf2-field-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  border: 1px solid var(--bd);
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--tx);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.5;
-  resize: vertical;
-  transition: border-color 120ms;
-}
-.pf2-field-input:focus {
-  outline: none;
-  border-color: var(--brand);
-}
-.pf2-field-key-input {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  margin-bottom: 8px;
-}
-.pf2-field-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.pf2-btn {
-  padding: 6px 14px;
-  border: 1px solid var(--bd);
-  background: var(--bg);
-  color: var(--tx);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  border-radius: 3px;
-  cursor: pointer;
-  transition: all 120ms;
-}
-.pf2-btn:hover:not(:disabled) { border-color: var(--tx2); }
-.pf2-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.pf2-btn-primary {
-  background: var(--brand);
-  color: #fff;
-  border-color: var(--brand);
-}
-.pf2-btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
-.pf2-btn-ghost {
-  border: none;
-  background: transparent;
-  color: var(--tx2);
-  padding: 4px 10px;
-}
-.pf2-btn-ghost:hover { color: var(--brand); background: var(--bg2); }
-
-/* ══ TOOLBAR (search + actions) ═══════════════ */
-.pf2-toolbar {
-  display: flex;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  background: var(--bg2);
-  align-items: center;
-  flex-wrap: wrap;
-}
-.pf2-toolbar-search {
-  flex: 1;
-  min-width: 200px;
-  padding: 8px 12px;
-  border: 1px solid var(--bd);
-  border-radius: 3px;
-  background: var(--bg);
-  color: var(--tx);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  transition: border-color 120ms;
-}
-.pf2-toolbar-search:focus { outline: none; border-color: var(--brand); }
-.pf2-toolbar-actions { display: flex; gap: 8px; }
-
-.pf2-score-hint {
-  margin-top: 10px;
-  padding: 10px 14px;
-  border-left: 3px solid var(--drift);
-  background: color-mix(in srgb, var(--drift) 6%, var(--bg2));
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--tx2);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: baseline;
-}
-.pf2-score-hint strong { color: var(--tx); margin-right: 6px; }
-.pf2-score-hint-link {
-  border: none;
-  background: none;
-  padding: 0 4px;
-  color: var(--brand);
-  font-family: inherit;
-  font-size: inherit;
-  cursor: pointer;
-}
-.pf2-score-hint-link:hover { text-decoration: underline; }
-
-/* ══ Editable hint (click-to-edit) ═══════════════ */
-.pf2-editable { cursor: pointer; transition: background 120ms, border-color 120ms; }
-.pf2-editable:hover { background: color-mix(in srgb, var(--brand) 5%, transparent); }
-.pf2-term-line.pf2-editable:hover { background: rgba(255, 255, 255, 0.02); }
-.pf2-last-uq.pf2-editable:hover { border-left-color: var(--brand); }
-
-/* ══ Commitment row (editing) ═══════════════ */
-.pf2-cm-row.is-editing {
-  grid-template-columns: 1fr;
-  gap: 8px;
-  padding: 14px;
-}
-.pf2-cm-row.is-editing .pf2-field-input { width: 100%; box-sizing: border-box; }
-
-/* Chip button (commitment sort) */
-.pf2-chip {
-  margin-left: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--bd);
-  background: transparent;
-  color: var(--tx2);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  border-radius: 3px;
-  cursor: pointer;
-  transition: all 120ms;
-}
-.pf2-chip[data-active="true"] { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-
-/* Responsive */
-@media (max-width: 720px) {
-  .pf2-wrap { padding: 20px 20px 60px; }
-  .pf2-head { grid-template-columns: 1fr; }
-  .pf2-last-uq { grid-template-columns: 1fr; gap: 12px; }
-  .pf2-term-line { grid-template-columns: 140px 1fr; }
-  .pf2-term-line .pf2-term-tokens, .pf2-term-line .pf2-term-status { grid-column: 2; justify-self: start; }
-  .pf2-cm-head, .pf2-cm-row { grid-template-columns: 1fr; gap: 6px; padding: 14px; }
-  .pf2-cm-head { display: none; }
-  .pf2-toolbar { flex-direction: column; align-items: stretch; }
-}
-
-/* Zone 04 · Préférences UI : toggle discret */
-.prof-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  font-size: var(--text-sm);
-  color: var(--tx2);
-  cursor: pointer;
-  user-select: none;
-}
-.prof-toggle input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
-  cursor: pointer;
-  accent-color: var(--brand);
-}
-.prof-toggle kbd {
-  display: inline-block;
-  padding: 0 5px;
-  border: 1px solid var(--bd);
-  border-radius: 3px;
-  background: var(--bg2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx);
-}
+/* ── Fenêtres et formulaires ────────────────────────────────────────────── */
+.pf-about, .pf-form { display: grid; gap: var(--s-4); outline: none; }
+.pf-about > .u-actions { margin-inline-start: -10px; }
+.pf-editor .u-area, .pf-new .u-area { min-block-size: 72px; }
+/* Une règle fait mille mots : ses boutons restent en haut, au-dessus du clavier. */
+.pf-rule .pf-editor > .u-actions { order: -1; position: sticky; inset-block-start: 0; z-index: 1; padding-block: 8px; background: var(--paper); }
+.pf-sheet .u-area { min-block-size: var(--tap); }
+.pf-form .u-select { display: flex; }
+.pf-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.pf-pair .u-input { min-inline-size: 0; }
+@container main (max-width: 480px) { .pf-sheet .u-sheet-foot > .u-btn { flex: 1 1 auto; } }
+.pf-text { white-space: pre-line; max-inline-size: var(--measure); }
+.pf-versions { display: grid; gap: var(--s-4); max-inline-size: var(--measure); }
+.pf-versions > section + section { border-block-start: 1px solid var(--line); padding-block-start: var(--s-4); }
+.pf-part { display: grid; gap: var(--s-2); margin-block-start: var(--s-2); }
+.pf-older { margin-block-start: var(--s-4); }

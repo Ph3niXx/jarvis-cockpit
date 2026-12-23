@@ -17,6 +17,7 @@ import json
 import os
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -56,12 +57,17 @@ def steam_get(api_key, interface, method, version=1, params=None):
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             resp = requests.get(url, params=all_params, timeout=30)
-            if resp.status_code == 403:
-                # 403 on GetOwnedGames = bad key. 403 on achievements = game doesn't support it
+            if resp.status_code in (401, 403):
+                # Sur la bibliothèque : clé refusée (401) ou profil privé (403).
+                # Sur les succès d'un jeu : Steam dit pourquoi dans sa réponse,
+                # sync_achievements le compte et passe au jeu suivant.
                 if 'GetOwnedGames' in method or 'GetRecentlyPlayed' in method:
-                    print(f"FATAL: Steam API 403 — invalid API key or private profile")
+                    print(f"FATAL: Steam a répondu {resp.status_code} : clé d'API refusée ou profil privé (cf. docs/steam-setup.md)")
                     sys.exit(1)
-                return {}  # Skip gracefully for per-game endpoints
+                try:
+                    return resp.json()
+                except ValueError:
+                    return {"playerstats": {"error": f"réponse {resp.status_code}"}}
             if resp.status_code >= 500:
                 wait = 2 ** attempt
                 print(f"[steam] Server error {resp.status_code}, retrying in {wait}s")
@@ -103,8 +109,12 @@ def sb_headers(key):
     return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
 
+CONFLICT = {"steam_games_snapshot": "appid,snapshot_date", "steam_achievements": "appid,achievement_api_name",
+            "steam_game_details": "appid", "gaming_stats_daily": "stat_date"}
+
+
 def sb_upsert(url, key, table, rows):
-    """Upsert rows into Supabase."""
+    """Upsert sur la clé naturelle de la table. Un refus arrête le run : vert, il passerait inaperçu."""
     if not rows:
         return 0
     headers = sb_headers(key)
@@ -112,24 +122,23 @@ def sb_upsert(url, key, table, rows):
     total = 0
     for i in range(0, len(rows), 500):
         batch = rows[i:i + 500]
-        resp = requests.post(f"{url}/rest/v1/{table}", headers=headers,
+        resp = requests.post(f"{url}/rest/v1/{table}", headers=headers, params={"on_conflict": CONFLICT[table]},
                              data=json.dumps(batch, default=str), timeout=30)
         if resp.status_code not in (200, 201):
-            headers2 = {**headers, "Prefer": "resolution=ignore-duplicates"}
-            resp = requests.post(f"{url}/rest/v1/{table}", headers=headers2,
-                                 data=json.dumps(batch, default=str), timeout=30)
-            if resp.status_code not in (200, 201):
-                print(f"[supabase] WARNING: upsert {table} got {resp.status_code}: {resp.text[:200]}")
+            print(f"FATAL: upsert {table} : HTTP {resp.status_code} {resp.text[:200]}")
+            sys.exit(1)
         total += len(batch)
     return total
 
 
 def sb_get(url, key, path, params=None):
-    """GET from Supabase REST API."""
+    """GET from Supabase REST API. Un refus arrête le passage : pris pour une
+    table vide, il ferait enregistrer une journée sans jeu."""
     resp = requests.get(f"{url}/rest/v1/{path}", headers=sb_headers(key),
                         params=params or {}, timeout=30)
     if resp.status_code != 200:
-        return []
+        print(f"FATAL: lecture {path} : HTTP {resp.status_code} {resp.text[:200]}")
+        sys.exit(1)
     return resp.json()
 
 
@@ -229,8 +238,7 @@ def compute_daily_stats(supabase_url, service_key, dry_run):
         "top_game_minutes": top["minutes"] if top else None,
     }
 
-    print(f"[stats] Today: {total_min}min across {len(deltas)} games" +
-          (f", top: {top['name']} ({top['minutes']}min)" if top else ""))
+    print(f"[stats] Today: {total_min}min across {len(deltas)} games")
 
     if dry_run:
         print(f"[dry-run] Would upsert daily stats: {row}")
@@ -272,7 +280,7 @@ def enrich_game_details(supabase_url, service_key, dry_run):
     for g in to_enrich[:MAX_ENRICH_PER_RUN]:
         details = store_get(g["appid"])
         if not details:
-            print(f"[enrich] Skip {g['name']} (no store data)")
+            print(f"[enrich] Skip app {g['appid']} (no store data)")
             time.sleep(STORE_DELAY)
             continue
 
@@ -317,7 +325,7 @@ def sync_achievements(api_key, steam_id, supabase_url, service_key, dry_run):
         print("[achievements] No recently played games")
         return
 
-    total_new = 0
+    total_new, refused = 0, Counter()
     for g in snapshot:
         appid = g["appid"]
         data = steam_get(api_key, "ISteamUserStats", "GetPlayerAchievements", params={
@@ -327,6 +335,7 @@ def sync_achievements(api_key, steam_id, supabase_url, service_key, dry_run):
 
         player_stats = data.get("playerstats", {})
         if not player_stats.get("success"):
+            refused[player_stats.get("error") or "sans raison"] += 1
             time.sleep(DELAY_BETWEEN_REQUESTS)
             continue
 
@@ -365,8 +374,10 @@ def sync_achievements(api_key, steam_id, supabase_url, service_key, dry_run):
 
         time.sleep(DELAY_BETWEEN_REQUESTS)
 
-    if not dry_run:
-        print(f"[achievements] Synced achievements for {len(snapshot)} games ({total_new} total)")
+    print(f"[achievements] {len(snapshot)} games, {total_new} achievements written")
+    # Un jeu sans succès est normal ; « Profile is not public » se règle sur Steam.
+    for reason, count in refused.most_common():
+        print(f"[achievements] {count} games without an answer: {reason}")
 
 
 # ---------------------------------------------------------------------------

@@ -8,8 +8,8 @@ domain: perso
 status: todo
 
 source_api:
-  - name: "Withings API (OAuth2)"
-    detail: "Endpoint /measure?action=getmeas avec 6 measure types (poids, masse grasse, muscle, eau, os, hydration)"
+  - name: "Withings"
+    detail: "Six mesures : poids, taux de graisse, masse grasse, muscle, eau et os"
 
 pipeline:
   id: withings_sync
@@ -25,4 +25,4 @@ tables:
 
 panels:
   - id: perf
-    detail: "§3 Composition (sparklines + deltas 7j/30j/90j) + §3b Courbes long range 180j"
+    detail: "Cadran du corps : poids, graisse et muscle, avec leur écart sur la période"

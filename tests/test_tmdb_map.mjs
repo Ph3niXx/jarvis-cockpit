@@ -173,8 +173,6 @@ check("film sans runtime => null, jamais 0",
 check("contrat: released() lit une saison TMDB terminee", V.released(bySeason[1]), 7);
 check("contrat: released() lit la saison TMDB en diffusion", V.released(bySeason[2]), 2);
 check("contrat: released() lit un film TMDB sorti", V.released(MOVIE_ROWS[0]), 1);
-check("contrat: nextEpLabel() rend un film TMDB non vu",
-  V.nextEpLabel(MOVIE_ROWS[0], 0), "Film · non vu");
 // Le mapper ne produit PAS de `id` : c'est l'uuid attribue par Supabase a
 // l'insert. La logique derivee travaille sur des lignes relues de la base, on
 // simule donc l'aller-retour en attribuant un id avant d'appeler status().

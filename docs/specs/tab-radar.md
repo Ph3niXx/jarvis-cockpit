@@ -1,110 +1,94 @@
 # Radar compétences
 
-> Vue 8-axes du niveau IA avec spider chart, narratif calculé depuis les vraies données et détail par axe (score, cible, variation 30 jours, historique 12 semaines). Lecture seule.
+> Le niveau en IA, axe par axe et sur cent : un cadran, les mêmes axes en lignes, et de quoi lire pour monter.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Affiche un radar spider à N axes (par défaut 8) représentant le niveau de compétence IA de l'utilisateur sur différents sous-domaines. Chaque axe porte : un **score actuel** (0-100), une **cible 12 mois**, un **delta 30j** calculé depuis l'historique et un **niveau** (Débutant / Intermédiaire / Avancé). Le panel est **consommateur** de `skill_radar` : il ne modifie pas les scores. Depuis le 2026-11-24, plus rien ne les fait bouger automatiquement : les challenges, qui ajoutaient +0,5 pt à l'axe d'un défi réussi, et l'analyse hebdo sont retirés (ADR-58, spec archivée [_archive/tab-challenges.md](_archive/tab-challenges.md)). Les scores restent ceux du dernier diagnostic ; seule une édition manuelle en base les change (pas d'interface front).
+Voir d'un coup d'œil où l'on en est sur les sous-domaines de l'IA (huit aujourd'hui), lequel est le plus bas, et quoi lire pour avancer. Les notes viennent d'un diagnostic initial. Depuis le retrait des défis et de l'analyse hebdomadaire (ADR-58), plus rien ne les fait évoluer : l'onglet le dit une fois, sous son titre, et ne présente aucune tendance. Il ne modifie rien ; une note se change en base.
 
 ## Parcours utilisateur
-1. Clic sidebar "Radar compétences" — la vue s'affiche quasi-immédiatement car les axes sont déjà en mémoire.
-2. Lecture du hero : moyenne générale + niveau global (exemple : "72/100 · Niveau intermédiaire").
-3. Scan de la toolbar en haut : moyenne générale, axe en plus forte progression 30 jours, axe le plus faible.
-4. Lecture du spider chart central : polygone coloré = niveau actuel, polygone pointillé = cible 12 mois.
-5. Clic sur un point du radar ou sur un axe dans la liste de droite pour basculer en vue détail : score géant, jauge vs cible, variation 30 jours, points restant jusqu'à la cible et mini-courbe 12 semaines. "← Retour à la liste" revient aux huit axes.
-6. Lecture de la colonne "Ce que dit ton radar" (à gauche) : quatre pavés calculés — point fort, angle mort, vague qui monte, cap atteint ou alerte régression.
+1. Ouvrir Radar depuis le menu : la phrase sous le titre donne l'axe le plus haut, les plus bas, et l'âge des notes.
+2. Regarder le cadran : la surface pleine est le niveau, le trait pointillé la cible ; chaque axe porte son nom et sa note.
+3. Parcourir les axes, du plus bas au plus haut. Le plus bas est déjà ouvert.
+4. Toucher un axe, sur le cadran ou dans la liste : il s'ouvre et ressort des deux côtés. Sur un téléphone, le toucher sur le cadran fait descendre la page jusqu'à lui.
+5. Lire son niveau et la distance à la cible, puis toucher un concept proposé : sa fiche s'ouvre dans le Wiki.
 
 ## Fonctionnalités
-- **Spider chart central** : un radar circulaire à quatre anneaux de graduation, une branche par axe IA, et deux polygones superposés — niveau actuel rempli et cible 12 mois en pointillé — pour visualiser l'écart au but en un coup d'œil.
-- **Narratif « Ce que dit ton radar »** : quatre pavés calculés depuis les vraies données (point fort, angle mort, vague qui monte, cap atteint ou alerte régression) pour raconter le radar sans avoir à comparer les chiffres.
-- **Toolbar 3 indicateurs** : moyenne générale, axe qui a le plus progressé sur 30 jours, axe le plus faible, pour situer le radar d'entrée de page.
-- **Vue liste des axes** : huit cartes compactes à droite, chacune avec sa barre de progression, un marqueur de cible et la variation 30 jours avec flèche.
-- **Vue détail axe** : au clic sur un axe, le panneau droit bascule en vue détail avec score géant, jauge vs cible, delta 30j, points restant jusqu'à la cible et mini-courbe d'historique sur 12 semaines. Vue de lecture : plus de raccourcis vers d'autres onglets, plus de note rédigée par l'assistant.
-- **Titres longs sur deux lignes** : les labels « Prompting & RAG » ou « Agents / Orchestration » sont coupés automatiquement pour éviter le chevauchement sur le radar.
-- **Message vide** : quand aucun score n'est enregistré, le narratif affiche « Radar vide : aucun score enregistré. »
+- **Phrase de tête** : le relief du radar et l'âge des notes, par exemple (inventé) « Éthique à 60, 2 axes à zéro. Notes figées depuis mars 2025. »
+- **Cadran** : un radar dessiné à la taille de la place, avec quatre cercles tous les 25 points, le niveau, la cible et la moyenne. L'axe ouvert se lit au bord, par un arc clair, et à son nom. Quand la place manque, les noms se raccourcissent (« Prompt », « LLM ») ; ils sont en entier dans la liste.
+- **Axes en lignes** : nom, jauge avec le trait de la cible, note. La cible est écrite une fois, sur la première ligne. Un seul axe ouvert à la fois : ouvrir l'un referme l'autre, et la ligne touchée reste sous le doigt si la page a de quoi défiler.
+- **Détail d'un axe** : son niveau (débutant sous 50, intermédiaire sous 75, avancé au-delà), la distance à la cible. La date et l'origine de la note ne sont dites que si elle n'a pas été prise le même jour que la plupart des autres. L'écart sur trente jours n'apparaît que s'il y en a un.
+- **Forces, lacunes et objectif** : affichés quand ils sont renseignés ; aucun ne l'est aujourd'hui.
+- **Historique** : la liste des dernières notes (douze au plus) avec leur raison, dès qu'il y en a deux.
+- **À lire dans le wiki** : jusqu'à trois concepts qui travaillent cet axe, celui qui porte son nom d'abord, puis les plus cités par la veille. Sur un ordinateur, chacun est suivi de sa définition. Le geste retour ramène à l'axe encore ouvert, à la même hauteur.
+- **Plier ou déplier le téléphone** garde l'axe ouvert et l'endroit où l'on lisait.
 
-## Front — structure UI
-Fichier : [cockpit/panel-radar.jsx](cockpit/panel-radar.jsx) — 351 lignes, monté par [app.jsx:368](cockpit/app.jsx:368).
+## Front : structure UI
+Fichiers : [cockpit/panel-radar.jsx](../../cockpit/panel-radar.jsx), [cockpit/styles-radar.css](../../cockpit/styles-radar.css). Route `"radar"`, panel Tier 2. Pièces du kit : [design-system.md](../architecture/design-system.md).
 
-Structure DOM :
-- `.panel-page > .panel-hero` — eyebrow (semaine ISO) + h1 (`<em class="serif-italic">axe par axe</em>`) + sub
-- `.panel-toolbar > .radar-toolbar-stats` — 3 chips (Moyenne / Plus forte progression / Axe le plus faible)
-- `<RadarSpider>` :
-  - `.radar-wrap.radar-wrap--spider` (3 cols)
-  - `.radar-aside--left` — narratif "Ce que dit ton radar" en 4 blocs
-  - `.radar-center > svg.radar-svg + .radar-legend`
-  - `.radar-aside--right` — `<AxisList>` OU `<AxisDetail>` selon `selectedAxis`
+`Page.is-split`, deux bandes :
 
-Pas d'id stable. Route id = `"radar"`. **Panel Tier 2** ; les données principales (axes) proviennent cependant de Tier 1.
+| Bande | Contenu |
+|---|---|
+| Tôle | `Head`, puis `Glass` : `.radar-mean`, le cadran (`Dial`, un SVG), la légende |
+| Fiche | `Section` « Du plus bas au plus haut » : une ligne dépliable par axe (`Axis`, un `<details>` piloté), son détail (`Detail`) |
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelRadar({ data })` | Composant racine : lit `window.APPRENTISSAGE_DATA.radar` (PAS `data.radar`). Plus de prop `onNavigate` : le panel ne navigue plus nulle part | [panel-radar.jsx:12](cockpit/panel-radar.jsx:12) |
-| `RadarSpider({ axes, ... })` | Spider SVG 680×520, 2 polygones + N points + narratif | [panel-radar.jsx:84](cockpit/panel-radar.jsx:84) |
-| `AxisList({ axes, onSelect })` | Vue par défaut de la colonne droite : 8 cards compactes | [panel-radar.jsx](cockpit/panel-radar.jsx) |
-| `AxisDetail({ axis, onClose })` | Vue drill-down d'un axe : score, jauge vs cible, « Sur 30j », « À la cible », `AxisSparkline`. Les boutons « Voir recos » / « Défi cet axe » et le bloc « Note de Jarvis » sont retirés (ADR-57, ADR-58) | [panel-radar.jsx:323](cockpit/panel-radar.jsx:323) |
-| `isoWeekRadar(d)` | Numéro de semaine ISO 8601 pour l'eyebrow | [panel-radar.jsx:4](cockpit/panel-radar.jsx:4) |
-| `loadRadar()` | `GET skill_radar?order=axis`, Tier 1 | [data-loader.js](cockpit/lib/data-loader.js) |
-| `buildRadar(rows)` | Normalise scores 0-5 → 0-100, calcule `delta_30d` via `history` JSONB, construit `summary` + `next_gap` (`axis`, `reason`). Ne produit plus `axes[].note` ni `next_gap.action` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `loadPanel("radar")` case | Aucun fetch : reconstruit `APPRENTISSAGE_DATA.radar` depuis `raw.radarRows` (lu en Tier 1) pour recalculer le delta 30 j au jour courant. N'est plus partagé avec `recos` et ne lit plus `learning_recommendations` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `window.APPRENTISSAGE_DATA` (repli de démo) | Réduit au seul radar (`axes` sans `note`, `summary`) : recos, challenges, wiki et signaux de démo retirés de `cockpit/data-apprentissage.js` | [data-apprentissage.js](cockpit/data-apprentissage.js) |
+- Côte à côte à partir de 800 px de zone utile ; le cadran prend un peu plus de la moitié de la largeur à partir de 1 080 px. Ouvert en portrait, il reste petit pour que les premiers axes tiennent sous lui.
+- Le cadran prend la largeur de sa place, dans la limite de la hauteur libre sous l'en-tête. `layout` calcule le plus grand rayon qui laisse toutes les étiquettes entières (360 px au plus) et passe aux noms courts sous 140 px de rayon.
+- Le SVG porte toutes les notes dans son texte alternatif ; le clavier passe par les lignes, le cadran n'est qu'un raccourci au doigt et à la souris.
 
-## Back — sources de données
+## Front : fonctions JS
 
-| Table | Colonnes lues | Volumétrie |
-|-------|--------------|------------|
-| `skill_radar` | `id, axis, axis_label, score (0-5), target (0-100), history (JSONB), strengths, gaps, last_assessed` | 8 lignes (une par axe) |
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelRadar({ onNavigate })` | L'onglet : un axe ouvert, choisi des deux côtés et gardé par `UI.useKept` quand on le quitte | panel-radar.jsx |
+| `readAxes(built, rows)` | Axes de `APPRENTISSAGE_DATA.radar`, complétés par les lignes brutes (objectif, date, raison de chaque note) ; rien si la base est vide | panel-radar.jsx |
+| `news(axes)` | Phrase de tête ; des axes à égalité se comptent au lieu d'en nommer un | panel-radar.jsx |
+| `layout(axes, width)`, `Dial` | Géométrie et dessin du cadran, zones à toucher | panel-radar.jsx |
+| `TOPICS`, `conceptsFor` | Concepts du wiki par axe, par catégorie et par nom | panel-radar.jsx |
+| `loadRadar()`, `buildRadar(rows)` | Lecture au démarrage ; notes de 0 à 5 mises sur cent, cible, niveau, écart sur trente jours, historique | lib/data-loader.js |
 
-`buildRadar` normalise `score ≤ 10` par `× 10` (donc 0-5 en DB → 0-100 à l'écran). Le reste est passthrough.
+Tests : [tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tools.mjs).
 
-**Historique `history`** : tableau JSONB de `{date: "YYYY-MM-DD", score: 0-5, reason: "..."}`. Utilisé pour calculer `delta_30d` (diff score actuel vs score le plus récent datant de >30j).
+## Back : sources de données
 
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) : aucune écriture vers `skill_radar`.
-- **Aucun écrivain depuis le 2026-11-24.** La seule écriture effective était le bump du panel Challenges (`score += score_reward`, 0,5 par défaut, plafonné à 5, au premier passage ≥ 70 % d'un défi, avec une entrée ajoutée à `history`) ; il est parti avec l'onglet (ADR-58). L'analyse hebdo, retirée elle aussi, lisait `skill_radar` sans l'écrire.
+| Table | Colonnes | Usage |
+|-------|----------|-------|
+| `skill_radar` | `axis, axis_label, score, strengths, gaps, goals, history, last_assessed` | Lue au démarrage de l'application, 8 lignes |
+| `wiki_concepts` | `slug, name, category, summary_beginner` | Lecture légère du démarrage (`T2.wiki_terms`), 200 lignes au plus, les plus citées d'abord |
 
-Édition initiale / seeding : manuel en base Supabase (aucune UI dédiée).
+- `score` va de 0 à 5 et s'affiche multiplié par 20 ; une valeur au-delà de 5 est prise pour une note déjà sur cent.
+- `history` est un tableau de `{ date, score, reason }`, parfois rangé en texte ; les deux formes sont lues.
+- La table n'a pas de cible : le chargeur met 85 partout.
+
+## Back : pipelines qui alimentent
+Aucun. Le dernier écrivain, l'onglet Challenges, est parti avec ADR-58 ([spec archivée](_archive/tab-challenges.md)).
 
 ## Appels externes
-- **Supabase REST (lecture)** : `loadRadar()` via `q("skill_radar", ...)` — Tier 1.
-- **Supabase REST (écriture)** : aucune (le `PATCH skill_radar` de `bumpSkillRadar` est parti avec le panel Challenges).
-- **localStorage** : aucune. Le panel n'écrit plus `recos-prefill-axis` ni `challenges-prefill-axis`.
-- **Telemetry** : aucune propre au panel. `skill_radar_bumped` n'est plus émis (il l'était par le panel Challenges).
+- **Supabase REST**, en lecture. Ni `localStorage`, ni télémétrie propre.
 
 ## Dépendances
-- **Onglets in** : sidebar ; bouton « Ouvrir le radar » du bloc « Prochain gap à combler » du Brief.
-- **Onglets out** : aucun (les boutons vers `recos` et `challenges` sont retirés avec ces onglets).
-- **Pipelines** : aucun.
-- **Variables d'env / secrets** : aucune.
+- **Onglets aval** : Wiki IA (fiche d'un concept). Les fonctions de texte viennent de `lib/wiki-tooltip.js` (`window.wikiTerms`).
+- **Pipelines, variables d'env, secrets** : aucun.
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` Tier 2 bref : le case `radar` de `loadPanel` ne fait plus aucun fetch, il reconstruit la forme depuis les lignes Tier 1.
-- **Empty (`axes.length === 0`)** : `buildRadar` retourne `axes: []` + `next_gap.axis = "Radar à initialiser"`. Le narratif affiche « Radar vide : aucun score enregistré. »
-- **Axe sans `history`** : `delta_30d = 0`. Les 4 narratifs restent corrects ("Pas encore assez d'historique pour détecter une tendance sur 30 jours").
-- **Axe avec `delta_30d < 0`** : le bloc "Attention" remplace "Cap atteint" avec l'axe en régression.
-- **Score > 100** : `buildRadar` cap à 100 via `Math.min(100, s)`.
-- **Score < 50** : marqué `gap: true` — affichage avec point grossi.
-- **Corpus introuvable** : `APPRENTISSAGE_DATA` manquant → crash au mount (`window.APPRENTISSAGE_DATA.radar.axes` ne peut pas être lu). À mitiger.
+- **Aucune note** : « Aucun axe noté pour l'instant » sous le titre, et « Le radar se dessine à la première note » à la place du cadran.
+- **Lecture en échec** : écran commun à tous les onglets, avec « Réessayer ». Une lecture manquée au démarrage est refaite à l'ouverture de l'onglet.
+- **Retour dans l'onglet** : pendant dix minutes, l'axe choisi reste ouvert.
+- **Wiki pas lu** : « Le wiki n'a pas pu être lu. » et « Réessayer », dans l'axe ouvert. **Aucun concept pour l'axe** : le bloc de lecture disparaît.
+- **Une seule note pour un axe** : pas d'historique ; sa date et sa raison ne sont dites que si elle a été prise un autre jour que la plupart.
+- **Cibles différentes selon les axes** : plus de chiffre commun, ni dans la légende ni sur la première ligne ; le trait de chaque jauge suffit.
+- **Moins de trois axes** : pas de cadran, les lignes seulement.
 
 ## Limitations connues / TODO
-- [x] ~~Claim "Lancer le diagnostic" orphelin~~ → **reformulé** une première fois autour des challenges, puis le 2026-11-24, challenges retirés : le sous-titre ne promet plus rien (« Clique un axe pour le détail et l'historique 12 semaines »), l'état vide dit « Radar vide : aucun score enregistré. ».
-- [x] ~~Pas de graphe historique par axe~~ → **ajouté** : `<AxisSparkline>` dans `AxisDetail` rend un SVG polyline des 12 derniers points de `history_12w`. Masqué si < 2 points (pas de signal). `buildRadar` expose désormais `history_12w` : tableau normalisé `{date, score}` trié asc, scores convertis en 0-100.
-- [x] ~~CTA "Défi cet axe" sans prefill~~ → **sans objet (2026-11-24)** : les boutons « Défi cet axe » et « Voir recos », et leurs clés `challenges-prefill-axis` / `recos-prefill-axis`, sont retirés avec les onglets Challenges et Recommandations (ADR-58).
-- [x] ~~Conversion ×10 vs ×20 incohérente~~ → **unifié en ×20** dans `buildRadar.norm` et `delta30`. Un score DB de 5 affiche maintenant 100/100 (avant : 50/100, bug latent). Les valeurs DB déjà ≥ 6 restent passthrough (forward-compat).
-- [ ] **Migration DB future possible** : pour sortir définitivement de la double échelle 0-5 / 0-100, une seule SQL `UPDATE skill_radar SET score = LEAST(score * 20, 100) WHERE score <= 5` (à exécuter une fois) + simplification de `norm` en `Math.min(100, s)`. Non critique, forward-compat OK.
-- [ ] **Scores figés** : depuis le retrait des challenges et de l'analyse hebdo (ADR-58), aucun geste ni pipeline ne fait bouger les scores ; le delta 30 jours tend vers 0 et le narratif « vague qui monte » n'a plus de matière.
-- [ ] **Pas d'édition `strengths/gaps/goals`** depuis le front : tout est en base.
-- [ ] **`next_gap` de `buildRadar` ne tient pas compte de `target`** : l'axe le plus bas en absolu est choisi, même si un autre axe a un plus grand gap vers sa cible.
-- [ ] **Hardcoded "8 axes"** : le panel scale au nombre d'axes du DB, mais le titre dans l'admin / docs parle de "8 axes". Si un jour on ajoute "Sécurité IA" ou "Alignment" → doc à mettre à jour.
-- [ ] **Pas de persistance de l'axe sélectionné** : reset à la navigation.
-- [ ] **Sparkline utilise `history` brut** : si l'historique contient des entrées `{date, score}` avec `score = 0` (ex: reset), la ligne touche le bas. Pas de lissage / détection d'anomalie.
-- [ ] **Panel monté sans gate d'auth explicite** : si RLS rejette le fetch, `APPRENTISSAGE_DATA.radar.axes` reste vide et le rendu se dégrade silencieusement. Pas de message d'erreur UI.
+- [ ] **Notes figées** : aucun geste dans l'application ne permet de se réévaluer.
+- [ ] **Cible unique** : 85 vient du chargeur, pas d'un choix.
+- [ ] **Forces, lacunes et objectifs vides** en base.
+- [ ] **Correspondance entre axes et concepts écrite dans l'onglet** : un nouvel axe n'a rien à lire tant qu'il n'est pas dans `TOPICS`. « Business & stratégie » n'a pas de concept dans le wiki.
 
 ## Dernière MAJ
-2026-11-24 : retrait des challenges, des recommandations et de l'analyse hebdo (ADR-58) et de l'assistant local (ADR-57). Le détail d'axe perd ses boutons « Voir recos » et « Défi cet axe » et le bloc « Note de Jarvis » (vide) ; le panel n'a plus aucune navigation sortante. Sous-titre et état vide ne parlent plus de challenges. `loadPanel("radar")` ne lit plus `learning_recommendations` et ne fait plus aucun fetch. Plus aucun écrivain de `skill_radar` : les scores affichés sont ceux du dernier diagnostic. Le radar sort de la liste des raccourcis Ctrl/Cmd+1 à 8 (il était Ctrl/Cmd+7).
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — reformuler copy + sparkline 12w + prefill axe + fix conversion (local, non pushé)
+2026-12-23 : **refonte (ADR-69).** Un cadran lisible sur verre noir et les axes en lignes, à la place du radar étroit entre deux colonnes. Presque chaque axe propose désormais de quoi lire dans le wiki. Retirés : les quatre pavés calculés, les trois indicateurs de tête, l'écart sur trente jours quand il est nul et la mini-courbe, qui ne montraient plus que des zéros. L'âge des notes est dit une fois, sous le titre.
+
+2026-11-24 : retrait des défis, des recommandations et de l'assistant local (ADR-57, ADR-58) ; plus aucun écrivain. Avant : voir l'historique git de ce fichier.

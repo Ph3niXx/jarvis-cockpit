@@ -2,8 +2,7 @@
 // Client TMDB + traduction vers le CONTRAT ANILIST (airing_status,
 // episodes_total, next_episode_number…). Toute la connaissance de TMDB est
 // enfermée ici : released(), status(), pickHero(), buildWeek() et pickTonight()
-// ignorent qu'une seconde source existe — c'est le choix structurant de la spec
-// 2026-07-25-mediatheque-films-series-ce-soir-design.md.
+// ignorent qu'une seconde source existe.
 //
 // Jumeau Python : pipelines/tmdb_tracker_sync.py (un pipeline ne peut pas
 // importer un module JS). Les deux sont verrouillés par des tests miroirs,
@@ -17,9 +16,8 @@
   const POSTER = "https://image.tmdb.org/t/p/w342";
   const BACKDROP = "https://image.tmdb.org/t/p/w780";
   // en-US et non fr-FR : le catalogue vient à 95 % d'AniList, dont les titres
-  // et les synopsis sont déjà en anglais. En français, TMDB rendait « Sauve qui
-  // pécho ! » là où le reste de la médiathèque dit « Single's Inferno ». Le
-  // titre d'origine n'est pas perdu — il vit dans title_native.
+  // et les synopsis sont déjà en anglais. Le titre d'origine est gardé dans
+  // title_native.
   const LANG = "en-US";
 
   // TMDB expose son statut au niveau SÉRIE (ou film), jamais saison.
@@ -92,10 +90,9 @@
     }];
   }
 
-  // TMDB a vidé `episode_run_time` sur les séries modernes (constaté en live
-  // sur Severance et Dan Da Dan, 2026-07-25) : la durée ne vit plus que dans
-  // les épisodes. Sans ce repli, AUCUNE série n'aurait de durée et le filtre
-  // par budget de « Ce soir » serait inerte sur tout le catalogue séries.
+  // TMDB laisse `episode_run_time` vide sur les séries récentes : la durée ne se lit
+  // que dans les épisodes. Sans ce repli, le filtre par budget de « Ce soir »
+  // n'aurait aucune série.
   function tvRuntime(detail) {
     const declared = (detail.episode_run_time && detail.episode_run_time[0]) || null;
     if (declared) return declared;
@@ -117,7 +114,7 @@
     // « Returning Series » décrit la SÉRIE, pas une saison : une série entre
     // deux saisons reste « Returning ». La seule preuve qu'une saison diffuse
     // en ce moment est l'existence d'un next_episode_to_air, qui désigne
-    // lui-même sa saison — pas forcément la dernière listée, puisqu'une saison
+    // lui-même sa saison, pas forcément la dernière listée, puisqu'une saison
     // future peut déjà figurer au catalogue.
     const airingSeason = next
       ? (next.season_number != null ? next.season_number : lastNumberedOf(seasons))
@@ -205,6 +202,7 @@
         tmdb_id: r.id,
         kind: r.media_type,
         title: r.media_type === "tv" ? r.name : r.title,
+        original: r.media_type === "tv" ? r.original_name : r.original_title,
         year: (r.first_air_date || r.release_date || "").slice(0, 4) || null,
         poster_url: img(r.poster_path, POSTER),
         popularity: r.popularity || 0,
@@ -256,33 +254,41 @@
   }
 
   const WATCH_KEY = "mdt.watch.tmdb.v1";
-  const WATCH_TTL_MS = 3 * 24 * 3600 * 1000;
+  const WATCH_TTL_MS = 3 * 24 * 3600 * 1000;   // au-delà, on redemande
+  const WATCH_KEEP_MS = 30 * WATCH_TTL_MS;     // au-delà, on oublie
 
   // Disponibilité en France d'un film ou d'une série, gardée 3 jours dans le
   // navigateur (une offre change rarement d'une semaine à l'autre). null si
-  // rien n'est proposé en France, ou si TMDB ne répond pas : le bouton reste
-  // alors masqué.
+  // rien n'est proposé en France : le bouton reste alors masqué. TMDB muet : la
+  // dernière offre connue.
+  function readWatchCache() {
+    try { return JSON.parse(localStorage.getItem(WATCH_KEY) || "{}") || {}; } catch (_) { return {}; }
+  }
+  // undefined : jamais demandé.
+  function knownProvider(tmdbId, kind) {
+    const hit = readWatchCache()[kind + ":" + tmdbId];
+    return hit ? hit.pick : undefined;
+  }
   async function fetchWatchProvider(tmdbId, kind, apiKey) {
     if (!apiKey || tmdbId == null) return null;
     const key = kind + ":" + tmdbId;
-    let cache = {};
-    try { cache = JSON.parse(localStorage.getItem(WATCH_KEY) || "{}") || {}; } catch (_) { cache = {}; }
+    const cache = readWatchCache();
     const now = Date.now();
     if (cache[key] && now - cache[key].at < WATCH_TTL_MS) return cache[key].pick;
     let pick = null;
     try {
       pick = pickWatchProvider(await get(`/${kind}/${tmdbId}/watch/providers`, apiKey, {}), "FR");
     } catch (_) {
-      return null;   // pas de mise en cache d'un échec réseau
+      return (cache[key] || {}).pick || null;   // un échec ne s'enregistre pas
     }
-    for (const k of Object.keys(cache)) if (now - cache[k].at >= WATCH_TTL_MS) delete cache[k];
+    for (const k of Object.keys(cache)) if (now - cache[k].at >= WATCH_KEEP_MS) delete cache[k];
     cache[key] = { at: now, pick };
     try { localStorage.setItem(WATCH_KEY, JSON.stringify(cache)); } catch (_) { /* quota, mode privé */ }
     return pick;
   }
 
   const api = { mapStatus, toFranchiseRow, toEntryRows, search, fetchFranchiseLive,
-    pickWatchProvider, fetchWatchProvider };
+    pickWatchProvider, knownProvider, fetchWatchProvider };
   if (typeof window !== "undefined") window.tmdb = Object.assign(window.tmdb || {}, api);
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

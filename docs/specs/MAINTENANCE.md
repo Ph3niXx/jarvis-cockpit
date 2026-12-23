@@ -6,21 +6,21 @@ Chaque onglet du cockpit a un spec dédié dans `docs/specs/tab-<slug>.md`. L'in
 
 Toute modification fonctionnelle ou technique d'un onglet (fichier code qui change une fonctionnalité, un comportement, un contrat de données, un élément UI notable) **doit** entraîner la mise à jour du `docs/specs/tab-<slug>.md` correspondant **dans le même commit**, jamais en lot différé.
 
-Couvre : `cockpit/home.jsx`, `cockpit/panel-*.jsx`, `cockpit/styles-*.css`, ainsi que les modifs de `index.html`, des pipelines (`main.py`, `pipelines/*.py`), ou des migrations Supabase qui changent la source de données d'un onglet.
+Couvre : `cockpit/home.jsx`, `cockpit/panel-*.jsx`, `cockpit/components-ticket.jsx`, `cockpit/command-palette.jsx`, `cockpit/lib/*-view.js`, `cockpit/styles-*.css`, ainsi que les modifs de `index.html`, des pipelines (`main.py`, `pipelines/*.py`), ou des migrations Supabase qui changent la source de données d'un onglet.
 
 Exemptions (pas d'update doc nécessaire) : refacto interne strictement iso-fonctionnel, fix cosmétique sans changement d'UX, bump de version de dépendance. Dans le doute : mettre à jour.
 
 ## Checklist par modification
 
-1. Ouvrir `docs/specs/tab-<slug>.md` correspondant et mettre à jour les sections concernées (Fonctionnalités, Parcours utilisateur, Front — structure UI, Back — sources de données, Limitations connues / TODO).
+1. Ouvrir `docs/specs/tab-<slug>.md` correspondant et mettre à jour les sections concernées (Fonctionnalités, Parcours utilisateur, Front : structure UI, Back : sources de données, Limitations connues / TODO).
 2. Mettre à jour la section `## Dernière MAJ` en bas du fichier avec la date du jour + un court changelog (1 ligne par modif notable).
-3. Bumper `last_updated` dans `docs/specs/index.json` pour l'entrée du tab (format `YYYY-MM-DD`).
-4. **Nouvel onglet** : copier `docs/specs/_template.md` vers `tab-<slug>.md`, remplir toutes les sections, ajouter l'entrée dans `index.json` avec `status: "documented"` ou `"stub"`.
+3. Bumper `last_updated` dans `docs/specs/index.json` pour l'entrée du tab (format `YYYY-MM-DD`) : la date du point 2, que `python scripts/validate_spec.py --fix` recopie.
+4. **Nouvel onglet** : copier `docs/specs/_template.md` vers `tab-<slug>.md`, remplir toutes les sections, ajouter l'entrée dans `index.json` (`dom_id` : l'id de `cockpit/nav.js` ; `status: "documented"` ou `"stub"`) et l'onglet dans `jarvis/spec.json::cockpit_tabs`.
 5. **Onglet supprimé** : déplacer le `.md` dans `docs/specs/_archive/` (créer le dossier si absent) plutôt que de le supprimer, et passer l'entrée `index.json` à `status: "archived"` (ne pas retirer du tableau : garder la trace). Ajouter en tête du fichier archivé une ligne « Onglet retiré le AAAA-MM-JJ (ADR-NN). » et retirer l'onglet de `jarvis/spec.json::cockpit_tabs`. Jarvis Lab ignore les entrées `archived` : elles ne sont ni listées, ni comptées, ni ouvertes. Le linter `lint-specs` ne parcourt que `docs/specs/tab-*.md`, donc pas `_archive/`.
 
 ## Règle éditoriale section Fonctionnalités
 
-La section `## Fonctionnalités` de chaque spec décrit **ce que l'utilisateur voit et fait**, pas comment c'est implémenté. Les détails techniques appartiennent aux sections `Front — structure UI` et `Back — sources de données`.
+La section `## Fonctionnalités` de chaque spec décrit **ce que l'utilisateur voit et fait**, pas comment c'est implémenté. Les détails techniques appartiennent aux sections `Front : structure UI` et `Back : sources de données`.
 
 **Banni dans Fonctionnalités :**
 - Chemins de fichier + ligne (`home.jsx:127`, `data-loader.js:1136`)
@@ -36,11 +36,11 @@ La section `## Fonctionnalités` de chaque spec décrit **ce que l'utilisateur v
 - **<Nom feature>** : <ce que l'utilisateur voit> + <ce qu'il peut faire> + <besoin couvert>. 1-2 phrases max, vocabulaire produit.
 ```
 
-Cette règle est **vérifiée automatiquement en CI** par le workflow `lint-specs` (voir section *Garde-fous automatiques* ci-dessous) — toute PR qui introduit du vocabulaire technique dans une section Fonctionnalités est bloquée.
+Cette règle est **vérifiée automatiquement en CI** par le workflow `lint-specs` (voir section *Garde-fous automatiques* ci-dessous) : toute PR qui introduit du vocabulaire technique dans une section Fonctionnalités est bloquée.
 
 ## Règle éditoriale section Parcours utilisateur
 
-La section `## Parcours utilisateur` de chaque spec raconte **ce que l'utilisateur fait pas à pas** — sa séquence d'actions et ce qu'il voit en retour —, pas le code qui tourne en dessous. Mêmes interdits que pour Fonctionnalités.
+La section `## Parcours utilisateur` de chaque spec raconte **ce que l'utilisateur fait pas à pas** (sa séquence d'actions et ce qu'il voit en retour), pas le code qui tourne en dessous. Mêmes interdits que pour Fonctionnalités.
 
 **Banni dans Parcours utilisateur :**
 - Chemins de fichier + ligne (`home.jsx:127`, `data-loader.js:1136`)
@@ -53,11 +53,11 @@ La section `## Parcours utilisateur` de chaque spec raconte **ce que l'utilisate
 **Format cible** :
 
 ```
-1. <Verbe d'action à l'utilisateur> — <ce qu'il voit en retour, vocabulaire produit>.
-2. <Étape suivante> — …
+1. <Verbe d'action à l'utilisateur> : <ce qu'il voit en retour, vocabulaire produit>.
+2. <Étape suivante> : …
 ```
 
-Cette règle est **vérifiée automatiquement en CI** par le même workflow `lint-specs` que Fonctionnalités — toute PR qui introduit du vocabulaire technique dans une section Parcours utilisateur est bloquée.
+Cette règle est **vérifiée automatiquement en CI** par le même workflow `lint-specs` que Fonctionnalités : toute PR qui introduit du vocabulaire technique dans une section Parcours utilisateur est bloquée.
 
 ## Mapping panel ↔ spec
 
@@ -80,14 +80,16 @@ Les 6 onglets Veille (updates / claude / sport / gaming-news / anime / news) par
 | tab-sante/stacks/jarvis-lab.md | panel-sante/stacks/jarvis-lab.jsx |
 | _archive/tab-jarvis/recos/challenges/opps/music.md | panels supprimés le 2026-11-24 (ADR-57, ADR-58, ADR-60) |
 
-28 specs actives, une par onglet de la sidebar ([cockpit/nav.js](../../cockpit/nav.js)).
+28 specs actives, une par onglet de la navigation ([cockpit/nav.js](../../cockpit/nav.js)).
+
+Les calculs d'un onglet vivent souvent à part, dans `cockpit/lib/<nom>-view.js` (brief, creator, games, jobs, mediatheque, sante, signals, veille) : même fiche à mettre à jour. Certains servent à plusieurs onglets : `article-view.js` partout où il y a des articles, `signals-view.js` aussi au Brief et au Carnet, `sante-view.js` aussi aux alarmes du Brief et des onglets.
 
 ## Garde-fous automatiques
 
-- **CI `spec-drift-check`** ([.github/workflows/spec-drift-check.yml](../../.github/workflows/spec-drift-check.yml)) — sur chaque PR, compare les fichiers modifiés : si du code d'onglet a bougé sans qu'aucun `docs/specs/tab-*.md` ne soit touché, émet des annotations GitHub `::warning::` sur les fichiers concernés. **Non-bloquant** au départ (`continue-on-error: true`) — on durcira après avoir mesuré le bruit. Une PR avec le check rouge ne doit pas merger sans justification explicite (refacto cosmétique…).
-- **CI `validate-spec`** ([.github/workflows/validate-spec.yml](../../.github/workflows/validate-spec.yml)) : valide la structure de `jarvis/spec.json` et la synchro des onglets. Les ids de la sidebar ([cockpit/nav.js](../../cockpit/nav.js)), les `dom_id` des entrées actives (statut autre que `archived`) de `docs/specs/index.json` et les ids de `jarvis/spec.json::cockpit_tabs` doivent former le même ensemble ; sinon le script [scripts/validate_spec.py](../../scripts/validate_spec.py) sort en erreur en listant chaque écart et la correction attendue. Il tourne sur tout push ou PR qui touche l'un de ces trois fichiers ou le script (depuis le 2026-11-24 ; avant, la synchro avec l'index n'était vérifiée nulle part). La synchro elle-même reste manuelle : aucun script ne régénère l'index.
-- **CI `lint-specs`** ([.github/workflows/lint-specs.yml](../../.github/workflows/lint-specs.yml)) — **bloquant** : fail toute PR qui introduit du vocabulaire technique dans une section `## Fonctionnalités` OU `## Parcours utilisateur`. Règles couvertes : chemins `.jsx/.py/.css`, composants JSX, globals `data.xxx`/`window.X`/`X_DATA`, colonnes DB `xxx_id/_at/_html` + whitelist spécifique, endpoints `/rest/v1/`, SDK `supabase.x`, props `key=value`, et jargon infra propre au cockpit (`Tier 1/2`, `bootTier`, `loadPanel`, `transformXxx`, `localStorage.xxx`, hooks React `useEffect`/`useState`/…). Règle éditoriale dure : les détails d'implémentation appartiennent à `Front — structure UI` / `Front — fonctions JS` / `Back — sources de données`, pas au récit produit. Script : [scripts/lint_specs_produit.py](../../scripts/lint_specs_produit.py).
-- **Template de commit** ([.gitmessage](../../.gitmessage)) — pre-rempli avec une ligne `Specs mises à jour: tab-<slug> | aucune | N/A` à renseigner. Active-le localement une fois par clone :
+- **CI `spec-drift-check`** ([.github/workflows/spec-drift-check.yml](../../.github/workflows/spec-drift-check.yml)) : sur chaque PR, compare les fichiers modifiés : si du code d'onglet a bougé sans qu'aucun `docs/specs/tab-*.md` ni `docs/specs/index.json` ne soit touché, émet des annotations GitHub `::warning::` sur les fichiers concernés. **Non-bloquant** au départ (`continue-on-error: true`), à durcir après avoir mesuré le bruit. Une PR avec le check rouge ne doit pas merger sans justification explicite (refacto cosmétique…).
+- **CI `validate-spec`** ([.github/workflows/validate-spec.yml](../../.github/workflows/validate-spec.yml)), **bloquant** : [scripts/validate_spec.py](../../scripts/validate_spec.py) vérifie que les mêmes onglets figurent dans la navigation ([cockpit/nav.js](../../cockpit/nav.js)), dans `docs/specs/index.json` (`dom_id` des entrées actives) et dans le catalogue `jarvis/spec.json`, sous le même nom et dans le même groupe, que l'index porte la date de la fiche, et que le catalogue reprend chaque fiche : la phrase « > » qui l'ouvre et les tables de ses sources de données. Après un changement, lancer `python scripts/validate_spec.py --fix`, qui recopie. `scripts/validate_architecture.py` vérifie ensuite que ces tables sont déclarées pour l'onglet dans `docs/architecture/dependencies.yaml`.
+- **CI `lint-specs`** ([.github/workflows/lint-specs.yml](../../.github/workflows/lint-specs.yml)) : **bloquant** : fail toute PR qui introduit du vocabulaire technique dans une section `## Fonctionnalités` OU `## Parcours utilisateur`. Règles couvertes : chemins `.jsx/.py/.css`, composants JSX, globals `data.xxx`/`window.X`/`X_DATA`, colonnes DB `xxx_id/_at/_html` et une liste de colonnes connues, endpoints `/rest/v1/` et `/rpc/`, SDK `supabase.x`, props `key=value`, et jargon infra propre au cockpit (`Tier 1/2`, `bootTier`, `loadPanel`, `readPanel`, `localStorage.xxx`, hooks React `useEffect`/`useState`/…). Règle éditoriale dure : les détails d'implémentation appartiennent à `Front : structure UI` / `Front : fonctions JS` / `Back : sources de données`, pas au récit produit. Script : [scripts/lint_specs_produit.py](../../scripts/lint_specs_produit.py).
+- **Template de commit** ([.gitmessage](../../.gitmessage)) : pre-rempli avec une ligne `Specs mises à jour: tab-<slug> | aucune | N/A` à renseigner. Active-le localement une fois par clone :
 
   ```bash
   git config commit.template .gitmessage

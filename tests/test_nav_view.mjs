@@ -54,11 +54,11 @@ check("foldText : null", N.foldText(null), "");
 // ── searchNav : libellé, id, groupe, alias, sans accents ──────
 check("« médiathèque » trouve la Médiathèque", first("médiathèque"), "mediatheque");
 check("« MEDIATHEQUE » sans accents trouve la Médiathèque", first("MEDIATHEQUE"), "mediatheque");
-check("« creator » (id) trouve Once Upon a Nerd", first("creator"), "creator");
-check("« nerd » (mot du libellé) trouve Once Upon a Nerd", first("nerd"), "creator");
-check("« chaîne » (alias) trouve Once Upon a Nerd", first("chaîne"), "creator");
-check("« jobs » trouve Jobs Radar", first("jobs"), "jobs");
-check("« emploi » (alias) trouve Jobs Radar", first("emploi"), "jobs");
+check("« creator » (id) trouve la Chaîne", first("creator"), "creator");
+check("« nerd » (alias) trouve la Chaîne", first("nerd"), "creator");
+check("« chaîne » (libellé) trouve la Chaîne", first("chaîne"), "creator");
+check("« jobs » trouve Jobs", first("jobs"), "jobs");
+check("« emploi » (alias) trouve Jobs", first("emploi"), "jobs");
 check("« mes jeux » trouve l'onglet perso", first("mes jeux"), "gaming");
 check("« steam » (alias) trouve l'onglet perso", first("steam"), "gaming");
 check("« idees » trouve le Carnet", first("idees"), "ideas");
@@ -136,10 +136,32 @@ check("ideaFromText : titre et libellés", N.ideaFromText("Lance un LoRA #jarvis
 check("ideaFromText : libellé accentué normalisé, doublon retiré", N.ideaFromText("Test #Idée #idee"),
   { title: "Test", labels: ["idee"] });
 check("ideaFromText : rien que des libellés = pas de titre", N.ideaFromText("#seul").title, "");
+check("ideaFromText : une adresse avec ancre reste entière", N.ideaFromText("Relire https://exemple.fr/guide#chapitre-3 avant lundi #lecture"),
+  { title: "Relire https://exemple.fr/guide#chapitre-3 avant lundi", labels: ["lecture"] });
 const row = N.ideaRow({ title: "T", labels: ["a"] }, "2026-11-24T10:00:00.000Z");
 check("ideaRow : la forme exacte de la capture du Carnet", Object.keys(row).sort(),
   ["created_at", "description", "labels", "related_trends", "sector", "status", "title", "updated_at"]);
 check("ideaRow : statut seed, secteur other", [row.status, row.sector, row.description], ["seed", "other", ""]);
+
+// ── Les idées du carnet, cherchées par la palette ────────────
+{
+  const src = fs.readFileSync(join(here, "..", "cockpit", "command-palette.jsx"), "utf8");
+  const from = src.indexOf("function inBook("), to = src.indexOf("// ── Les lignes");
+  check("inBook : le morceau testé est là", from > 0 && to > from, true);
+  const search = new Function(src.slice(from, to) + "\nreturn inBook;")(), W = require("../cockpit/lib/search-words.js");
+  const inBook = (rows, query) => search(rows, W.finder(W.started(W.understand(query))));
+  const book = [
+    { id: 1, title: "Un index des recettes", description: "Par ingrédient restant", labels: ["cuisine"] },
+    { id: 2, title: "Playlist qui suit l'allure", notes: "Voir la cuisine du voisin" },
+    { id: 3, title: "Une cuisine de poche", labels: null },
+    { id: 4, title: "" }, null,
+  ];
+  check("inBook : un titre passe devant un texte qui cite le mot", ids(inBook(book, "CUISINE")), [3, 1, 2]);
+  check("inBook : tous les mots, où qu'ils soient, sans accents", ids(inBook(book, "recettes ingredient")), [1]);
+  check("inBook : un mot et un libellé", ids(inBook(book, "index cuisine")), [1]);
+  check("inBook : rien trouvé, ou carnet pas encore lu", [inBook(book, "voiture"), inBook(null, "cuisine")], [[], []]);
+  check("inBook : quatre idées au plus", inBook(Array.from({ length: 9 }, (_, i) => ({ id: i, title: "Cuisine " + i })), "cuisine").length, 4);
+}
 
 // ── Stockage absent (navigation privée, stockage bloqué) ─────
 check("openCounts sans localStorage : vide, sans lever", N.openCounts(new Date(2026, 10, 24)), {});

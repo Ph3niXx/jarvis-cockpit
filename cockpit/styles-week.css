@@ -1,0 +1,95 @@
+/* cockpit/styles-week.css
+   Ma semaine (cockpit/panel-week.jsx) : les jours sur le verre, les sujets sur
+   la fiche. Une seule règle pour les deux graphiques : une barre pleine pour la
+   semaine montrée, un trait au bout d'une forme pâle pour celle d'avant. */
+
+/* La phrase s'allonge quand la semaine d'avant arrive : sa place est prise. Les
+   deux boutons ont la largeur de la colonne. */
+@container main (not ((min-width: 620px) and (max-width: 799px))) { .week .u-head .u-meta { min-block-size: 2lh; } }
+.week .u-head { row-gap: var(--s-4); }
+.week .u-head > .u-actions, .week .u-head .u-seg { flex: 1 1 100%; }
+.week .u-head .u-seg-btn { flex: 1 1 50%; }
+
+/* ── La semaine d'avant, dans les barres comme dans la légende ──────────── */
+.week s { position: absolute; background: var(--fill); text-decoration: none; }
+.week s::before { content: ""; position: absolute; z-index: 2; background: var(--tx2); outline: 2px solid var(--bg); }
+.week .u-legend { gap: 4px 16px; }
+.week .u-legend i { background: var(--tx); }
+.week .u-legend i.is-was { border-radius: 0; border-block-start: 3px solid var(--tx2); background: var(--fill); }
+.week-subjects .u-legend i.is-was { inline-size: 3px; block-size: 15px; margin-inline: 4px; border: 0; background: var(--tx2); }
+.week .u-legend i.is-read { background: var(--serie-1); }
+
+/* ── Jour par jour ──────────────────────────────────────────────────────── */
+.week-glass { padding: 12px 12px 6px; }
+.week-days { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-block-start: 28px; }
+.week-days > .u-tip { inset-block-end: calc(100% - 10px); }
+.week-day { display: grid; grid-template-rows: minmax(var(--plot, 168px), 1fr) auto auto; justify-items: center; min-inline-size: 0; padding-block-end: 6px; border-radius: var(--r-1); }
+.week-plot { --full: 100%; position: relative; isolation: isolate; justify-self: stretch; border-block-end: 1px solid var(--line-2); }
+.week-plot > :is(i, s) { position: absolute; inset: auto 0 0; margin-inline: auto; block-size: calc(var(--p) * var(--full)); }
+.week-plot > i { z-index: 1; inline-size: min(66%, 76px); border-radius: 3px 3px 0 0; background: currentColor; }
+.week-plot > s { inline-size: min(86%, 98px); }
+.week-plot > s::before { inset: -1.5px 0 auto; block-size: 3px; }
+.week-plot > s > span { position: absolute; inset-block-end: calc(100% + 4px); inset-inline: 50% auto; translate: -50% 0; color: var(--tx2); font-size: 13px; line-height: 1.2; }
+/* Un jour hors de l'échelle : la colonne se rompt au-dessus des autres. */
+.has-over .week-plot { --full: calc(100% - 18px); }
+.week-plot > .is-over { block-size: 100%; background: linear-gradient(var(--fill) 10px, transparent 10px 14px, var(--fill) 14px); }
+.week-plot > .is-over::before { background: repeating-linear-gradient(90deg, var(--tx2) 0 5px, transparent 5px 8px); outline: 0; }
+.week-plot em { position: absolute; inset: auto 0 0; block-size: calc(var(--p) * 100%); min-block-size: 3px; border-block-start: 2px solid var(--bg); background: var(--serie-1); }
+/* Aujourd'hui n'est pas fini : la barre reste ouverte. */
+.week-plot > .is-live { border: 2px solid currentColor; border-block-end: 0; background: color-mix(in oklab, currentColor 22%, var(--bg)); }
+/* Rien reçu : ni barre ni petite journée. */
+.week-plot > .is-none { block-size: 16px; background: repeating-linear-gradient(-45deg, var(--tx2) 0 1.5px, transparent 1.5px 5px); }
+.week-day > b { min-block-size: 24px; padding-block-start: 5px; font-size: var(--t-body); line-height: 1.2; }
+.week-name { color: var(--tx2); font-size: 13px; line-height: 1.4; }
+.is-today > .week-name { color: var(--tx); font-weight: var(--w-strong); }
+.week-day[aria-disabled="true"] { cursor: default; }
+@media (hover: hover) { .week-day[aria-disabled="false"]:hover { background: var(--fill); } }
+
+/* ── Les sujets ─────────────────────────────────────────────────────────── */
+.week-paper { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
+.week-paper > .u-section + .u-section { margin-block-start: 0; }
+.week-paper .u-list + .u-btn { margin-block-start: var(--s-3); }
+.week-bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; column-gap: 12px; }
+.week-bars:has(.week-gap) { grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content; }
+.week-bars > li, .week-bar { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.week-bar { min-block-size: var(--tap); }
+.week-bar > b { text-align: end; }
+.week-bar > .icon { grid-column: -2; color: var(--tx2); transition: rotate .18s var(--ease); }
+.week-bar[aria-expanded="true"] > .icon { rotate: 180deg; }
+.is-lead > .week-bar > span:first-child, .week-bar[aria-expanded="true"] > span:first-child { font-weight: var(--w-strong); }
+.week-gap { min-inline-size: 2.4em; color: var(--tx2); font-size: var(--t-small); text-align: end; }
+.week-track { position: relative; isolation: isolate; block-size: 14px; }
+.week-track > i { position: absolute; z-index: 1; inset: 0 auto 0 0; inline-size: calc(var(--p) * 100%); border-radius: 0 3px 3px 0; background: currentColor; }
+.week-track > s { inset: 0 auto 0 0; inline-size: calc(var(--was) * 100%); }
+.week-track > s::before { inset: -4px -1.5px -4px auto; inline-size: 3px; }
+.week-list { grid-column: 1 / -1; padding-block-end: var(--s-4); }
+.week-list .u-row-title { font-weight: var(--w-text); }
+.week-last { display: none; }
+@media (hover: hover) { .week-bar:hover > span:first-child, .week-last > a:hover { text-decoration: underline; text-underline-offset: .2em; } }
+
+/* Une colonne : la fiche va jusqu'en bas, même courte. */
+@container main (max-width: 799px) { .week { grid-template-rows: auto 1fr; } }
+/* Téléphone couché : le graphique entier tient au-dessus de la barre. */
+@container main (max-width: 799px) and (max-height: 520px) { .week-days { --plot: 112px; margin-block-start: 22px; } .week-glass { padding-block-start: 8px; } }
+/* Petit téléphone : les sept jours prennent la marge du verre, pour le doigt. */
+@container main (max-width: 340px) { .week-days { margin-inline: -8px; } }
+/* Deux volets : le graphique prend la hauteur que les sources lui laissent. */
+@container main (min-width: 800px) {
+  .week > .u-band:first-child { display: flex; flex-direction: column; }
+  .week-glass { --plot: 120px; flex: 1 1 auto; display: grid; grid-template-rows: auto minmax(0, 1fr); max-block-size: 640px; }
+}
+/* Duo ouvert : les sources sur deux colonnes, sinon elles sortent de l'écran. */
+@container main (min-width: 800px) and (max-height: 759px) { .week-sources > .u-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-5); } }
+/* Une demi-fenêtre haute, une tablette debout : la place est là aussi. */
+@container main (min-width: 800px) and (max-width: 1079px) and (min-height: 900px) {
+  .week-last { display: block; grid-column: 2 / -1; margin-block: -6px 6px; font-size: var(--t-small); line-height: 1.4; }
+  .week-last > a { color: var(--tx2); }
+}
+/* PC : sous chaque barre, le dernier article paru sur ce sujet. */
+@container main (min-width: 1080px) {
+  .week-bars { row-gap: clamp(8px, (100cqb - 200px) / var(--n) - 50px, 26px); }
+  .week-paper:has(.week-read) .week-bars { row-gap: 8px; }
+  .week-bar { min-block-size: 30px; }
+  .week-last { display: block; grid-column: 2 / -1; font-size: var(--t-small); line-height: 1.4; }
+  .week-last > a { color: var(--tx2); }
+}

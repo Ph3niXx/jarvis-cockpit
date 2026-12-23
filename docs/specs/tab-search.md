@@ -1,140 +1,117 @@
 # Recherche
 
-> Recherche complète : articles, fiches wiki et idées du Carnet en une seule saisie, avec l'historique local des recherches.
+> Un champ qui cherche dans les articles, le wiki et les idées, et montre ce qui répond, terme surligné.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Point d'entrée "retrouve-moi ça" le plus complet du cockpit, ouvert depuis l'onglet Recherche (bouton) ou depuis un signal faible. Le modal fait une recherche **ilike** en parallèle sur 3 tables (`articles`, `wiki_concepts`, `business_ideas`) et affiche les résultats unifiés en liste navigable au clavier. Le panel stocke l'historique des recherches (récentes auto, sauvegardées manuellement) en localStorage. `Cmd/Ctrl+K` ouvre, sur **tous** les onglets y compris celui-ci, la palette de commandes d'`app.jsx` (onglets, articles, fiches wiki, création d'idée) : depuis le 2026-11-24, une seule modale répond à ce raccourci. Jusqu'au 2026-11-24, la recherche cherchait aussi dans `jarvis_conversations` et proposait « Demander à Jarvis » (et, avant cela, un « mode IA ») ; les deux sont retirés avec l'assistant local (ADR-57).
+Retrouver quelque chose dont on se souvient à moitié : un article lu il y a trois semaines, une fiche du wiki, une idée notée. La recherche rapide (Ctrl+K, partout dans le cockpit) sert à changer d'onglet ou à ouvrir un titre connu, et renvoie à cet onglet quand un mot a trop de réponses ; ici, on cherche dans toutes les archives, on filtre, on parcourt un sujet entier et on garde une recherche qui revient souvent. Tant que rien n'est tapé, l'onglet propose de vrais points de départ plutôt qu'une page blanche.
 
 ## Parcours utilisateur
-1. **Entrée 1** (clic sidebar "Recherche") : vue pleine page avec un en-tête qui explique ce que couvre la recherche et un grand bouton « Chercher dans tout ton cockpit… ».
-2. **Entrée 2** : clic sur un signal faible depuis le panel Signaux, la recherche s'ouvre déjà pré-remplie avec le terme du signal.
-3. **Raccourci Cmd/Ctrl+K**, d'ici comme de n'importe quel onglet : la palette de commandes s'ouvre (une seule fenêtre), qui cherche déjà dans les onglets, les articles et le wiki ; la recherche complète, avec les idées et l'historique, reste celle du bouton.
-4. Dans le modal, le champ de saisie est focalisé automatiquement, l'utilisateur tape sa requête.
-5. En dessous de deux caractères, le modal affiche les cinq dernières recherches récentes + cinq recherches sauvegardées + quelques raccourcis clavier (desktop uniquement).
-6. Dès deux caractères, la mention « Recherche… » s'affiche le temps de la réponse, puis les résultats remontent en parallèle depuis articles, fiches wiki et idées du Carnet. Chaque résultat est tagué par type (section article / WIKI / IDÉE) avec un extrait court. Une virgule, une parenthèse ou des guillemets dans la saisie ne cassent plus la recherche.
-7. Navigation au clavier (↑ / ↓ pour parcourir, Entrée pour ouvrir) : un article s'ouvre dans un nouvel onglet, un résultat wiki ouvre directement la fiche du concept, une idée bascule sur le Carnet.
-8. Clic sur "⭐ Sauvegarder" dans le header des résultats pour donner un nom à la requête en cours et la garder sous la main.
-9. Échap ou clic sur l'arrière-plan ferme le modal et remet la recherche à zéro.
+1. Ouvre « Recherche » depuis la navigation. Sur l'ordinateur, le champ est prêt : il suffit de taper. Sur le téléphone, le champ attend un toucher, pour que le clavier ne cache pas les points de départ.
+2. Ou part de ce qui est affiché : une recherche enregistrée, une recherche récente, un concept en vue, une source. Un clic lance la recherche. Un clic sur le nom d'un sujet donne tous ses articles, les plus récents d'abord.
+3. Dès deux lettres, en français ou en anglais, les résultats arrivent, terme surligné. Les articles dont le titre répond passent devant, puis ceux dont seul le résumé ou la source répond, avec le passage en cause.
+4. Sur un ordinateur ou le Duo ouvert en paysage, lit sous le champ la fiche du wiki qui porte ce nom et ses idées, à droite les articles. Sur une seule colonne, tout se suit : la définition en une ligne, dix articles, les idées.
+5. Descend dans les résultats avec Entrée ou la flèche du bas, puis les flèches ; Échap revient au champ, puis le vide.
+6. Restreint aux articles, au wiki ou aux idées ; définitions et idées se lisent alors en entier. Pour les articles, choisit un sujet et une période, et affiche la suite par paquets de vingt-cinq.
+7. Ouvre un résultat : l'article dans un nouvel onglet (il passe en lu), la fiche dans le Wiki, l'idée dans le Carnet, déjà ouverte. En revenant, la recherche est restée, au même endroit.
+8. Enregistre la recherche sous un nom avec le marque-page. Le même bouton la retire.
 
 ## Fonctionnalités
-- **Recherche live multi-sources** : dès deux caractères, la recherche croise en parallèle articles, fiches wiki et idées du Carnet (titre, description et notes), avec un léger délai pour éviter les requêtes à chaque frappe.
-- **Recherche en cours affichée** : pendant l'attente, le modal dit « Recherche… » au lieu d'annoncer zéro résultat.
-- **Saisie sans piège** : virgules, parenthèses, guillemets ou signes pour cent dans la requête sont cherchés tels quels, sans faire échouer la recherche.
-- **Navigation clavier** : flèches ↑ ↓ pour parcourir les résultats, Entrée pour ouvrir, Échap pour fermer.
-- **Ouverture contextuelle** : un article s'ouvre dans un nouvel onglet (seulement s'il s'agit d'une vraie adresse web), un résultat wiki ouvre directement sa fiche, une idée bascule sur le Carnet.
-- **Recherches récentes** : les cinq dernières requêtes abouties sont rappelées en tête quand la barre est vide, pour rejouer une recherche en un clic.
-- **Recherches sauvegardées** : un bouton « ⭐ Sauvegarder » qui donne un nom à la requête en cours et la garde sous la main pour plus tard.
-- **Pré-remplissage depuis Signaux** : un clic sur un signal faible ouvre la recherche déjà pré-remplie avec le terme.
-- **Une seule fenêtre pour Cmd/Ctrl+K** : le raccourci ouvre la palette de commandes partout ; sur cet onglet, il n'ouvre plus deux fenêtres l'une sur l'autre.
-- **Astuces clavier** : en bas du modal, rappel des raccourcis disponibles (↵ ouvrir, ↑↓ naviguer, Esc fermer) sur desktop.
-- **Message vide** : quand aucun résultat ne sort, un texte explicite le dit (« Aucun résultat dans ton corpus. »).
+- **Champ unique** : cherche dans les titres, résumés et sources des articles, dans les fiches du wiki et dans les idées avec leurs notes. Plusieurs mots sont tous exigés, dans n'importe quel ordre ; des guillemets gardent une expression entière.
+- **Le titre d'abord** : les articles se lisent en deux parts, ceux dont le titre répond, puis « Dans le résumé ou la source », chacune du plus récent au plus ancien ; chaque ligne dit la source, la rubrique et le moment de la parution. Un article sur le sujet n'est pas noyé parmi ceux qui le citent en passant.
+- **En français comme en anglais** : les articles sont en anglais, le wiki et les idées en français. Les mots les plus courants de la veille se valent, dans les deux sens et dans une phrase : « ia » et « ai », « assurance » et « insurance », « jumeau numérique » et « digital twin ». « Régulation de l'IA » trouve les articles sur « AI regulation ». Les autres mots se cherchent au singulier, avec et sans accents.
+- **Mots courts et chiffres** : jusqu'à trois lettres, c'est le mot entier, au pluriel près : « ia » ne ramène pas « IAM », ni « rag » « storage ». Quatre lettres se cherchent en début de mot. Un chiffre compte : « gemini 3 » n'est pas « gemini ».
+- **Sujets entiers** : quand la recherche est le nom d'un sujet (« régulation », « agents »), un lien ouvre tous ses articles, trouvés ou non par le mot. Taper ensuite cherche dans ce sujet.
+- **Fiche du wiki** : celle qui porte le nom cherché passe devant, avec sa définition : entière sur un grand écran, en une ligne au téléphone. Les autres montrent le passage qui répond. Avec le filtre « Wiki », toutes se lisent en entier.
+- **Filtres** : articles, wiki ou idées, avec leur nombre ; une nature sans résultat est inactive. Pour les articles, le sujet et la période.
+- **Articles lus** : éteints dans la liste ; en ouvrir un le marque lu partout.
+- **Recherches enregistrées** : jusqu'à vingt, chacune avec son nom ; au-delà, la plus ancienne s'en va. « Annuler » apparaît à la place de celle qu'on retire.
+- **Recherches récentes** : les huit dernières ; la section n'existe pas tant qu'il n'y en a aucune. Une recherche y entre quand on s'en est servi ou qu'elle est restée deux secondes à l'écran, pas à chaque lettre. « Effacer » s'annule au même endroit.
+- **Points de départ** : les concepts les plus cités depuis le lundi d'avant, et toutes les sources qui ont publié depuis une semaine, rangées par sujet. Sur un grand écran, les concepts restent sous la main pendant qu'on cherche ; partout, ces points de départ reviennent quand une recherche ne trouve rien.
+- **Au téléphone, sur une seule colonne** : dès qu'on tape, tout ce qui n'est ni le champ, ni les filtres, ni les résultats s'efface, et le titre de l'onglet aussi quand le téléphone est fermé ; les premiers résultats restent visibles au-dessus du clavier.
+- **Ouverte depuis ailleurs** : Ma semaine y envoie une source, la recherche rapide le mot qu'on vient d'y taper ; la recherche est déjà lancée.
 
-## Front — structure UI
-Fichier : [cockpit/panel-search.jsx](cockpit/panel-search.jsx), monté par `PanelContent` dans [app.jsx](cockpit/app.jsx).
+## Front : structure UI
+Fichiers : [cockpit/panel-search.jsx](../../cockpit/panel-search.jsx), [cockpit/styles-search.css](../../cockpit/styles-search.css). Pièces du kit : [design-system.md](../architecture/design-system.md).
 
-Structure DOM :
-- `.panel-page > .panel-hero` (eyebrow + h1 + sub + `.cmdk-trigger`)
-- **Modal** (rendu conditionnel via `open`) :
-  - `.cmdk-overlay` (overlay cliquable, ferme au clic)
-  - `.cmdk-modal`
-    - `.cmdk-input-row` : icon + input + `.cmdk-esc` (ou `.cmdk-close-touch` sur mobile)
-    - `.cmdk-body`
-      - `.cmdk-group` × N ("Recherches récentes", "Raccourcis", résultats live ; libellé du compteur en `role="status"`)
-    - `.cmdk-footer` (desktop only, 3 items de hints)
+| Bande | Matière | Au repos | Pendant une recherche |
+|---|---|---|---|
+| première | tôle | `Head` avec `.search-bar` (champ), `.search-past` (enregistrées, récentes ; `Concepts` côte à côte) | marque-page, `.search-filters` (puces, puis `.search-narrow` : sujet et période quand on regarde les articles) ; côte à côte, `.search-side` (wiki et idées en bandes), puis les récentes et les concepts si la hauteur suffit |
+| `.search-results` | fiche | `Concepts` (une colonne), `Sources` (`.search-index`, sur deux colonnes, trois sur un PC, sujets cliquables) | un `Section` par nature (`.search-group` ; `.is-brief` : définition en une ligne, `.is-whole` : textes entiers) ; les articles en deux listes, séparées par `.search-rest` ; encart des lectures en échec, état vide |
 
-Retirés le 2026-11-24 : la vitrine de démonstration visible en production (`.cmdk-demos` : « Ouvrir le Command-K », « Démo : rechercher "agents" », « Démo : 0 résultat », OS détecté ; `.cmdk-previews` : deux cartes « Aperçus des états ») et leurs styles ; le rappel `Ctrl K` du bouton d'ouverture. Retirés le 2026-11-24 (ADR-57) : le bouton `.cmdk-ai-toggle` « Demander à Jarvis », la démo et l'aperçu associés, les styles du mode IA (`.cmdk-ai-*`).
+- Deux volets dès 800 px (`useRoom() >= 2`) : à droite toujours une seule nature, les articles si rien n'est choisi, donc pas de puce « Tout ». Une colonne en dessous : tout à la suite, sous le nom de chaque nature.
+- `.is-asking` (deux lettres au moins, ou un sujet choisi) masque, sur une colonne, le bandeau des sources en panne et les recherches passées. Sous 620 px, le titre aussi, gardé pour les lecteurs d'écran : le premier article commence vers 150 px, 270 px sous une définition.
+- `.is-busy` : les résultats précédents restent pendant la recherche et pâlissent si elle dure plus de 300 ms.
+- Ctrl+K n'est pas écouté ici : il appartient à la palette, sur cet onglet comme ailleurs.
 
-Pas d'id HTML stable. Route id = `"search"`. Panel Tier 1 (non listé dans `TIER2_PANELS`) mais ne fait pas de fetch au boot — il fetch **à la frappe**.
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelSearch({ onNavigate })` | L'onglet : saisie, filtres, résultats, recherches gardées | panel-search.jsx |
+| `understand(query)`, `nameOf(query, names)` | La saisie en termes tous exigés, chacun avec ses autres formes : celles de son groupe dans `WORDS`, sinon `spell(word)` ; le sujet que nomme une recherche | lib/search-words.js |
+| `started(terms)`, `inFrench(terms)` | Un mot de trois lettres au plus, sans équivalent, pris comme un début ; « ai » retiré pour le wiki et les idées | lib/search-words.js |
+| `where(columns, terms, byWord)`, `lacks(column, terms, byWord)` | Les filtres pour la base : `where`, un `or=` par terme, dans l'une ou l'autre des colonnes ; `lacks`, un terme au moins absent de la colonne. Un mot court passe par `imatch`, en début de mot, ou entier quand `isTiny` le dit (trois lettres au plus, et des mots à faux amis : « data », « chine ») ; les autres par `ilike` | lib/search-words.js |
+| `finder(terms)`, `pieces(text, find)` | Repère les termes sans accents ni majuscules ; coupe un texte pour les surligner jusqu'au bout du mot | lib/search-words.js |
+| `browse(section)`, `narrow(change)` | Tous les articles d'un sujet ; changer de sujet ou de période | panel-search.jsx |
+| `askPage(kind, terms, filters, from, sure)` | Une page de résultats, `{ rows, sure, total }` : pour les articles, ceux dont le titre répond (`sure`) puis les autres, rangés par parution dans la page (`latest`) ; sans terme, tout le sujet | panel-search.jsx |
+| `ask(kind, terms, filters, offset, part)` | Une lecture : compte exact, 25 lignes, ordre départagé par l'identifiant. Repli sur `ilike` si la base refuse `imatch`. `part` : `title` ou `rest` | panel-search.jsx |
+| `loadMore(kind)` | La suite d'une liste, sans ligne en double | panel-search.jsx |
+| `Found`, `excerpt(source, find)` | Surligne les termes ; choisit le passage du résumé | panel-search.jsx |
+| `telling(find, first, other)` | Des deux textes d'une fiche ou d'une idée, celui qui répond le mieux | panel-search.jsx |
+| `settle(used)` | Fait entrer une recherche dans les récentes : ouverte, enregistrée, validée, ou restée deux secondes à l'écran ; appelée aussi quand l'application passe à l'arrière-plan | panel-search.jsx |
+| `entire(find, name, first, other)` | Une définition ou une idée en entier, suivie du passage qui répond s'il est dans l'autre texte | panel-search.jsx |
+| `openWiki(slug)`, `openIdea(id)` | Ouvrent la fiche du wiki ou l'idée, en gardant la position pour le retour | panel-search.jsx |
+| `handleSaveSearch()`, `setGone(one, gone)`, `forget()` | Enregistrer ; retirer et remettre à sa place ; retirer depuis le champ | panel-search.jsx |
+| `links()`, `move(step)`, `toFirst()`, `onFieldKey(e)`, `hand(find)` | Clavier : du champ aux résultats et retour ; le focus qui suit un bouton disparu | panel-search.jsx |
+| `Concepts({ onPick })`, `Sources({ onPick, onBrowse })`, `recentSources()` | Points de départ, tirés de ce que le chargeur a lu | panel-search.jsx |
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelSearch({ data, onNavigate })` | Composant racine, state `open / query / selectedIdx / liveResults / searching` | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `OS_INFO` (IIFE) | Détecte os / modKey / modSymbol / isTouch au chargement | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `CmdKModal({ query, setQuery, filtered, searching, onSaveSearch, ... })` | Modal avec input focusé, navigation clavier, rendu résultats unifiés | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `openResult(r, onClose)` | Dispatch ouverture résultat : `window.open(url, "_blank", "noopener,noreferrer")` après `cockpitNav.safeExternalUrl` (http/https seulement), ou `window.__cockpitNavigate(r.navTo)` ; pour un concept wiki, pose `wiki-open-entry` (slug) avant de naviguer | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `Kbd({ children })` | Helper d'affichage d'une touche clavier | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `readRecentQueries()` | Lit `localStorage.search.recent` avec validation + limit 5 | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `pushRecentQuery(q, resultsCount)` | Dédupe + prepend + `slice(0, 10)` → localStorage | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `readSavedSearches()` | Lit `localStorage.search.saved` | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `saveCurrentSearch(q)` | `cockpitPrompt()` → dédup par nom + prepend + limit 20 → localStorage | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `stripSnippet(html)` | Texte d'un extrait HTML via `DOMParser` (document inerte) | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `relTimeSearch(iso)` | Formate une date ISO en "il y a Xh / hier / il y a N jours" | [panel-search.jsx](cockpit/panel-search.jsx) |
-| Effet "live search 3-tables" (anonyme) | Filtres `or=(...)` construits par `window.sb.ilikeOr(colonnes, texte, 2)` (valeurs entre guillemets, `\` et `"` échappés, jokers `%` `_` neutralisés, `*` retiré), `select=` explicite, debounce 220 ms, 3× `window.sb.fetchJSON().catch(()=>[])` en parallèle + mapping unifié ; `searching` vrai de la frappe à la réponse | [panel-search.jsx](cockpit/panel-search.jsx) |
-| Effet "expose navigator" (anonyme) | `window.__cockpitNavigate = onNavigate` pour `openResult` | [panel-search.jsx](cockpit/panel-search.jsx) |
-| Effet "prefill signals" (anonyme) | Consomme `localStorage.veille-prefill-query` au mount | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `handleSaveSearch(q)` | Wrapper qui appelle `saveCurrentSearch` + émet une télémétrie | [panel-search.jsx](cockpit/panel-search.jsx) |
-| `close()` (inline) | Ferme + reset state (query, selectedIdx, liveResults, searching) | [panel-search.jsx](cockpit/panel-search.jsx) |
+`lib/search-words.js` (`window.searchWords`) sert aussi l'Historique et la palette ; `tests/test_search_words.mjs` le vérifie.
 
-Retirés le 2026-11-24 : l'effet « Cmd+K local » (il ouvrait ce modal en même temps que la palette d'`app.jsx`), l'effet « flag open-on-mount » (`window.__openSearchOnMount`, qu'aucun fichier ne posait), la constante vide `CORPUS`.
+## Back : sources de données
+| Table | Colonnes lues | Cherché dans | Par lecture |
+|-------|--------------|--------------|-------------|
+| `articles` | `id, title, source, section, summary, url, fetch_date, date_published` | `title`, puis `title, summary, source` sans ceux dont le titre répond | 25, du plus récent au plus ancien |
+| `wiki_concepts` | `slug, name, summary_beginner, summary_intermediate` | `name, slug, summary_beginner, summary_intermediate` | 25, du plus cité au moins cité |
+| `business_ideas` | `id, title, description, notes, created_at` | `title, description, notes` | 25, de la plus récente à la plus ancienne |
 
-Event listeners globaux : `keydown` navigation ↑↓↵ et Échap (depuis `CmdKModal`, seulement tant que le modal est ouvert). Aucun raccourci d'ouverture : `Cmd/Ctrl+K` appartient à la palette d'`app.jsx`.
+Les quatre lectures (deux pour les articles) partent ensemble, 220 ms après la dernière frappe ; une réponse dépassée est ignorée. Un sujet parcouru n'en demande qu'une. Quand un mot de trois lettres au plus ne donne rien, il n'est peut-être pas fini : les quatre repartent en début de mot. Les points de départ viennent de deux lectures du chargeur commun : les signaux du démarrage et les articles des sept derniers jours. Aucune écriture en base.
 
-## Back — sources de données
-
-| Table | Colonnes lues (`select`) | Filtre ilike sur | Limit |
-|-------|--------------------------|------------------|-------|
-| `articles` | `id, title, url, summary, source, section` | `title, summary, source` | 10 |
-| `wiki_concepts` | `id, slug, name, category, summary_beginner, summary_intermediate` | `name, slug, summary_beginner, summary_intermediate` | 5 |
-| `business_ideas` | `id, title, description, notes` | `title, description, notes` | 5 |
-
-Les 3 requêtes partent en parallèle via `Promise.all`, chacune protégée par `.catch(() => [])` : une table inaccessible (RLS 401, etc.) n'empêche pas les autres de remonter. Jusqu'au 2026-11-24, le filtre des idées portait sur une colonne `teaser` qui n'existe pas dans `business_ideas` : PostgREST rejetait la requête, si bien qu'**aucune idée ne remontait jamais** ; il porte désormais sur `notes`. `jarvis_conversations` n'est plus interrogée depuis le 2026-11-24 (ADR-57) : la table reste en base, orpheline.
-
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) : nourrit `articles` via RSS → Gemini + `wiki_concepts` via détection de termes IA.
-- **Front** : `business_ideas` est écrite depuis le Carnet d'idées et, depuis le 2026-11-24, par « Créer une idée » de la palette Ctrl+K.
-- **Retirés le 2026-11-24** : l'analyse hebdo, qui enrichissait les descriptions `wiki_concepts` via Claude Haiku (ADR-58), et le serveur de l'assistant local, qui écrivait `jarvis_conversations` (ADR-57). Les fiches wiki déjà enrichies restent cherchables.
+## Back : pipelines qui alimentent
+- **Daily pipeline** ([main.py](../../main.py)) : `articles`, compteurs de `signal_tracking`, `wiki_concepts` pour les concepts détectés.
+- **Carnet d'idées**, palette, et « En faire une idée » de la Revue et des Signaux : `business_ideas`.
 
 ## Appels externes
-- **Supabase REST** : 3× `GET /rest/v1/<table>?select=...&or=(...)` via `window.sb.fetchJSON(url)`, en parallèle. Le jeton est vérifié avant chaque appel et un refus 401 est rejoué une fois après renouvellement (`cockpit/lib/supabase.js`).
-- **localStorage** : 4 clés utilisées : `search.recent` (auto), `search.saved` (manuel), `veille-prefill-query` (consommée), `wiki-open-entry` (posée à l'ouverture d'un concept, consommée par le Wiki). `jarvis-prefill-input` n'est plus écrite.
-- **`window.open(url, "_blank", "noopener,noreferrer")`** : ouverture article externe pour les résultats `article` uniquement, adresse http ou https seulement.
-- **`window.track(...)`** : télémétrie `usage_events` via le wrapper telemetry (events `search_performed` et `search_saved`).
-- **`window.__cockpitNavigate(panelId)`** : router exposé par le panel pour navigation interne des résultats wiki/ideas.
+- **Supabase REST** : `sb.fetch` avec `Prefer: count=exact` ; `where` et `lacks` mettent les valeurs entre guillemets.
+- **localStorage** : `search.recent` (dix au plus), `search.saved` (vingt au plus), `read-articles` ; `veille-prefill-query` (recherche demandée par un autre onglet ou par la palette, consommée à l'ouverture) ; `ideas-open-entry` (idée à ouvrir, lue par le Carnet).
+- **Télémétrie** : `search_performed` `{query_length, results_count}` (`results_count` : toutes les réponses des trois natures), `search_saved` `{query_length}` ; `link_clicked` par la délégation globale.
 
 ## Dépendances
-- **Onglets in** : `signals` (via `veille-prefill-query`), sidebar et palette de commandes (entrée de navigation). Le raccourci global Cmd+K d'`app.jsx` ouvre la palette, pas ce modal, sur tous les onglets.
-- **Onglets out** : `wiki` (fiche ouverte directement), `ideas` selon le type de résultat cliqué.
-- **Pipelines** : `daily_digest.yml` (articles + wiki) obligatoire.
-- **Variables d'env / secrets** : aucune côté front (utilise `window.SUPABASE_URL` global défini dans `cockpit/lib/supabase.js`).
+- **Onglets amont** : `week` (une source) ; la palette (un mot).
+- **Onglets aval** : `wiki` (la fiche, par `wikiSlug`), `ideas` (l'idée, par `ideas-open-entry`).
+- **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Loading** : pas de skeleton. L'input est focusé dès ouverture du modal ; dès deux caractères, le compteur affiche « Recherche… » jusqu'à la réponse.
-- **Query < 2 caractères** : `liveResults = []`, pas de requête réseau, bloc "Recherches récentes / sauvegardées / raccourcis" ou astuce selon l'historique.
-- **Zéro résultat global** : message `"Aucun résultat dans ton corpus."`, seulement une fois la réponse arrivée.
-- **Caractères réservés dans la saisie** (`,` `(` `)` `"` `\` `%` `_` `*`) : échappés par `sb.ilikeOr`. Vérifié contre le PostgREST du projet le 2026-11-24 : 200 pour chaque valeur échappée, 400 `PGRST100` pour la même requête non échappée.
-- **Une table 401/500 et pas les autres** : grâce au `.catch(() => [])` par fetch, les résultats des tables accessibles s'affichent quand même.
-- **Erreur globale (ex : Supabase down)** : `catch` wrap autour du `Promise.all` → `setLiveResults([])` + `console.error`. Pas de feedback UI au-delà du message vide.
-- **Sans client Supabase** (mode démo `file://`) : pas de requête, `searching` reste faux.
-- **Race condition** : chaque ensemble de fetches a un `token = Math.random()` ; une réponse stale est ignorée.
-- **Mobile / touch** : pas de footer, bouton `×` dans l'input row à la place de `esc`.
-- **Save sans nom** : si l'utilisateur annule la saisie du nom ou entre un nom vide, `saveCurrentSearch` retourne `false`, rien n'est écrit.
-- **Save dédup** : deux saves avec le même nom écrasent l'ancienne entrée (tri par prepend + filter).
-- **`veille-prefill-query` consommé** : le `localStorage.removeItem` est fait avant le `setQuery` — OK en cas de re-mount.
-- **Cmd/Ctrl+K sur l'onglet Recherche** : seule la palette de commandes s'ouvre (z-index 300) ; si le modal de recherche est déjà ouvert, la palette passe par-dessus.
-- **Cross-panel navigation** : clic sur un résultat wiki/idea ferme le modal puis appelle `window.__cockpitNavigate(panelId)`. Si l'ID panel n'est pas déclaré dans la sidebar, le routeur ramène au Brief (le composant `Stub` « Ce panel reste à designer » est supprimé depuis le 2026-11-24).
+- **Moins de deux lettres** : pas de lecture, les points de départ restent.
+- **Première recherche en cours** : un squelette ; ensuite, les résultats précédents restent affichés. Un lecteur d'écran entend « Recherche en cours », puis le nombre.
+- **Entrée tapée avant les résultats** : sur l'ordinateur, le premier résultat prend le focus en arrivant ; au téléphone, le clavier se referme.
+- **Une lecture en échec** : les autres s'affichent, « Lecture incomplète » nomme celle qui manque, avec « Réessayer ». Une nature non lue n'est jamais annoncée vide. **Toutes** : « La recherche n'a pas abouti », avec « Réessayer » aussi.
+- **Aucun article, mais une fiche ou une idée** : « Aucun article pour « … » ». **Rien nulle part** : « Rien pour « … » », avec les mêmes points de départ. L'écran rappelle que les articles sont en anglais ; avec un filtre, il propose de chercher sans.
+- **Un sujet sans article sur la période** : l'écran le dit et propose toutes les dates.
+- **Ponctuation dans la saisie** : `%` et `_` se cherchent tels quels ; une virgule, un point ou un guillemet seul en bout de mot est ignoré, une étoile compte pour une espace, l'apostrophe droite et la courbe se valent. Pour « RAG (Retrieval-Augmented Generation) », l'un des deux noms suffit.
+- **Retour dans l'onglet** : la recherche et les filtres sont repris pendant dix minutes (`UI.useKept`) ; la ligne lue aussi (`UI.bookmark`), par le geste retour ou après une fiche du wiki ou une idée.
+- **Téléphone plié ou déplié en pleine lecture** : l'article en haut de l'écran y reste. En se pliant, l'onglet passe de « Tout » aux articles seuls, pour que la liste ne s'arrête pas au dixième ; déplié, tout revient.
+- **Mémoire de l'appareil pleine** : un message le dit, et la recherche n'est pas enregistrée.
+- **Aucune source reçue** (veille arrêtée, ou base muette) : la fiche invite à taper un mot, sans affirmer que rien n'est arrivé.
 
 ## Limitations connues / TODO
-- [x] ~~Cmd+K global n'ouvre pas ce modal~~ → **tranché le 2026-11-24** : Cmd/Ctrl+K ouvre la palette de commandes partout (onglets, articles, fiches wiki, création d'idée), y compris ici ; le modal complet s'ouvre par son bouton. Le hero ne promet plus « la recherche s'ouvre partout avec Ctrl+K ».
-- [x] ~~Mode IA non fonctionnel~~ → **remplacé** par un bouton "Demander à Jarvis", lui-même **retiré le 2026-11-24** avec l'assistant local (ADR-57) : plus aucune réponse en langage naturel depuis la recherche.
-- [x] ~~Recherches sauvegardées read-only~~ → **fixé** : bouton ⭐ Sauvegarder dans le header des résultats, saisie du nom, persisté dans `localStorage.search.saved` (dédup par nom, limit 20).
-- [x] ~~Corpus ilike limité à articles~~ → **étendu** aux tables articles, wiki_concepts et business_ideas en `Promise.all` (jarvis_conversations, quatrième table jusqu'au 2026-11-24, retirée avec l'assistant).
-- [x] ~~URL construite en string-concat avec `encodeURIComponent(q)`~~ → **fixé le 2026-11-24** : `sb.ilikeOr` met chaque valeur entre guillemets et l'échappe ; une virgule ou une parenthèse saisie faisait échouer la requête.
-- [x] ~~Colonne `teaser` inexistante~~ → **fixé le 2026-11-24** : les idées sont cherchées dans `notes` ; elles ne remontaient jamais.
-- [x] ~~Pas de feedback "recherche en cours"~~ → **fixé le 2026-11-24** : « Recherche… » à la place de « 0 résultat » pendant l'attente.
-- [x] ~~Démos hardcodées dans le hero~~ → **retirées le 2026-11-24** (vitrine visible en production).
-- [ ] **Pas de pagination** sur aucune des 3 tables. Fixé à 10 articles + 5/5 pour le reste. Un match massif sur wiki/ideas passe sous le seuil.
-- [ ] **Recherche sensible aux accents** : `ilike` ignore la casse mais pas les accents (« medecine » ne trouve pas « médecine »). La palette, elle, cherche les onglets sans accents.
-- [ ] **`window.__cockpitNavigate` fuit dans `window`** : exposé pour que `openResult` puisse naviguer sans prop-drilling, mais sale en soi. À nettoyer quand on aura un contexte React.
-- [ ] **Pas d'icônes par type distinctes dans les résultats** : les 3 types utilisent `sparkles / book / lightbulb`, ce qui est OK. Les "scopes" affichent le type (WIKI / IDÉE / SECTION ARTICLE).
+- [ ] La base cherche avec les accents : hors des mots de `WORDS`, « resume » ne trouve pas une fiche qui écrit « résumé ». Le surlignage, lui, les ignore. À régler par une colonne sans accents ou l'extension `unaccent`.
+- [ ] À l'intérieur d'une part, l'ordre est chronologique : aucune autre pertinence.
+- [ ] Le sujet et la période ne filtrent que les articles : ni le wiki ni les idées n'en ont.
+- [ ] `WORDS` (lib/search-words.js) recopie une partie des mots clés de `main.py` : à garder d'accord.
 
 ## Dernière MAJ
-2026-11-24 : une seule modale pour Cmd/Ctrl+K (le raccourci local de l'onglet, qui ouvrait ce modal sous la palette, est retiré) ; vitrine de démonstration retirée (pastilles « Démo », aperçus des états) ; idées cherchées dans `notes` au lieu de la colonne inexistante `teaser` (aucune idée ne remontait) ; filtres échappés par `sb.ilikeOr` et colonnes `select` explicites ; « Recherche… » pendant l'attente ; un concept wiki s'ouvre directement sur sa fiche ; lien d'article limité à http/https, ouvert sans accès à l'onglet d'origine ; effet `__openSearchOnMount` inerte et constante `CORPUS` retirés.
-2026-11-24 : la grille des aperçus passe à 2 colonnes pour ses 2 cartes. Correction de la spec : Cmd/Ctrl+K ouvre la palette de commandes depuis les autres onglets (le drapeau `__openSearchOnMount`, donné pour posé par app.jsx, ne l'est par aucun fichier), la puce `.cmdk-footer` retrouve sa place dans la structure du modal, références de ligne recalées.
-2026-11-24 : retrait de l'assistant local (ADR-57). La recherche n'interroge plus `jarvis_conversations` (3 tables au lieu de 4, plus de résultats USER / ASSISTANT) ; le bouton « Demander à Jarvis » du modal, la démo et l'aperçu associés et la mention du « mode IA » dans le hero sont retirés ; l'état « zéro résultat » ne renvoie plus vers Jarvis. Un identifiant d'onglet inconnu ramène désormais au Brief au lieu de l'écran `Stub`, supprimé.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — refonte 4-tables + Demander à Jarvis + save + fix Cmd+K (local, non pushé)
+2026-12-23 : **refonte (ADR-69).** La recherche se fait dans la page, plus dans une fenêtre ouverte par un bouton. Ajoutés : les résultats comptés et groupés, les articles dont le titre répond devant les autres, les filtres, la suite des listes, le surlignage, la recherche en français, les mots courts entiers, les points de départ, un sujet parcouru sans rien taper, l'annulation sur place, l'idée ouverte dans le Carnet. Retirés : la fenêtre, ses rappels de touches et le raccourci affiché dans le bouton.
+
+2026-11-24 : une seule fenêtre pour Ctrl+K, idées enfin cherchées, retrait de l'assistant. Avant : voir l'historique git de ce fichier.

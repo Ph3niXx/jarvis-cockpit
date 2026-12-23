@@ -1,0 +1,30 @@
+/* cockpit/styles-ticket.css
+   La fenêtre où l'on écrit une idée (cockpit/components-ticket.jsx). Les
+   champs, la fenêtre et les boutons viennent du kit (cockpit/ui.css). */
+
+.tk-form { display: grid; gap: var(--s-4); }
+/* Les champs grandissent avec leur texte : pas de poignée à tirer. */
+.tk .u-area { resize: none; }
+.tk-title { min-block-size: var(--tap); padding-block: 9px; font-weight: var(--w-strong); }
+.tk-text { min-block-size: 168px; }
+/* Fenêtre peu haute (Duo ouvert en largeur) : tout se voit sans défiler. */
+@container main (min-width: 800px) and (max-height: 760px) {
+  .tk-form .u-area { min-block-size: 76px; }
+  .tk-form .tk-text { min-block-size: 124px; }
+  .tk-form .tk-title { min-block-size: var(--tap); }
+}
+
+/* Les libellés posés vivent dans le champ, à côté de celui qu'on tape. */
+.tk-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 8px; cursor: text; }
+.tk-labels:focus-within { outline: 3px solid var(--focus); border-color: transparent; }
+.tk-labels > input { flex: 1 1 72px; min-inline-size: 0; min-block-size: var(--tap); margin-block: -4px; padding: 0 4px; border: 0; background: none; font-size: 16px; outline: none; }
+.tk-label { max-inline-size: 100%; padding: 0 0 0 12px; min-block-size: calc(var(--tap) - 8px); border-radius: 999px; }
+.tk-label > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.tk-label > button { position: relative; flex: none; display: grid; place-items: center; inline-size: calc(var(--tap) - 8px); align-self: stretch; color: var(--tx2); }
+.tk-label > button::after { content: ""; position: absolute; inset: -4px -2px; }
+.tk-class { display: grid; gap: var(--s-2); }
+
+/* La question avant de fermer : le texte prend la ligne, les boutons dessous. */
+.tk-leave { flex: 1 1 100%; font-weight: var(--w-strong); }
+.tk .u-sheet-foot > .u-btn { flex: 1 1 auto; }
+@container main (min-width: 620px) { .tk .u-sheet-foot > .u-btn { flex: none; } }

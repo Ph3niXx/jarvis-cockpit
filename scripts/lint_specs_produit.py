@@ -8,7 +8,7 @@ Regle editoriale (identique pour les deux) : ces sections racontent CE QUE
 L'UTILISATEUR VOIT ET FAIT, pas le code qui tourne en dessous. Les details
 techniques (chemins fichier, composants JSX, props, colonnes DB, endpoints,
 jargon infra Tier 1 / bootTier / loadPanel / localStorage technique) vont
-dans "Front — structure UI" / "Front — fonctions JS" / "Back — sources de
+dans "Front : structure UI" / "Front : fonctions JS" / "Back : sources de
 donnees", pas ici.
 
 Le script parcourt tous les `docs/specs/tab-*.md`, extrait pour chaque spec
@@ -135,10 +135,9 @@ RULES: tuple[Rule, ...] = (
     ),
     Rule(
         "infra_boot",
-        re.compile(r"\b(?:bootTier[12]?|loadPanel|tryModes|transformJarvis"
-                   r"[A-Za-z]*|transformForme|buildRadar|buildOpportunitiesFromDB"
-                   r"|replaceShape|hydrateGlobalsFromTier1)\b"),
-        "nom de fonction interne (bootTier1, loadPanel, transformXxx, etc.)",
+        re.compile(r"\b(?:bootTier[12]?|loadPanel|readPanel|unread|editionOf"
+                   r"|buildRadar|hydrateGlobalsFromTier1)\b"),
+        "nom de fonction interne (bootTier1, loadPanel, readPanel, etc.)",
     ),
     Rule(
         "infra_localstorage",
@@ -190,10 +189,8 @@ def strip_html_comments(section: list[tuple[int, str]]) -> list[tuple[int, str]]
     if not section:
         return section
     full = "\n".join(line for _, line in section)
-    stripped = re.sub(r"<!--.*?-->", "", full, flags=re.DOTALL)
-    new_lines = stripped.split("\n")
-    # Longueur doit rester la meme car DOTALL n'enleve pas les \n.
-    return list(zip((n for n, _ in section), new_lines))
+    stripped = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), full, flags=re.DOTALL)
+    return list(zip((n for n, _ in section), stripped.split("\n")))
 
 
 def lint_file(path: Path, repo_root: Path) -> list[Violation]:
@@ -261,7 +258,7 @@ def main() -> int:
     )
     print(
         "Reecris la section en vocabulaire produit "
-        "(voir CLAUDE.md sections 'Regle editoriale section Fonctionnalites' "
+        "(voir docs/specs/MAINTENANCE.md, sections 'Regle editoriale section Fonctionnalites' "
         "et 'Regle editoriale section Parcours utilisateur')."
     )
     return 1

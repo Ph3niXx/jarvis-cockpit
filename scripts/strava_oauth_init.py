@@ -5,7 +5,7 @@ One-shot script to complete the Strava OAuth2 flow.
 Launches a local HTTP server, opens the browser for authorization,
 captures the callback code, and exchanges it for tokens.
 
-Output: STRAVA_REFRESH_TOKEN and STRAVA_ATHLETE_ID to copy into GitHub Secrets.
+Output: STRAVA_REFRESH_TOKEN to copy into GitHub Secrets.
 
 Dependencies: stdlib only (no pip install needed).
 """
@@ -218,7 +218,6 @@ def main():
     print(f"  Permissions: activity:read_all OK")
     print()
     print(f"  STRAVA_REFRESH_TOKEN={refresh_token}")
-    print(f"  STRAVA_ATHLETE_ID={athlete_id}")
     print()
     print("  GitHub Secrets location:")
     print("  Settings > Secrets and variables > Actions > New repository secret")
@@ -226,6 +225,10 @@ def main():
     print("  You also need these secrets (from your Strava API app):")
     print(f"  STRAVA_CLIENT_ID={client_id}")
     print(f"  STRAVA_CLIENT_SECRET=<your_secret>")
+    print()
+    print("  The sync reads the token kept in Supabase before the secret.")
+    print("  If you had authorized before, delete the old one (SQL editor):")
+    print("  delete from user_profile where key = 'strava_refresh_token';")
     print()
     print("=" * 60)
 

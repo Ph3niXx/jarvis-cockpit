@@ -37,7 +37,7 @@ except ImportError:
     print("FATAL: requests not installed. pip install -r pipelines/requirements-igdb.txt")
     sys.exit(1)
 
-from media_tracker_common import sb_env, sb_get, sb_upsert, sb_patch
+from media_tracker_common import sb_env, sb_get, sb_upsert, sb_patch, short_id
 from igdb_client import get_token, IgdbClient, chunks, id_list, quoted_list
 from igdb_map import to_title_row, diff_game_events, upcoming_events
 
@@ -45,7 +45,7 @@ STEAM_SOURCE = 1          # external_game_sources : 1 = Steam (verifie en live 2
 SEED_MIN_MINUTES = 1      # tout jeu lance au moins une fois entre en bibliotheque
 WATCH_MIN_MINUTES = 600   # >= 10 h : la licence passe sous surveillance
 MAX_TITLES_PER_COLLECTION = 100
-MAX_TTB_PER_RUN = 50
+MAX_TTB_PER_RUN = 500     # une seule requete IGDB : son plafond de lignes
 
 GAME_FIELDS = ("fields id,name,slug,summary,status,hypes,first_release_date,"
                "cover.image_id,genres.name,platforms.name,collections,"
@@ -367,11 +367,11 @@ def run_sync(dry_run, import_wishlist_flag=False):
                                  f"{GAME_FIELDS} where collections = ({fr['igdb_collection_id']}); "
                                  f"sort first_release_date desc; limit {MAX_TITLES_PER_COLLECTION};")
         except Exception as exc:
-            print(f"  WARN {fr['name']}: fetch KO ({exc}) — licence sautee")
+            print(f"  WARN {short_id(fr['id'])}: fetch KO ({exc}) — licence sautee")
             skipped += 1
             continue
         if len(games) >= MAX_TITLES_PER_COLLECTION:
-            print(f"  WARN {fr['name']}: collection plafonnee a "
+            print(f"  WARN {short_id(fr['id'])}: collection plafonnee a "
                   f"{MAX_TITLES_PER_COLLECTION} titres — des titres anciens sont ignores")
 
         fresh = [{**to_title_row(g), "franchise_id": fr["id"]} for g in games]
@@ -381,7 +381,7 @@ def run_sync(dry_run, import_wishlist_flag=False):
         try:
             saved = sb_upsert(url, headers, "game_titles", fresh, "igdb_id")
         except Exception as exc:
-            print(f"  WARN {fr['name']}: ecriture KO ({exc}) — licence sautee")
+            print(f"  WARN {short_id(fr['id'])}: ecriture KO ({exc}) — licence sautee")
             skipped += 1
             continue
 
@@ -416,7 +416,7 @@ def run_sync(dry_run, import_wishlist_flag=False):
             } for (etype, title, edate, gid) in events if id_by_igdb.get(gid)],
                 "title_id,event_type", ignore_dupes=True)
         total_events += len(events)
-        print(f"  {fr['name']}: {len(fresh)} titres, {len(events)} evenement(s)")
+        print(f"  {short_id(fr['id'])}: {len(fresh)} titres, {len(events)} evenement(s)")
 
     # Un WARN par licence dans un log que personne ne lit n'est pas une alerte :
     # si AUCUNE licence surveillee n'a pu etre rafraichie, le run a echoue.
@@ -429,14 +429,18 @@ def run_sync(dry_run, import_wishlist_flag=False):
     # Enrichissement facultatif : une panne ici (endpoint renomme, champ
     # disparu) ne doit pas faire rougir un run dont A/B/C ont deja ecrit.
     # Un rouge quotidien apprend a ignorer les rouges.
+    # IGDB ne connait pas la duree de tous les jeux : ceux-la restent dans la
+    # liste. Tous sont demandes a la fois, les plus recents d'abord, sinon les
+    # memes reviendraient chaque jour et bloqueraient les suivants.
     try:
         sans_ttb = sb_get(url, headers, "game_titles",
-                          f"time_to_beat_minutes=is.null&select=id,igdb_id&limit={MAX_TTB_PER_RUN}")
+                          f"time_to_beat_minutes=is.null&select=id,igdb_id"
+                          f"&order=first_release_date.desc.nullslast&limit={MAX_TTB_PER_RUN}")
         if sans_ttb:
             by_igdb = {t["igdb_id"]: t["id"] for t in sans_ttb}
             rows = client.query("game_time_to_beats",
                                 f"fields game_id,normally; where game_id = {id_list(list(by_igdb))}; "
-                                f"limit 500;")
+                                f"limit {MAX_TTB_PER_RUN};")
             patched = 0
             for r in rows:
                 tid = by_igdb.get(r.get("game_id"))

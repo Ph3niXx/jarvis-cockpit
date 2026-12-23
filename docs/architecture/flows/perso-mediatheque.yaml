@@ -4,17 +4,17 @@
 # (vocabulaire japonais). Détail des crons : pipelines.yaml.
 
 id: perso-mediatheque
-label: "Médiathèque (bibliothèque, progression, sorties, vocabulaire)"
+label: "Médiathèque (bibliothèque, progression, sorties, mots japonais)"
 domain: perso
 status: active
 
 source_api:
-  - name: "AniList GraphQL"
-    detail: "graphql.anilist.co : recherche + Media(id_in) avec relations ; public sans clé ; walk franchise = contrat commun front/pipeline ; pipeline : relances 403/5xx (20 s puis 40 s) et User-Agent explicite ; front : liens de diffusion (streamingEpisodes, externalLinks) demandés à la demande, cache navigateur 24 h"
-  - name: "TMDB REST v3"
-    detail: "api.themoviedb.org/3 : clé TMDB_API_KEY (pipeline) et user_profile.tmdb_api_key (front) ; front : /watch/providers région FR pour « Où regarder » (données JustWatch), cache navigateur 3 jours"
-  - name: "Gemini 2.5 Flash-Lite"
-    detail: "extraction du vocabulaire des titres natifs, une fois par franchise ; contrôles mécaniques en sortie (jp_vocab_sync.check_word, jumeau front jpCheckWord)"
+  - name: "AniList"
+    detail: "Anime et manga, sans clé. Le navigateur garde 24 heures les liens pour regarder."
+  - name: "TMDB"
+    detail: "Films et séries, avec une clé pour la collecte et une pour l'onglet. « Où regarder » donne les offres en France, d'après JustWatch, gardées trois jours."
+  - name: "Gemini"
+    detail: "Mots japonais tirés des titres d'origine, une fois par licence, puis contrôlés"
 
 pipeline:
   id: anime_tracker_sync
@@ -50,8 +50,8 @@ tables:
 
 panels:
   - id: mediatheque
-    detail: "Panel Médiathèque : surfaces globales (bandeau Sorties, bande « Ce soir » avec « Regarder »), puis onglets de section Anime / Séries / Films / Manga (ADR-42 puis ADR-43, un onglet = un media_type ; la section Manga n'a NI agenda NI bandeau Sorties, faute de source de dates VF) portant chacun hero, cartes de vocabulaire (Anime), rail « Continuer à regarder », agenda de la semaine et collection repliée ; recherche transverse bibliothèque + AniList + TMDB, fiche franchise avec steppers. Progression par rafales (écriture 400 ms après le dernier tap, sélection gelée 3 s, annulation), rafraîchissement au retour au premier plan."
+    detail: "Quoi regarder, ce qui est en cours, les mots japonais, les sorties à venir et les nouvelles. Puis la collection (Anime, Séries, Films, Manga), la recherche et la fiche de chaque titre."
   - id: mediatheque-pwa
-    detail: "Page d'entree mobile dediee (mediatheque.html + boot-mediatheque.js) : meme panel, sans sidebar ni Tier 1 ; 2 scripts Babel au lieu de 30 ; carte « Réessayer » si le chargement échoue (le rafraîchissement à la reprise est dans le panel)"
+    detail: "La même Médiathèque, seule, pour le téléphone : trois fichiers à compiler au lieu d'une trentaine"
   - id: brief
-    detail: "Encart MdtBriefCard (media_releases non acquittées < 7j, Tier 1)"
+    detail: "« Ce soir », de 17 h à 2 h, et les épisodes et films des prochaines sorties"

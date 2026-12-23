@@ -1,118 +1,89 @@
 # Ma semaine
 
-> Vue récapitulative de la semaine en cours : dashboard factuel 6-KPIs + ruban 7 jours + lectures, ou version éditoriale racontée.
+> Ce que la veille a rapporté cette semaine, en une phrase et deux graphiques, face à la semaine d'avant au même point.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Donner un point hebdo unique qui croise **veille IA** (articles lus, streak, signaux) et **vie perso** (sport, gaming, sommeil, notes). Deux modes d'affichage : "Factuel" (dashboard multi-blocs) et "Éditorial" (article en prose adaptatif selon le volume de lecture). Panel Tier 1 : aucun fetch propre, consomme `data.week` construit au boot.
+L'onglet répond à trois questions : la semaine est-elle chargée ou calme, sur quels sujets, et qu'est-ce qui en a été lu. Il ne montre que ce qui est mesuré, les articles arrivés et ceux qui ont été ouverts, et compare toujours à âge égal : un mardi, les deux premiers jours de la semaine d'avant. Sport, sommeil, jeux et notes n'y sont pas, faute de données par semaine. Le sport est dans Forme et les jeux dans Mes jeux, avec leurs propres dates.
 
 ## Parcours utilisateur
-1. Clic sidebar "Ma semaine" (ou raccourci "Ouvrir ma semaine" depuis le Brief).
-2. La vue apparaît immédiatement avec les données de la semaine en cours déjà chargées.
-3. Lecture du titre daté en tête de page : "Ma semaine · semaine S… · Lundi → Dimanche en toutes lettres".
-4. Clic en toolbar pour choisir entre le mode **Factuel** (dashboard multi-blocs, par défaut) ou **Éditorial** (article en prose).
-5. En mode **Factuel**, l'utilisateur scrolle verticalement à travers : six indicateurs clés en tête (articles lus, temps de lecture, streak, signaux détectés, séances sport, notes), ruban 7 jours avec barres d'activité (veille / sport / gaming), histogramme des lectures + nuage de thèmes, top quatre lectures en pleine largeur, puis trois cartes perso (sport / gaming / sommeil moyen).
-6. En mode **Éditorial**, l'utilisateur lit un seul article au ton adaptatif (dense / régulier / léger / calme) selon le volume de veille, avec lede chiffré, pull-quote si la streak dépasse sept jours, liste des temps forts et grille de six chiffres en pied.
+1. Ouvre « Ma semaine » depuis la navigation ou la recherche rapide. La phrase sous le titre dit la nouvelle : « 64 articles depuis lundi, 12 de plus qu'au même point la semaine d'avant ».
+2. Regarde les sept jours : une barre par jour, avec la part lue au pied, devant le même jour de la semaine d'avant, en colonne pâle. La barre d'aujourd'hui est ouverte, la journée n'est pas finie.
+3. Passe sur un jour, à la souris ou au clavier, pour lire ses chiffres. Un clic ouvre ce jour dans l'Historique.
+4. Lit le second graphique. Son titre dit le sujet qui domine : « Un article sur quatre parle de recherche ». Quand les deux semaines se comparent, un trait marque celle d'avant et l'écart est écrit au bout. Un clic sur un sujet montre ses articles, sur place.
+5. Retrouve ce qui a été lu cette semaine, et les sources qui ont fourni la moitié des articles. Un clic sur une source ouvre la Recherche sur elle.
+6. Passe à « Semaine d'avant » : la même page, pour une semaine finie. Le lundi matin, tant que rien n'est arrivé, c'est elle qui s'ouvre.
 
 ## Fonctionnalités
-- **Toggle Factuel / Éditorial** : deux modes d'affichage sélectionnables en tête de page — dashboard multi-blocs ou article en prose racontée, selon l'humeur du matin.
-- **Titre daté** : "Ma semaine · semaine S… · Lundi → Dimanche en toutes lettres" pour situer le récap.
-- **Six indicateurs clés** : articles lus, temps de lecture, streak, signaux détectés, séances sport, notes, chacun avec sa variation vs la semaine précédente.
-- **Ruban 7 jours** : une carte par jour Lundi→Dimanche avec trois barres de progression (veille / sport / gaming) normalisées sur la semaine.
-- **Histogramme lectures** : un graphique barres 7 jours des articles lus, avec graduation pour repérer les pics et les creux.
-- **Nuage de thèmes** : chips colorées des sujets dominants de la semaine, avec une jauge de poids relatif sur chaque.
-- **Article éditorial adaptatif** : en mode Éditorial, le titre et le ton changent selon le volume de veille (semaine dense / rythme régulier / plus légère / calme), avec un pull-quote si la streak dépasse sept jours.
-- **Top lectures** : les quatre articles les plus creusés de la semaine, en pleine largeur, avec jour, source et temps de lecture.
-- **Bloc perso** : trois cartes synthèse côté vie perso (sport / gaming / sommeil moyen) pour un coup d'œil transverse.
+- **Phrase de la semaine** : le nombre d'articles arrivés et l'écart avec la semaine d'avant au même point. Si un jour n'a rien reçu d'un seul côté, la comparaison serait fausse : elle le met à part, ou le dit. Pour une semaine finie, les dates et l'écart avec la précédente ; si deux jours de suite manquent d'un seul côté, une panne passerait pour une baisse : la phrase ne compare plus et dit les jours perdus. Si rien n'est arrivé depuis plus d'une semaine, elle dit depuis quand.
+- **Jour par jour** : une barre pleine pour la semaine montrée ; derrière elle, une colonne pâle pour celle d'avant, sur la même échelle, avec son nombre quand elle dépasse. Un jour hors norme de la semaine d'avant sort de l'échelle, en pointillé, pour ne pas écraser les autres. Un jour sans article est hachuré, et son nombre s'écrit « – » : ce n'est pas une petite journée, c'est une journée sans rien.
+- **Sujets** : tous les sujets de la semaine montrée, du plus fourni au moins fourni, avec la même règle : la barre, et le trait quand les deux semaines se comparent. Une ligne s'ouvre sur ses articles, les derniers parus d'abord, les numéros de version à la fin. Sur un grand écran ou dans une fenêtre haute, le titre du premier se lit déjà sous la barre. Les magazines qui parlent de tout ont leur ligne, « Analyses », qui ne compte pas comme un sujet.
+- **Ce que tu en as lu** : les articles ouverts parmi ceux de la semaine, le dernier lu d'abord ; un bouton déplie la suite, puis la replie. La section n'existe que s'il y a quelque chose à y mettre.
+- **Sources** : le titre dit combien font la moitié de la semaine (« 5 sources sur 23 »), et la liste donne celles-là, avec leur nombre d'articles. Un clic lance la recherche sur la source.
+- **Deux semaines, un bouton** : « Semaine d'avant » et « Cette semaine ». Rouvert dans les dix minutes, l'onglet retrouve la semaine choisie et les listes dépliées.
 
-## Front — structure UI
-Fichier : [cockpit/panel-week.jsx](cockpit/panel-week.jsx) — 360 lignes, monté par [app.jsx:375](cockpit/app.jsx:375).
+## Front : structure UI
+Fichiers : [cockpit/panel-week.jsx](../../cockpit/panel-week.jsx), [cockpit/styles-week.css](../../cockpit/styles-week.css). Pièces du kit : [design-system.md](../architecture/design-system.md).
 
-Structure DOM (mode factuel) :
-- `.panel-page > .panel-hero` (eyebrow + h1 + sub)
-- `.panel-toolbar` (label + pills mode)
-- `.week-wrap`
-  - `.week-stats-row` — 6 `.week-stat` (dont `.week-stat--accent` pour "Articles lus")
-  - `.week-section` × N avec `.week-section-head` + contenu (Activité quotidienne, Top lectures en pleine largeur, Côté perso)
-  - `.week-split` × 1 : container 2-col (Lectures + Thèmes)
-  - `.week-perso-grid` : 3 `.week-perso-card` (grille passée de 4 à 3 colonnes ; elle garde ses 3 colonnes jusqu'au palier mobile de 760 px, où les cartes s'empilent)
+| Bande | Matière | Contenu |
+|---|---|---|
+| première | tôle | `Head` (phrase, `Seg` des deux semaines), `Glass` avec `Days` ; `Sources` à partir de 800 px |
+| seconde | fiche | `.week-paper` : `Subjects`, `.week-read`, puis `Sources` sous 800 px |
 
-Retirés le 2026-11-24 : la section « Synthèse auto · Jarvis » (`.week-summary*`, jamais alimentée), le bloc Challenges · Progression (`.week-chal-*`) et la ligne Musique du ruban (`data-color="neutral"`).
+- Une colonne sous 800 px ; deux volets au-delà, séparés sur le pli du Duo ouvert. Côte à côte, le graphique des jours prend la hauteur que les sources lui laissent (`--plot` au moins) ; quand elle manque, elles passent sur deux colonnes. Dès 1 080 px, tant qu'aucun article n'est lu, les sujets s'espacent pour remplir l'écran (`--n`).
+- `Days` et `Subjects` dessinent leurs barres en CSS (`--p`, `--was` ; `.is-over` pour le jour hors échelle) : les `Bars` du kit n'ont ni repère d'une autre période ni barres cliquables. Chaque jour est un bouton dont le nom dit les deux valeurs ; un jour vide porte `aria-disabled`.
 
-Mode éditorial :
-- `.week-wrap.week-wrap--edito > .week-edito` (article unique, longue typographie)
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelWeek({ onNavigate })` | L'onglet : semaine choisie, phrase, deux bandes | panel-week.jsx |
+| `useArticles(from, today)` | Trois semaines d'articles, gardées dix minutes ; rend `{ rows, failed, retry }` | panel-week.jsx |
+| `readArticles(from, to)` | Lecture par pages de 1 000 lignes, le plafond d'une réponse de la base | panel-week.jsx |
+| `look(rows, monday, today)` | Une semaine et la précédente en jours ; `pool` (articles de la semaine), `was` (ceux du même point la semaine d'avant), `odd` (jours reçus d'un seul côté), `both` (des deux), `cut` (deux jours de suite manquent d'un seul côté) | panel-week.jsx |
+| `sentence(week)`, `span(list)` / `labels(week)` | La phrase sous le titre, et des jours en clair (« de mercredi à dimanche ») ; le nom des deux semaines dans les légendes | panel-week.jsx |
+| `Days({ week, read, onOpen })` | Le graphique des jours, sa légende et sa bulle | panel-week.jsx |
+| `scaleOf(now, was)` | Le haut de l'échelle des jours, sans un jour hors norme de la semaine d'avant | panel-week.jsx |
+| `Subjects({ week, read, onRead })`, `Subject`, `nameOf(a)`, `headline(list, total)` | Le graphique des sujets, une ligne qui s'ouvre, le sujet d'un article (`articleView.sectionName`), le titre | panel-week.jsx |
+| `latest(rows)`, `Articles({ name, rows, few, read, onRead, dims })` | Les articles d'un sujet dans l'ordre de lecture ; une liste repliée, ou dépliée (`UI.useKept`) | panel-week.jsx |
+| `Sources({ week, onPick })` | Les sources qui font la moitié de la semaine | panel-week.jsx |
+| `isRead(entry)` | Lu, au sens de l'onglet : un article passé dans la Revue ne compte pas | panel-week.jsx |
 
-Pas d'id HTML stable. Route id = `"week"`, URL hash `#week`, panel Tier 1.
-
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelWeek({ data })` | Composant racine : lit `data.week` seulement (plus de `data.challenges`, plus de navigation sortante) | [panel-week.jsx:113](cockpit/panel-week.jsx:113) |
-| `StatBig({ label, value, unit, delta, accent })` | Tuile KPI avec delta flèche | [panel-week.jsx:6](cockpit/panel-week.jsx:6) |
-| `ReadingChart({ days })` | Barres 7 jours avec grille numérotée | [panel-week.jsx:23](cockpit/panel-week.jsx:23) |
-| `DayStrip({ days })` | 7 day-cards avec 3 activités (veille, sport, gaming) normalisées par max | [panel-week.jsx:48](cockpit/panel-week.jsx:48) |
-| `ThemeCloud({ themes })` | Chips colorées avec barre de weight | [panel-week.jsx:99](cockpit/panel-week.jsx:99) |
-| `isoWeekNum(d)` (inline) | Numéro de semaine ISO 8601 | [panel-week.jsx:120-125](cockpit/panel-week.jsx:120) |
-| `buildWeek(recentArticles)` | Construit `data.week` au boot à partir des articles 30 jours | [data-loader.js:1028](cockpit/lib/data-loader.js:1028) |
-| `loadRecentArticles(30)` | `GET articles?fetch_date=gte.<d-30>&order=fetch_date.desc&limit=400` | [data-loader.js:96](cockpit/lib/data-loader.js:96) |
-
-Pas d'event listener global, que du React state local.
-
-## Back — sources de données
-
+## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `articles` | `id, title, source, fetch_date` | 400 lignes / 30j max (limit Tier 1) |
+| `articles` | `id, title, source, section, url, fetch_date, date_published` | depuis le lundi d'il y a deux semaines : ~700 lignes |
 
-**Tables NON lues malgré affichage** — c'est le cœur de la limitation du panel :
-- `strava_activities` : panel affiche `personal.workouts.done/target` → toujours `0/3` car hardcodé dans `buildWeek`.
-- `gaming_stats_daily` / `steam_games_snapshot` : `personal.gaming.total_min`, `top_game` → toujours `0` / `"—"`.
-- `withings_measurements` (pour sommeil) : `personal.sleep_avg_h` → toujours `0`.
+L'onglet fait cette lecture lui-même, à son ouverture ; la semaine d'avant a besoin de la sienne d'avant pour se comparer, d'où trois semaines. Aucune écriture en base.
 
-La musique (`music_*`, Last.fm) et les challenges (`weekly_challenges`) ne sont plus affichés depuis le 2026-11-24 (ADR-58, ADR-60) : `buildWeek` ne produit plus `personal.music`, `days[].music_min` ni `ai_summary`.
-
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) — nourrit `articles` pour `total_read` / `top_read` / `days[].read`. Le seul signal réel sur ce panel.
-- **Strava / Withings / Steam** : syncs (Strava en pause, Withings 04:45, Steam 05:30 UTC) ; ces tables existent mais **ne sont pas jointes** à `buildWeek`.
+## Back : pipelines qui alimentent
+- **Daily pipeline** ([main.py](../../main.py), [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : `articles`. Un jour sans run est un jour sans barre.
 
 ## Appels externes
-- **Supabase REST** : partagé avec la Home via `loadRecentArticles(30)` — aucun appel dédié à Week.
-- **localStorage** : `read-articles` lu par `buildWeek` pour calculer `total_read` et `top_read`.
-- **Aucune API externe** côté front.
+- **Supabase REST** : `sb.query("articles", …)`.
+- **localStorage** : `read-articles` (articles lus, partagés entre onglets) ; `cockpit:history:open` et `veille-prefill-query`, posées avant d'ouvrir l'Historique ou la Recherche, qui les consomment.
+- **Télémétrie** : aucun événement propre ; `section_opened` et `link_clicked` par la coque.
 
 ## Dépendances
-- **Onglets** : consomme `data.week` (Tier 1). Aucune navigation sortante depuis le retrait du bloc Challenges (2026-11-24).
-- **Pipelines** : `daily_digest.yml` strictement obligatoire pour que la heatmap et les stats d'articles ne soient pas à zéro.
+- **Onglets aval** : `history` (un jour), `search` (une source).
+- **Onglets amont** : tous ceux qui marquent un article lu.
 - **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Loading** : pas de skeleton. Data injectée par Tier 1 avant le mount.
-- **Empty (`articles 30j = []`)** : `days[*].read = 0`, `total_read = 0`, `top_read = []`. Mode éditorial bascule sur "Semaine calme — peu de veille" + lede "Pas encore de lecture enregistrée cette semaine."
-- **`todayIdx` figé à Mardi** : `DayStrip` utilise `todayIdx = 1` hardcodé ([panel-week.jsx:56](cockpit/panel-week.jsx:56)). Classes `is-today` / `is-past` / `is-future` ne reflètent pas le jour réel.
-- **Numéros de jour 14-20 hardcodés** : la day-card affiche `{14 + i}` ([panel-week.jsx:67](cockpit/panel-week.jsx:67)), toujours 14→20 peu importe la vraie date.
-- **Perso "Au-dessus de l'objectif (2 min.)"** : texte figé dans la carte Sport ([panel-week.jsx:286](cockpit/panel-week.jsx:286)) peu importe `w.personal.workouts.done` vs `target`.
-- **Perso "Stable vs semaine dernière"** : texte figé dans la carte Sommeil ([panel-week.jsx:304](cockpit/panel-week.jsx:304)).
-- **Erreur réseau Tier 1** : `loadRecentArticles(30).catch(() => [])` → `buildWeek([])` → tout à zéro, layout OK.
-- **Division par zéro** : `ReadingChart` fait `d.read / max` avec `max = Math.max(...days.map(d => d.read))`. Si toutes les valeurs sont 0, `max = 0`, division `0/0 = NaN` → barre invisible (mais pas de crash car React ignore les `height: NaN%`).
+- **Chargement** : « Lecture des articles » et un squelette, à la première ouverture du jour seulement. En revenant plus de dix minutes après, la semaine déjà lue reste affichée pendant la relecture.
+- **Lecture en échec** : « Les articles n'ont pas pu être lus », avec « Réessayer ». Si une semaine est déjà affichée, elle reste, sous « Lecture incomplète ».
+- **Rien aujourd'hui pour l'instant** : le même point est hier soir, sinon chaque matin annoncerait une semaine en retard.
+- **Lundi** : la phrase parle d'aujourd'hui et se compare au lundi d'avant.
+- **Un jour reçu d'un seul côté** : la phrase compte les jours reçus des deux côtés (« Sans compter mardi, 6 de plus… ») ; s'il n'en reste pas deux à comparer, elle dit les jours vides, chaque semaine les siens (« Rien n'est arrivé mardi, ni le lundi de la semaine d'avant ») ; les sujets s'affichent alors sans repère ni écart. Une semaine finie se compare en entier, sauf si deux jours de suite manquent d'un seul côté.
+- **Veille arrêtée depuis plus d'une semaine** : la phrase donne le jour du dernier article arrivé, l'alerte de la collecte ne le répète pas, et la fiche mène à l'Historique.
+- **Article sans sujet connu** : compté dans « Autres ». **Titre réduit à un numéro de version** : le nom de la source passe devant.
 
 ## Limitations connues / TODO
-- [ ] **Personal block entièrement statique** : `buildWeek` remplit `personal` avec `{ workouts: {done:0,target:3}, gaming: {total_min:0, top_game:"—"}, sleep_avg_h: 0, notes_count: 0 }`. **Aucune intégration** avec Strava/Withings/Steam alors que ces tables existent.
-- [x] ~~**`ai_summary` vide en permanence**~~ → **retiré (2026-11-24)** : la section « Synthèse auto · Jarvis » et son « mis à jour il y a 2h » écrit en dur sont supprimés, `buildWeek` ne produit plus `ai_summary` (ADR-57).
-- [ ] **`themes: []`** ([data-loader.js:1060](cockpit/lib/data-loader.js:1060)) → `ThemeCloud` rend vide.
-- [ ] **`compare_last.*.last = 0`** ([data-loader.js:1074-1078](cockpit/lib/data-loader.js:1074)) pour `signals_spotted` / `workouts` / `notes` → deltas affichés toujours `+N vs 0`.
-- [ ] **`todayIdx = 1` (Mardi) hardcodé** dans le DayStrip — lundi ou samedi affiche "Mardi = aujourd'hui".
-- [ ] **Numéros de jour 14-20 hardcodés** ([panel-week.jsx:67](cockpit/panel-week.jsx:67)).
-- [x] ~~**`data.challenges` non wiré en Tier 1**~~ → **sans objet (2026-11-24)** : le bloc Challenges est retiré avec l'onglet (ADR-58).
-- [ ] **`reading_time_min = total_read * 3`** ([data-loader.js:1058](cockpit/lib/data-loader.js:1058)) — heuristique 3 min/article, pas une vraie mesure.
-- [ ] **`total_marked = total_read`** ([data-loader.js:1056](cockpit/lib/data-loader.js:1056)) — pas de distinction lu/bookmarké côté backend (cf. même TODO que Brief).
-- [ ] **Pas de persistance du mode Factuel/Éditorial** : retour à "factuel" à chaque navigation.
-- [ ] **Pas de détection "aujourd'hui"** : `fmtDay(monday)` → `fmtDay(sunday)` affiche la plage mais aucun marqueur visuel "tu es ici" sur `DayStrip`.
+- [ ] Les articles lus sont marqués sur l'appareil : les marques ne passent pas du téléphone au PC.
+- [ ] Seules deux semaines se consultent ; pour remonter plus loin, l'Historique couvre soixante jours.
 
 ## Dernière MAJ
-2026-11-24 : le bloc perso garde ses 3 cartes sur une rangée entre 761 et 900 px ; le palier à 2 colonnes, pensé pour 4 cartes, les rangeait en 2 + 1.
-2026-11-24 : retrait de la musique (ligne du ruban 7 jours, carte du bloc perso, mention du sous-titre ; ADR-60), du bloc Challenges · Progression et de son « Voir tous » (ADR-58), et de la section « Synthèse auto · Jarvis », jamais alimentée (ADR-57). Top lectures passe en pleine largeur, le bloc perso en trois cartes. Le panel ne lit plus que `data.week`.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — d752b79
+2026-12-23 : **refonte (ADR-69).** Une phrase et deux graphiques à la place de six chiffres clés, d'un ruban et de trois cartes. Ajoutés : la comparaison au même point, la semaine d'avant, les articles d'un sujet sur place, l'ouverture d'un jour dans l'Historique et d'une source dans la Recherche. Retirés : sport, sommeil, jeux, notes et signaux (toujours à zéro), le temps de lecture (trois minutes inventées par article), la série de lecture, les thèmes (toujours vides) et le mode éditorial, qui répétait les mêmes chiffres en prose.
+
+2026-11-24 : retrait de la musique et des challenges. Avant : voir l'historique git de ce fichier.

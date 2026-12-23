@@ -56,7 +56,7 @@ SELECT scan_date, raw_count, jsonb_pretty(tendances) FROM job_scans ORDER BY sca
 - **Sens de `applied` (ADR-52)** : depuis le 2026-09-24, `applied` = candidature **envoyée** — le front sépare « Lire l'annonce » (aucune écriture) de « J'ai postulé ». Avant cette date, `applied` pouvait ne vouloir dire qu'« annonce ouverte » : les lignes sans `applied_at` sont à lire avec prudence. Le front écrit aussi les issues `interview` / `rejected` / `ghosted`, que le trigger hérite comme `applied` (`sql/035`).
 - **Jamais écrit ni écrasé** : `user_notes`, `user_verdict*`, `closed_at`, `cv_recommended`, `cv_reason`, et `status` après création.
 
-`job_scans` (UPSERT sur `scan_date`) : `raw_count`, `dedup_strict_count`, `processed_count`, `hot_leads_count`, `actions` (`[]`), et `tendances` = `{"fetch": {…}}` (journal de diagnostic, ADR-31). **Le front ne lit pas `tendances`** — il recalcule ses propres `volumes_7d` / `ratios_category` dans `data-loader.js::transformJobScan()`. **Pas de `signal_cv`** (retiré côté front).
+`job_scans` (UPSERT sur `scan_date`) : `raw_count`, `dedup_strict_count`, `processed_count`, `hot_leads_count`, `actions` (`[]`), et `tendances` = `{"fetch": {…}}` (journal de diagnostic, ADR-31). De `tendances`, le front ne lit que `quota_remaining`, sous `fetch` ou, selon les passages, à la racine (`data-loader.js::transformJobScan()`). **Pas de `signal_cv`** (retiré côté front).
 
 `user_profile.job_pref_observed` : **écrit par la routine** (ÉTAPE 7, lundi, ≥3 nouveaux verdicts). `user_profile.job_pref_rules` : **jamais touché** — règles écrites à la main.
 

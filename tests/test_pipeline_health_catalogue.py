@@ -85,6 +85,15 @@ check("aucune brique hors vocabulaire", no_domain, [])
 no_reme = sorted(p["id"] for p in pipes if not p["health"].get("remediation"))
 check("chaque brique porte un geste", no_reme, [])
 
+# Santé en fait une cause, puis une liste d'étapes : une phrase, puis « 1. », « 2. »…
+def ill_formed(text):
+    cause, *steps = str(text or "").split("\n")
+    return not cause.strip() or cause[:1].isdigit() or not steps or any(
+        not line.startswith(f"{i}. ") for i, line in enumerate(steps, 1))
+
+check("chaque geste dit la cause, puis ses étapes",
+      sorted(p["id"] for p in pipes if ill_formed(p["health"].get("remediation"))), [])
+
 no_effect = sorted(p["id"] for p in pipes
                    if not (p["health"].get("panels") or p["health"].get("impact")))
 check("chaque brique sait dire ce qu'elle coute", no_effect, [])
@@ -104,12 +113,12 @@ check("et sur l'age de son dernier run",
 check("le surveillant s'inscrit lui-meme",
       by_id["pipeline_health"]["health"]["domain"], "socle")
 
-print("-- les quatre sondes corrigees")
+print("-- les sondes corrigees")
 
 check("anilist filtre sa sonde",
       by_id["anime_tracker_sync"]["health"]["filter"], "source=eq.anilist")
 check("tmdb filtre sa sonde",
-      by_id["tmdb_tracker_sync"]["health"]["filter"], "source=in.(tmdb_tv,tmdb_movie)")
+      by_id["tmdb_tracker_sync"]["health"]["filter"], "source=in.(tmdb_season,tmdb_movie)")
 check("le vocabulaire japonais est mesure sans etre sanctionne",
       (by_id["jp_vocab_sync"]["health"]["table"],
        by_id["jp_vocab_sync"]["health"].get("max_age_hours")),
@@ -118,6 +127,13 @@ check("igdb reste sans sonde, assume",
       by_id["igdb_tracker_sync"]["health"].get("table"), None)
 check("igdb alerte aussi l'onglet Gaming",
       sorted(by_id["igdb_tracker_sync"]["health"]["panels"]), ["brief", "gaming"])
+
+# Les annonces de MyAnimeList sont redatées à chaque passage : elles diraient la
+# collecte vivante quand plus aucun flux ne rend d'article.
+check("anime mesure ses articles, pas ses annonces",
+      by_id["anime_sync"]["health"]["filter"], "source=neq.MyAnimeList")
+check("une selection en panne se dit dans chaque onglet qui la montre",
+      by_id["veille_picks"]["health"]["panels"], ["brief", "updates", "top", "review"])
 
 print("-- les pauses disent pourquoi, et comment reprendre")
 
@@ -145,8 +161,9 @@ check("alerte l'onglet Miroir du soir", mirror["health"]["panels"], ["evening"])
 
 print("-- le remede de la veille quotidienne ne presume plus de la cause")
 
-check("daily_digest ne renvoie plus d'office au quota Gemini",
-      by_id["daily_digest"]["health"]["remediation"].startswith("Ouvrir le dernier run"), True)
+digest = by_id["daily_digest"]["health"]["remediation"]
+check("daily_digest envoie au verdict du journal, plus d'office au quota Gemini",
+      ("[ÉCHEC]" in digest, "Gemini" in digest), (True, False))
 
 print()
 if failures:

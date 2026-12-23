@@ -1,13 +1,42 @@
 {
+  "id": "/jarvis-cockpit/mediatheque.html",
   "name": "Médiathèque",
   "short_name": "Médiathèque",
-  "description": "Anime, séries et films — quoi regarder ce soir",
+  "description": "Animes, séries, films et mangas : quoi regarder ce soir",
+  "lang": "fr",
   "start_url": "./mediatheque.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#F5EFE4",
-  "theme_color": "#C2410C",
+  "background_color": "#7db6ac",
+  "theme_color": "#7db6ac",
+  "color_scheme_dark": {
+    "background_color": "#1b4740",
+    "theme_color": "#1b4740"
+  },
   "icons": [
-    { "src": "assets/icon-mediatheque-180.png", "sizes": "180x180", "type": "image/png" }
+    {
+      "src": "assets/icon-mediatheque.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/icon-mediatheque-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-mediatheque-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-mediatheque-maskable-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

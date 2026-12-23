@@ -1,1947 +1,1111 @@
-// ═══════════════════════════════════════════════════════════════
-// PANEL JOBS RADAR : offres scorées par fit, ramenées par la routine distante
-// ─────────────────────────────────────────────
-// Ordre de la page (2026-11-24 ; 64 % des ouvertures se font sur téléphone,
-// les décisions passent donc avant les instruments) :
-//   1. En-tête : dernier scan réel, santé du radar, compteurs, « Rafraîchir »
-//   2. Rattrapage : hot leads plus anciens restés sans décision
-//   3. Barre de filtres (collante)
-//   4. « À décider » : hot leads non triés depuis la dernière visite (7 jours au moins)
-//   5. « Tes candidatures » : relances de J+7 à J+21, « Classer sans réponse » après 30 jours
-//   6. Le reste du scan : liste dense, triable et filtrable
-//   7. Instruments : derniers scans et répartition, écart de compétences,
-//      calibrage, bilan de campagne
+// cockpit/panel-jobs-radar.jsx
+// Jobs : les offres que le radar ramène le lundi, le mercredi et le vendredi.
+// Deux questions : lesquelles dois-je trancher, et que vaut celle-ci ? La liste
+// est sur la tôle ; l'offre choisie s'ouvre sur la fiche, à droite dès qu'il y a
+// la place, par-dessus la liste sinon.
 //
-// Tri en un geste : Lire l'annonce / J'ai postulé / Pas pour moi (ADR-52).
-// « Préparer avec Claude » copie un dossier dans le presse-papiers : rien
-// n'est envoyé à un service.
-// Noms globaux préfixés jr / Jr / JR : Babel standalone partage la portée
-// globale entre panels (un CAT_LABEL commun écrasait celui de l'onglet Forme).
-// ═══════════════════════════════════════════════════════════════
+// Un geste par offre, « J'ai postulé » ou « Pas pour moi », puis la suivante
+// arrive. Un geste s'applique aussitôt, s'écrit en base et s'annule ; si
+// l'écriture échoue, l'offre revient à son état d'avant, le texte saisi aussi,
+// et aucun événement ne part. Zones, textes et calculs :
+// cockpit/lib/jobs-view.js, testé par tests/test_jobs_view.mjs. Ce rendu :
+// tests/smoke_jobs_panel.mjs.
+(function () {
+  const { useState, useEffect, useMemo, useRef } = React;
+  const {
+    cx, fmt, toTop, toast, track, clip, useKept, useMedia, useRoom, useKeys, Split, Head, Section, Glass, Lamps, Lamp, Strips, Strip, List, Row, Facts, Lines, Bars, Tip,
+    Btn, Rest, Ext, Chip, Chips, Search, Select, Field, More, Sheet, Empty, Notice,
+  } = window.UI;
+  const V = window.jobsView;
+  const Ico = window.Icon;
 
-const { useState: useStateJr, useMemo: useMemoJr, useEffect: useEffectJr, useRef: useRefJr } = React;
-
-// Logique pure (cockpit/lib/jobs-view.js, script classique chargé avant les
-// panels Babel), testée par tests/test_jobs_view.mjs.
-const JRV = window.jobsView;
-
-// ─── Écritures Supabase ───────────────────────────────────
-// Liste blanche stricte de ce que le front écrit dans jobs : le reste
-// appartient à la routine. Une clé absente d'ici est avalée en silence.
-const JR_WRITABLE = [
-  "status", "user_notes", "user_verdict", "user_verdict_reason", "user_verdict_at",
-  "closed_at", "applied_at", "last_followup_at", "followup_count",
-];
-function jrSafePatch(patch) {
-  const safe = {};
-  JR_WRITABLE.forEach((k) => { if (patch && k in patch) safe[k] = patch[k]; });
-  return safe;
-}
-// Jeton renouvelé avant chaque écriture : après une veille, le minuteur de
-// supabase-js a dormi et l'en-tête porte un jeton expiré (correctif 8e7868d
-// de l'onglet Once Upon a Nerd, étendu à Jobs le 2026-11-24).
-async function jrFreshHeaders() {
-  try {
-    if (window.sb && typeof window.sb.freshHeaders === "function") return await window.sb.freshHeaders();
-  } catch {}
-  return (window.sb && window.sb.headers) || {};
-}
-async function jrPatchRows(filter, patch) {
-  const safe = jrSafePatch(patch);
-  if (!Object.keys(safe).length) return;
-  if (!window.sb || !window.SUPABASE_URL) throw new Error("Supabase indisponible");
-  const headers = await jrFreshHeaders();
-  const r = await fetch(window.SUPABASE_URL + "/rest/v1/jobs?" + filter, {
-    method: "PATCH",
-    headers: { ...headers, "Content-Type": "application/json", "Prefer": "return=minimal" },
-    body: JSON.stringify(safe),
-  });
-  if (!r.ok) throw new Error("PATCH " + r.status);
-}
-function jrPatchJob(id, patch) {
-  return jrPatchRows("id=eq." + encodeURIComponent(id), patch);
-}
-// Geste groupé : une seule requête pour toutes les offres choisies.
-function jrPatchJobs(ids, patch) {
-  const list = (ids || []).filter((x) => x != null);
-  if (!list.length) return Promise.resolve();
-  return jrPatchRows("id=in.(" + list.map((x) => encodeURIComponent(x)).join(",") + ")", patch);
-}
-// Upsert d'une clé user_profile (même motif que l'onglet Profil).
-async function jrUpsertProfile(key, value) {
-  if (!window.sb || !window.SUPABASE_URL) throw new Error("Supabase indisponible");
-  const headers = await jrFreshHeaders();
-  const res = await fetch(window.SUPABASE_URL + "/rest/v1/user_profile?on_conflict=key", {
-    method: "POST",
-    headers: { ...headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
-    body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }]),
-  });
-  if (!res.ok) throw new Error("upsert " + res.status);
-  return res.json();
-}
-
-// ─── Presse-papiers ───────────────────────────────────────
-// API moderne, sinon l'ancienne commande de copie, sinon le texte s'affiche
-// pour une copie à la main. Rien ne quitte l'appareil.
-function jrLegacyCopy(text) {
-  return new Promise((resolve, reject) => {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.setAttribute("readonly", "");
-      ta.style.position = "fixed";
-      ta.style.top = "0";
-      ta.style.left = "0";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      try { ta.setSelectionRange(0, text.length); } catch {}
-      const ok = !!(document.execCommand && document.execCommand("copy"));
-      document.body.removeChild(ta);
-      if (ok) resolve("legacy"); else reject(new Error("copie refusée"));
-    } catch (e) { reject(e); }
-  });
-}
-function jrCopy(text) {
-  try {
-    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-      return navigator.clipboard.writeText(text).then(() => "clipboard", () => jrLegacyCopy(text));
-    }
-  } catch {}
-  return jrLegacyCopy(text);
-}
-
-// ─── Libellés ─────────────────────────────────────────────
-const JR_SCORE_LABEL  = { hot: "Hot ≥7", mid: "Mid 5-7", low: "Low <5" };
-const JR_STATUS_LABEL = { new: "Nouvelles", closed: "Clôturées", all: "Tout" };
-const JR_FRESH_LABEL  = { "24h": "< 24h", "7j": "< 7j" };
-const JR_DECIDE_VISIBLE = 12;
-
-function jrScoreBand(score) {
-  if (score >= 7) return "hot";
-  if (score >= 5) return "mid";
-  return "low";
-}
-function jrDayLabel(n) {
-  if (n === 0) return "aujourd'hui";
-  if (n === 1) return "hier";
-  return `il y a ${n} j`;
-}
-function jrNum(n) {
-  const x = Number(n);
-  return Number.isFinite(x) ? x.toFixed(1).replace(".", ",") : "?";
-}
-function jrInt(n) {
-  return n == null || !Number.isFinite(Number(n)) ? "?" : Number(n).toLocaleString("fr-FR");
-}
-function jrS(n) { return n > 1 ? "s" : ""; }
-function jrTrack(type, payload) {
-  try { if (window.track) window.track(type, payload); } catch {}
-}
-const jrJobKey = (offer) => String(offer && offer.id).slice(0, 64);
-
-// ─── Persistance des filtres (localStorage), toolbar 2026-05-31 ───
-const JR_FILTERS_KEY = "jr.filters.v1";
-function jrLoadFilters() {
-  try {
-    const raw = localStorage.getItem(JR_FILTERS_KEY);
-    // Une version antérieure a pu mémoriser « Candidaté » ou « À postuler »,
-    // qui n'existent plus : retour à « Actives ».
-    return raw ? JRV.normalizeStoredFilters(JSON.parse(raw)) : {};
-  } catch { return {}; }
-}
-
-// ─── Dernière visite ──────────────────────────────────────
-// Posée à chaque ouverture de l'onglet (le Brief la lit aussi). La même
-// ouverture peut monter le panel deux fois (données en cache, puis
-// rechargées) : la visite précédente est gardée quelques secondes pour ne
-// pas être écrasée par celle qu'on vient de poser.
-let jrVisitMemo = null;
-function jrOpenVisit(nowMs) {
-  if (jrVisitMemo && nowMs - jrVisitMemo.at < 15000) return jrVisitMemo.prev;
-  let prev = null;
-  try { prev = localStorage.getItem(JRV.LAST_VISIT_KEY); } catch {}
-  if (!prev || !Number.isFinite(Date.parse(prev))) prev = null;
-  try { localStorage.setItem(JRV.LAST_VISIT_KEY, new Date(nowMs).toISOString()); } catch {}
-  jrVisitMemo = { prev, at: nowMs };
-  return prev;
-}
-
-// ─── Toast : retour discret après une écriture, « Annuler » optionnel ───
-function JrToast({ message, tone, action }) {
-  if (!message) return null;
-  return (
-    <div className={`jr-toast jr-toast--${tone || "ok"}`} role="status" aria-live="polite">
-      <Icon name={tone === "error" ? "x" : "check"} size={13} stroke={2.2} />
-      <span>{message}</span>
-      {action && (
-        <button type="button" className="jr-toast-action" onClick={action.onClick}>{action.label}</button>
-      )}
-    </div>
-  );
-}
-
-// Ferme un popover au clic extérieur ou sur Échap (menu ⋯, « Pas pour moi »).
-function useJrDismiss(ref, open, close) {
-  useEffectJr(() => {
-    if (!open) return;
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) close(); };
-    const onKey = (e) => { if (e.key === "Escape") close(); };
-    document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
-    return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
-  }, [open]);
-}
-
-// Après un geste, la ligne sort ou se re-trie aussitôt : le 2e clic d'un
-// double-clic tomberait sur le bouton de la ligne voisine, glissé sous le
-// pointeur, et écrirait sur la mauvaise offre. Ce 2e clic porte
-// event.detail = 2 : on l'ignore. Le clavier donne detail = 0.
-function jrSingleClick(fn) {
-  return (e) => { if (e && e.detail > 1) return; fn(e); };
-}
-
-// ─── Menu ⋯ d'une offre ───────────────────────────────────
-// « Archiver » a disparu (ADR-52) : « Pas pour moi » le remplace, et un
-// archivage sans raison est un signal perdu. « Snoozer 7 jours » a disparu
-// le 2026-11-24 : rien ne réveillait jamais l'offre.
-function JrActionsMenu({ offer, zone, open, onToggle, onPrep, onEditNotes, onClose, onReopen }) {
-  const ref = useRefJr(null);
-  useJrDismiss(ref, open, () => onToggle(null));
-  return (
-    <div className="jr-menu" ref={ref}>
-      <button
-        type="button"
-        className="jr-btn jr-btn--icon jr-menu-trigger"
-        onClick={(e) => { e.stopPropagation(); onToggle(open ? null : offer.id); }}
-        aria-label="Autres actions"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Autres actions"
-      >
-        <span className="jr-menu-dots" aria-hidden="true">⋯</span>
-      </button>
-      {open && (
-        <div className="jr-menu-pop" role="menu">
-          {onPrep && (
-            <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => { onToggle(null); onPrep(offer, zone); })}>
-              <Icon name="sparkles" size={13} stroke={2} />
-              <span>Préparer avec Claude</span>
-            </button>
-          )}
-          <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => onEditNotes(offer.id))}>
-            <Icon name="file_text" size={13} stroke={2} />
-            <span>Éditer les notes</span>
-          </button>
-          {!offer.closed_at && !JRV.isApplication(offer) && (
-            <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => onClose(offer))}>
-              <Icon name="x" size={13} stroke={2} />
-              <span>Marquer clôturée</span>
-            </button>
-          )}
-          {offer.closed_at && (
-            <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => onReopen(offer))}>
-              <Icon name="eye" size={13} stroke={2} />
-              <span>Rouvrir</span>
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Notes : éditeur en ligne ─────────────────────────────
-function JrNotesEditor({ offer, onSave, onCancel }) {
-  const [draft, setDraft] = useStateJr(offer.user_notes || "");
-  return (
-    <div className="jr-notes-editor">
-      <div className="jr-section-kicker">Notes personnelles</div>
-      <textarea
-        className="jr-notes-input"
-        value={draft}
-        autoFocus
-        rows={3}
-        aria-label="Notes personnelles"
-        placeholder="Ta note sur cette offre (visible uniquement par toi)"
-        onChange={(e) => setDraft(e.target.value)}
-      />
-      <div className="jr-notes-actions">
-        <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={onCancel}>Annuler</button>
-        <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" onClick={() => onSave(offer.id, draft.trim())}>Enregistrer</button>
-      </div>
-    </div>
-  );
-}
-
-// ─── « Pas pour moi » : une raison = une décision (ADR-52) ───
-// Précision libre facultative en tête, puis trois raisons à un clic.
-// « Lien mort » est à part : il clôture l'offre et n'est pas un avis.
-function JrNotForMe({ offer, compact = false, onDecide, onDeadLink }) {
-  const [open, setOpen] = useStateJr(false);
-  const [free, setFree] = useStateJr("");
-  const ref = useRefJr(null);
-  useJrDismiss(ref, open, () => setOpen(false));
-  const decide = (code) => { setOpen(false); onDecide(offer, code, free); setFree(""); };
-  return (
-    <div className={`jr-nfm ${compact ? "jr-nfm--compact" : ""}`} ref={ref}>
-      <button
-        type="button"
-        className={compact ? "jr-btn jr-btn--icon" : "jr-btn jr-btn--ghost"}
-        onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
-        aria-expanded={open}
-        aria-label={compact ? "Pas pour moi" : undefined}
-        title="Pas pour moi">
-        <Icon name="x" size={compact ? 14 : 13} stroke={2.2} />
-        {!compact && <span>Pas pour moi</span>}
-        {!compact && <Icon name={open ? "chevron_up" : "chevron_down"} size={12} stroke={2} />}
-      </button>
-      {open && (
-        <div className="jr-nfm-pop" role="menu" aria-label="Pourquoi pas pour toi ?">
-          <input
-            className="jr-nfm-free"
-            value={free}
-            autoFocus
-            aria-label="Préciser (facultatif)"
-            placeholder="préciser (facultatif)…"
-            onChange={(e) => setFree(e.target.value)}
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key === "Enter" && free.trim()) decide(null); }} />
-          {JRV.NOT_FOR_ME_REASONS.map((r) => (
-            <button key={r.code} type="button" className="jr-nfm-opt" role="menuitem"
-              onClick={jrSingleClick((e) => { e.stopPropagation(); decide(r.code); })}>
-              {r.label}
-            </button>
-          ))}
-          <div className="jr-nfm-sep" />
-          <button type="button" className="jr-nfm-opt jr-nfm-opt--dead" role="menuitem"
-            onClick={jrSingleClick((e) => { e.stopPropagation(); setOpen(false); setFree(""); onDeadLink(offer); })}>
-            <Icon name="x" size={12} stroke={2} />
-            <span>{JRV.DEAD_LINK_LABEL}</span>
-          </button>
-          <div className="jr-nfm-foot">Lien mort = offre clôturée, pas un avis.</div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ─── Actions de tri : lire ≠ postuler (ADR-52) ───
-// Sur une candidature, seul « Lire l'annonce » reste : la décision est prise.
-function JrTriageActions({ offer, zone, compact = false, onRead, onApplied, onNotForMe, onDeadLink }) {
-  const decided = JRV.isApplication(offer);
-  const readable = !!JRV.safeUrl(offer.url);
-  return (
-    <div className={`jr-triage ${compact ? "jr-triage--compact" : ""}`}>
-      <button
-        type="button"
-        className={compact ? "jr-btn jr-btn--icon" : "jr-btn jr-btn--ghost"}
-        onClick={jrSingleClick(() => onRead(offer, zone))}
-        disabled={!readable}
-        aria-label={compact ? "Lire l'annonce" : undefined}
-        title={readable ? "Lire l'annonce" : "Pas de lien d'annonce exploitable"}>
-        <Icon name="eye" size={14} stroke={2} />
-        {!compact && <span>Lire l'annonce</span>}
-      </button>
-      {!decided && (
-        <button
-          type="button"
-          className={compact ? "jr-btn jr-btn--icon" : "jr-btn jr-btn--primary"}
-          onClick={jrSingleClick(() => onApplied(offer))}
-          aria-label={compact ? "J'ai postulé" : undefined}
-          title="J'ai postulé">
-          <Icon name="check" size={14} stroke={2.2} />
-          {!compact && <span>J'ai postulé</span>}
-        </button>
-      )}
-      {!decided && (
-        <JrNotForMe offer={offer} compact={compact} onDecide={onNotForMe} onDeadLink={onDeadLink} />
-      )}
-    </div>
-  );
-}
-
-// ─── Score : grand chiffre, couleur de bande, détail au survol ou au focus ───
-// La ligne « Calibrage » montre l'écart entre le total et la somme des axes
-// (bonus de 1,5 stocké en entier, pénalités) au lieu de le taire.
-function JrScoreChip({ offer, big = false }) {
-  const band = jrScoreBand(offer.score_total);
-  const p = JRV.scoreParts(offer);
-  const signed = (v) => (v > 0 ? "+" : "") + jrNum(v);
-  const label = `Score ${jrNum(p.total)} sur 10` + (p.hasAxes
-    ? `. Séniorité ${jrNum(p.sen)} sur 3, secteur ${jrNum(p.sec)} sur 3, impact ${jrNum(p.imp)} sur 4`
-      + (p.bonus ? `, bonus ${signed(p.bonus)}` : "") + (p.residual ? `, calibrage ${signed(p.residual)}` : "")
-    : "");
-  return (
-    <div className={`jr-score jr-score--${band} ${big ? "jr-score--big" : ""}`} tabIndex={0} role="img" aria-label={label}>
-      <div className="jr-score-num" aria-hidden="true">{jrNum(p.total)}</div>
-      <div className="jr-score-unit" aria-hidden="true">/10</div>
-      <div className="jr-score-tip" aria-hidden="true">
-        {p.hasAxes ? (<>
-          <div className="jr-score-tip-row"><span>Séniorité</span><span className="jr-score-tip-val">{jrNum(p.sen)}<span>/3</span></span></div>
-          <div className="jr-score-tip-row"><span>Secteur</span><span className="jr-score-tip-val">{jrNum(p.sec)}<span>/3</span></span></div>
-          <div className="jr-score-tip-row"><span>Impact</span><span className="jr-score-tip-val">{jrNum(p.imp)}<span>/4</span></span></div>
-          {p.bonus !== 0 && (
-            <div className="jr-score-tip-row jr-score-tip-row--bonus"><span>Bonus</span><span className="jr-score-tip-val">{signed(p.bonus)}</span></div>
-          )}
-          {p.residual !== 0 && (
-            <div className="jr-score-tip-row"><span>Calibrage</span><span className="jr-score-tip-val">{signed(p.residual)}</span></div>
-          )}
-        </>) : (
-          <div className="jr-score-tip-row"><span>Détail non fourni par le radar</span></div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ─── Salaire estimé (cartes enrichies) ────────────────────
-function JrSalaryEstimate({ estimate, targetRange }) {
-  if (!estimate) return null;
-  const min = JRV.salaryK(estimate.min);
-  const max = JRV.salaryK(estimate.max);
-  const target = JRV.salaryK(estimate.target);
-  if (min == null && max == null && target == null) return null;
-  const cur = (!estimate.currency || estimate.currency === "EUR") ? "k€" : ` k ${estimate.currency}`;
-  const fmt = (v) => String(v).replace(".", ",");
-  let range = "";
-  if (min != null && max != null) range = min === max ? fmt(min) : `${fmt(min)}-${fmt(max)}`;
-  else if (min != null || max != null) range = fmt(min != null ? min : max);
-  const tgt = target != null ? target : (min != null && max != null ? Math.round((min + max) / 2) : null);
-
-  let inTarget = null;
-  if (targetRange && tgt != null) {
-    const m = String(targetRange).match(/(\d+)\s*[-\u2013\u2014]\s*(\d+)/);
-    if (m) {
-      const lo = Number(m[1]);
-      const hi = Number(m[2]);
-      if (Number.isFinite(lo) && Number.isFinite(hi)) inTarget = (tgt >= lo && tgt <= hi);
-    }
+  // ── Écritures ─────────────────────────────────────────────────────────
+  // Ce que cet écran a le droit d'écrire sur une offre ; le reste appartient
+  // au radar.
+  const WRITABLE = ["status", "user_notes", "user_verdict", "user_verdict_reason", "user_verdict_at", "closed_at", "applied_at", "last_followup_at", "followup_count"];
+  async function writeJobs(ids, patch) {
+    const safe = Object.fromEntries(Object.entries(patch).filter(([key]) => WRITABLE.includes(key)));
+    const list = ids.map(encodeURIComponent);
+    await window.sb.write("PATCH", "jobs?id=" + (list.length === 1 ? "eq." + list[0] : `in.(${list.join(",")})`) + "&select=id", safe);
+    // Le chargeur garde les offres lues : sans cet oubli, une offre écartée
+    // reviendrait en rouvrant l'onglet.
+    if (window.cockpitDataLoader) window.cockpitDataLoader.invalidateCache("jobs_");
+    window.JOBS_DATA.offers = V.applyPatchList(window.JOBS_DATA.offers, ids.map((id) => ({ id, patch })));
+    draw();
   }
-  const tone = inTarget === true ? "in" : inTarget === false ? "out" : "neutral";
-  const sourceLabel = estimate.basis === "published" ? "Calibré sur la fourchette publiée"
-    : estimate.basis === "inferred" ? "Estimé depuis le marché et ton profil" : "Indication du radar";
-  const rationale = estimate.rationale || "";
-  return (
-    <div className={`jr-salary jr-salary--${tone}`}>
-      <div className="jr-salary-label">
-        <Icon name="wallet" size={12} stroke={2} />
-        <span>Salaire estimé pour toi</span>
-      </div>
-      <div className="jr-salary-body">
-        {tgt != null && <span className="jr-salary-target">~{fmt(tgt)}{cur}</span>}
-        {range && tgt != null && range !== fmt(tgt) && <span className="jr-salary-range">dans {range}{cur}</span>}
-        {range && tgt == null && <span className="jr-salary-target">{range}{cur}</span>}
-        <button type="button" className="jr-salary-info" aria-label={rationale ? `${sourceLabel}. ${rationale}` : sourceLabel}>
-          <span aria-hidden="true">i</span>
-          <span className="jr-salary-info-tip" aria-hidden="true">
-            <span className="jr-salary-info-source">{sourceLabel}</span>
-            {rationale && <span className="jr-salary-info-rationale">{rationale}</span>}
-          </span>
-        </button>
-        {inTarget !== null && (
-          <span className={`jr-salary-badge jr-salary-badge--${tone}`}>
-            {inTarget ? "Dans ta fourchette cible" : "Hors fourchette cible"}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
+  // L'écran montre les offres lues (window.JOBS_DATA) et, posés dessus, les gestes en
+  // route vers la base (`sending`) : une relecture finie avant eux ne les défait pas,
+  // et un refus de la base n'emporte que le sien.
+  const sending = new Set();
+  const loadedOffers = () => V.applyPatchList((window.JOBS_DATA || {}).offers, [...sending]);
+  async function patchJobs(ids, patch) {
+    const mine = ids.map((id) => ({ id, patch }));
+    mine.forEach((x) => sending.add(x));
+    draw();
+    try { await writeJobs(ids, patch); } finally { mine.forEach((x) => sending.delete(x)); draw(); }
+  }
+  // Redessine l'onglet à l'écran : un « Annuler » touché après l'avoir quitté puis
+  // rouvert vient de celui d'avant.
+  let draw = () => {};
+  // Ferme le message laissé en bas de l'écran : au téléphone, il couvrirait celui du
+  // geste suivant, « Annuler » compris. Une erreur y reste.
+  let clearLow = () => {};
 
-// Ceinture et bretelles : même normalisé par data-loader.js, un texte de
-// rubric reste forcé en chaîne au rendu (crash React de 2026-05).
-function jrText(value) {
-  if (value == null) return "";
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  try { return JSON.stringify(value); } catch { return ""; }
-}
-function jrRubricItems(offer) {
-  return (Array.isArray(offer.rubric_justif) ? offer.rubric_justif : [])
-    .filter((r) => r && jrText(r.text).trim());
-}
+  // ── Mémoire de l'appareil ─────────────────────────────────────────────
+  const recall = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const keep = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
+  const FILTERS_KEY = "jr.filters.v1", APPS_KEY = "jr.apps.open.v1", FOCUS_KEY = "jobs-focus";
+  const NO_FILTER = { scoreFilter: "all", catFilter: "all", remoteFilter: "all", statusFilter: "active", freshFilter: "all", sort: "score" };
+  function storedFilters() {
+    let raw = {};
+    try { raw = V.normalizeStoredFilters(JSON.parse(recall(FILTERS_KEY) || "{}")); } catch {}
+    return Object.fromEntries(Object.entries(NO_FILTER).map(([key, none]) => [key, raw[key] || none]));
+  }
+  // La visite est datée à chaque ouverture (le Brief la lit aussi) ; celle
+  // d'avant compte jusqu'à minuit, même si l'onglet est rouvert dix fois.
+  function openVisit(nowMs) {
+    const visit = V.storedVisit(recall, nowMs);
+    keep(V.VISIT_KEY, JSON.stringify(visit));
+    keep(V.LAST_VISIT_KEY, new Date(nowMs).toISOString());
+    return visit.prev;
+  }
 
-// ─── Rubric : une ligne par axe ───────────────────────────
-function JrRubricBlock({ items }) {
-  if (!items || !items.length) return null;
-  return (
-    <ul className="jr-rubric">
-      {items.map((r, i) => (
-        <li key={i} className="jr-rubric-row">
-          <span className="jr-rubric-axis">{jrText(r.axis) || "Note"}</span>
-          <span className="jr-rubric-text">{jrText(r.text)}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// ─── Compétences attendues : tenues / à acquérir / non évaluées ───
-function JrSkills({ skills, source }) {
-  const s = JRV.skillsSplit(skills);
-  if (!s.have.length && !s.gap.length && !s.unknown.length) return null;
-  const evaluated = s.have.length + s.gap.length > 0;
-  const col = (kind, title, list) => (
-    <div className={`jr-skills-col jr-skills-col--${kind}`}>
-      <div className="jr-skills-head">{title} <span className="jr-skills-count">{list.length}</span></div>
-      <ul className="jr-skills-chips">
-        {list.map((x, i) => <li key={i} className={`jr-skill jr-skill--${kind}`}>{x.name}</li>)}
-        {!list.length && <li className="jr-skills-empty">aucune</li>}
-      </ul>
-    </div>
-  );
-  return (
-    <div className="jr-skills">
-      <div className="jr-section-kicker">
-        Compétences attendues dans l'offre
-        {source === "highlights" && <span className="jr-skills-source">d'après l'annonce</span>}
-      </div>
-      <div className="jr-skills-split">
-        {evaluated && col("have", "Tu as déjà", s.have)}
-        {evaluated && col("gap", "À acquérir", s.gap)}
-        {s.unknown.length > 0 && col("unknown", "Non évaluées", s.unknown)}
-      </div>
-    </div>
-  );
-}
-
-// Pastille aux initiales de l'employeur : les logos venaient d'hôtes refusés
-// par la CSP depuis leur création, et l'image se masquait en silence.
-function JrCompanyMark({ name }) {
-  return <span className="jr-mark" aria-hidden="true">{JRV.initials(name)}</span>;
-}
-
-// Méta d'une carte : seulement ce qui est connu, sans séparateur orphelin.
-function jrMetaParts(offer) {
-  const parts = [];
-  const fam = JRV.familyOf(offer);
-  if (fam) parts.push({ k: "cat", cls: "jr-hot-cat", text: JRV.roleLabel(fam) });
-  const stage = JRV.stageLabel(JRV.stageOf(offer));
-  if (stage) parts.push({ k: "stage", cls: "jr-hot-stage", text: stage });
-  if (Number.isFinite(Number(offer.seen_days_ago))) parts.push({ k: "seen", cls: "jr-hot-age", text: `Repérée ${jrDayLabel(Number(offer.seen_days_ago))}` });
-  if (offer.posted_days_ago != null) parts.push({ k: "posted", cls: "jr-hot-age", text: `publiée ${jrDayLabel(offer.posted_days_ago)}` });
-  if (offer.compensation) parts.push({ k: "comp", cls: "jr-hot-comp", text: offer.compensation });
-  if (offer.is_remote === true) parts.push({ k: "remote", cls: "jr-hot-remote", text: "Remote" });
-  return parts;
-}
-
-// ─── Carte « À décider » (et rattrapage) ─────────────────
-function JrHotLeadCard({ offer, rank, zone = "decide", onRead, onApplied, onNotForMe, onDeadLink, onPrep, onEditNotes, onSaveNotes, onCancelNotes, onClose, onReopen, openMenu, onMenuToggle, notesEditing }) {
-  const intel = offer.intel;
-  const isNotesOpen = notesEditing === offer.id;
-  const targetRange = (window.PROFILE_DATA && window.PROFILE_DATA._values && window.PROFILE_DATA._values.target_salary_range) || null;
-  const meta = jrMetaParts(offer);
-  const rubric = jrRubricItems(offer);
-  return (
-    <article className="jr-hot">
-      <header className="jr-hot-head">
-        <div className="jr-hot-rank">
-          <span className="jr-hot-rank-num">#{String(rank + 1).padStart(2, "0")}</span>
-          <span className="jr-hot-rank-label">HOT LEAD</span>
-        </div>
-        <JrScoreChip offer={offer} big />
-      </header>
-
-      <div className="jr-hot-title-block">
-        {meta.length > 0 && (
-          <div className="jr-hot-meta">
-            {meta.map((p, i) => (
-              <React.Fragment key={p.k}>
-                {i > 0 && <span className="jr-hot-sep" aria-hidden="true">·</span>}
-                <span className={p.cls}>{p.text}</span>
-              </React.Fragment>
-            ))}
-          </div>
-        )}
-        <h2 className="jr-hot-title">{offer.title || "Poste sans intitulé"}</h2>
-        <div className="jr-hot-company">
-          <JrCompanyMark name={offer.company} />
-          <span>{offer.company || "Employeur inconnu"}</span>
-        </div>
-      </div>
-
-      {offer.pitch && <p className="jr-hot-pitch">{offer.pitch}</p>}
-
-      {rubric.length > 0 && (
-        <div className="jr-hot-rubric">
-          <div className="jr-section-kicker">Pourquoi ce score</div>
-          <JrRubricBlock items={rubric} />
-        </div>
-      )}
-
-      {intel && <JrSkills skills={intel.skills_required} source={intel.skills_source} />}
-      {intel && intel.salary_estimate && <JrSalaryEstimate estimate={intel.salary_estimate} targetRange={targetRange} />}
-
-      {isNotesOpen && <JrNotesEditor offer={offer} onSave={onSaveNotes} onCancel={onCancelNotes} />}
-      {!isNotesOpen && offer.user_notes && (
-        <div className="jr-notes-readonly">
-          <div className="jr-section-kicker">Notes</div>
-          <p>{offer.user_notes}</p>
-        </div>
-      )}
-
-      <footer className="jr-hot-foot">
-        <JrTriageActions offer={offer} zone={zone} onRead={onRead} onApplied={onApplied} onNotForMe={onNotForMe} onDeadLink={onDeadLink} />
-        <div className="jr-hot-actions">
-          <button type="button" className="jr-btn jr-btn--ghost jr-prep-btn"
-            onClick={jrSingleClick(() => onPrep(offer, zone))}
-            title="Copie un dossier prêt à coller dans Claude : CV, message d'approche, entretien">
-            <Icon name="sparkles" size={13} stroke={2} />
-            <span>Préparer avec Claude</span>
-          </button>
-          <JrActionsMenu
-            offer={offer}
-            zone={zone}
-            open={openMenu === offer.id}
-            onToggle={onMenuToggle}
-            onEditNotes={onEditNotes}
-            onClose={onClose}
-            onReopen={onReopen}
-          />
-        </div>
-      </footer>
-    </article>
-  );
-}
-
-// ─── Ligne de la liste dense ──────────────────────────────
-function JrOfferRow({ offer, onRead, onApplied, onNotForMe, onDeadLink, onPrep, onEditNotes, onSaveNotes, onCancelNotes, onClose, onReopen, openMenu, onMenuToggle, notesEditing }) {
-  const band = jrScoreBand(offer.score_total);
-  const isNotesOpen = notesEditing === offer.id;
-  const fam = JRV.familyOf(offer);
-  const stage = JRV.stageLabel(JRV.stageOf(offer));
-  const rubric = jrRubricItems(offer);
-  return (
-    <article className={`jr-row jr-row--${band} jr-row--${offer.status}`}>
-      <div className="jr-row-score">
-        <JrScoreChip offer={offer} />
-      </div>
-
-      <div className="jr-row-main">
-        <div className="jr-row-head">
-          <div className="jr-row-title-wrap">
-            <h3 className="jr-row-title">{offer.title || "Poste sans intitulé"}</h3>
-            <span className="jr-row-company">{offer.company || "Employeur inconnu"}</span>
-          </div>
-          <div className="jr-row-tags">
-            {fam && <span className="jr-tag jr-tag--cat">{JRV.roleLabel(fam)}</span>}
-            {stage && <span className="jr-tag jr-tag--stage">{stage}</span>}
-            {offer.is_remote === true && <span className="jr-tag jr-tag--remote">Remote</span>}
-            {offer.closed_at && <span className="jr-tag jr-tag--status jr-tag--status-closed">Clôturée</span>}
-            {offer.status === "archived" && offer.user_verdict !== "down" && (
-              <span className="jr-tag jr-tag--status jr-tag--status-archived">Archivée</span>
-            )}
-            {offer.user_verdict === "down" && (
-              <span className="jr-tag jr-tag--reason">{JRV.reasonTag(offer.user_verdict_reason)}</span>
-            )}
-          </div>
-        </div>
-        {offer.pitch && <p className="jr-row-pitch">{offer.pitch}</p>}
-        {rubric.length > 0 && (
-          <div className="jr-row-justif">
-            {rubric.map((r, i) => (
-              <span key={i} className="jr-row-justif-item">
-                <span className="jr-row-justif-axis">{jrText(r.axis) || "Note"}</span>
-                <span className="jr-row-justif-dot" aria-hidden="true">·</span>
-                <span className="jr-row-justif-text">{jrText(r.text)}</span>
-              </span>
-            ))}
-          </div>
-        )}
-        {isNotesOpen && <JrNotesEditor offer={offer} onSave={onSaveNotes} onCancel={onCancelNotes} />}
-        {!isNotesOpen && offer.user_notes && (
-          <div className="jr-notes-readonly jr-notes-readonly--row">
-            <span className="jr-section-kicker">Notes</span>
-            <span>{offer.user_notes}</span>
-          </div>
-        )}
-      </div>
-
-      <div className="jr-row-meta">
-        <div className="jr-row-meta-line">
-          <span className="jr-row-meta-age" title={offer.posted_days_ago != null ? `Repérée ${jrDayLabel(offer.seen_days_ago)} · publiée ${jrDayLabel(offer.posted_days_ago)}` : undefined}>Repérée {jrDayLabel(offer.seen_days_ago)}</span>
-          {offer.compensation && <span className="jr-row-meta-comp">{offer.compensation}</span>}
-        </div>
-      </div>
-
-      <div className="jr-row-actions">
-        <JrTriageActions offer={offer} zone="list" compact onRead={onRead} onApplied={onApplied} onNotForMe={onNotForMe} onDeadLink={onDeadLink} />
-        <JrActionsMenu
-          offer={offer}
-          zone="list"
-          open={openMenu === offer.id}
-          onToggle={onMenuToggle}
-          onPrep={onPrep}
-          onEditNotes={onEditNotes}
-          onClose={onClose}
-          onReopen={onReopen}
-        />
-      </div>
-    </article>
-  );
-}
-
-// ─── Revue groupée avec exceptions ligne par ligne ─────────
-// Sert à « Classer sans réponse » et à « Écarter sans avis » : tout est coché,
-// on décoche les exceptions, puis un seul geste, annulable.
-function JrBulkReview({ items, title, describe, confirmLabel, onConfirm, onCancel }) {
-  const [sel, setSel] = useStateJr(() => new Set(items.map((o) => o.id)));
-  const toggle = (id) => setSel((prev) => {
-    const next = new Set(prev);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-  const chosen = items.filter((o) => sel.has(o.id));
-  return (
-    <div className="jr-bulk" role="group" aria-label={title}>
-      <ul className="jr-bulk-list">
-        {items.map((o) => (
-          <li key={o.id}>
-            <label className="jr-bulk-item">
-              <input type="checkbox" checked={sel.has(o.id)} onChange={() => toggle(o.id)} />
-              <span className="jr-bulk-text">
-                <strong>{o.company || "Employeur inconnu"}</strong> · {o.title || "Poste sans intitulé"}
-                <span className="jr-bulk-meta">{describe(o)}</span>
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      <div className="jr-bulk-actions">
-        <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={onCancel}>Annuler</button>
-        <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" disabled={!chosen.length}
-          onClick={jrSingleClick(() => onConfirm(chosen))}>{confirmLabel(chosen.length)}</button>
-      </div>
-    </div>
-  );
-}
-
-// ─── Rattrapage : hot leads sortis de « À décider » sans décision ───
-function JrCatchUp({ leads, renderCard, onBulkDismiss }) {
-  const [mode, setMode] = useStateJr("idle");   // idle | review | dismiss
-  if (!leads.length) return null;
-  const ages = leads.map((o) => Number(o.seen_days_ago) || 0);
-  const lo = Math.min(...ages);
-  const hi = Math.max(...ages);
-  const n = leads.length;
-  return (
-    <section className="jr-catchup" aria-labelledby="jr-catchup-title">
-      <div className="jr-catchup-head">
-        <div className="jr-catchup-text">
-          <div className="jr-section-kicker" id="jr-catchup-title">Rattrapage</div>
-          <p>
-            <strong>{n} hot lead{jrS(n)}</strong> plus ancien{jrS(n)} attend{n > 1 ? "ent" : ""} encore une décision
-            {" "}(repéré{jrS(n)} {lo === hi ? `il y a ${lo} jours` : `il y a ${lo} à ${hi} jours`}).
-          </p>
-        </div>
-        <div className="jr-catchup-actions">
-          <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" aria-expanded={mode === "review"}
-            onClick={() => setMode(mode === "review" ? "idle" : "review")}>{mode === "review" ? "Replier" : "Passer en revue"}</button>
-          <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" aria-expanded={mode === "dismiss"}
-            onClick={() => setMode(mode === "dismiss" ? "idle" : "dismiss")}>Écarter sans avis…</button>
-        </div>
-      </div>
-      {mode === "dismiss" && (<>
-        <p className="jr-catchup-foot">Écartées sans avis : elles quittent le radar sans nourrir son recalibrage. Décoche celles à garder.</p>
-        <JrBulkReview
-          items={leads}
-          title="Hot leads à écarter"
-          describe={(o) => `${jrNum(o.score_total)}/10, repéré ${jrDayLabel(Number(o.seen_days_ago) || 0)}`}
-          confirmLabel={(k) => `Écarter ${k} offre${jrS(k)}`}
-          onConfirm={(chosen) => { setMode("idle"); onBulkDismiss(chosen); }}
-          onCancel={() => setMode("idle")}
-        />
-      </>)}
-      {mode === "review" && (
-        <div className="jr-hot-grid jr-catchup-grid">
-          {leads.map((o, i) => renderCard(o, i))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ─── Zone 2 : Tes candidatures (ADR-52) ───────────────────
-// Repliée par défaut ; l'état plié/déplié est une commodité de ce navigateur.
-const JR_APPS_OPEN_KEY = "jr.apps.open.v1";
-function jrLoadAppsOpen() {
-  try { return localStorage.getItem(JR_APPS_OPEN_KEY) === "1"; } catch { return false; }
-}
-
-function JrAppMenu({ offer, open, onToggle, onRead, onFollowUp, onPrep, onEditNotes, onNotApplied }) {
-  const ref = useRefJr(null);
-  useJrDismiss(ref, open, () => onToggle(null));
-  return (
-    <div className="jr-menu" ref={ref}>
-      <button
-        type="button"
-        className="jr-btn jr-btn--icon jr-menu-trigger"
-        onClick={(e) => { e.stopPropagation(); onToggle(open ? null : offer.id); }}
-        aria-label="Autres actions"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Autres actions"
-      >
-        <span className="jr-menu-dots" aria-hidden="true">⋯</span>
-      </button>
-      {open && (
-        <div className="jr-menu-pop" role="menu">
-          {offer.status === "applied" && (
-            <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => { onToggle(null); onFollowUp(offer.id); })}>
-              <Icon name="envelope" size={13} stroke={2} />
-              <span>Relancer</span>
-            </button>
-          )}
-          <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => { onToggle(null); onPrep(offer, "applications"); })}>
-            <Icon name="sparkles" size={13} stroke={2} />
-            <span>Préparer avec Claude</span>
-          </button>
-          <button type="button" className="jr-menu-item" role="menuitem" disabled={!JRV.safeUrl(offer.url)} onClick={jrSingleClick(() => { onToggle(null); onRead(offer, "applications"); })}>
-            <Icon name="eye" size={13} stroke={2} />
-            <span>Lire l'annonce</span>
-          </button>
-          <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => onEditNotes(offer.id))}>
-            <Icon name="file_text" size={13} stroke={2} />
-            <span>Éditer les notes</span>
-          </button>
-          <button type="button" className="jr-menu-item" role="menuitem" onClick={jrSingleClick(() => onNotApplied(offer))}>
-            <Icon name="archive" size={13} stroke={2} />
-            <span>Pas candidaté en fait</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Relance : message prêt à copier (modifiable), recherche du recruteur, puis
-// « J'ai relancé » qui enregistre la relance (annulable).
-function JrFollowupBox({ offer, onCopy, onDone, onClose }) {
-  const [text, setText] = useStateJr(() => JRV.followupMessage(offer));
-  const search = JRV.recruiterSearchUrl(offer.company);
-  const fieldId = `jr-fu-${String(offer.id).replace(/[^\w-]/g, "")}`;
-  return (
-    <div className="jr-followup" role="group" aria-label={`Relancer ${offer.company || "l'employeur"}`}>
-      <label className="jr-section-kicker" htmlFor={fieldId}>Message de relance, à adapter</label>
-      <textarea id={fieldId} className="jr-followup-text" rows={9} value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="jr-followup-actions">
-        <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={() => onCopy(offer, text)}>Copier le message</button>
-        {search && (
-          <a className="jr-btn jr-btn--ghost jr-btn--sm" href={search} target="_blank" rel="noopener noreferrer">Chercher le recruteur</a>
-        )}
-        <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" onClick={jrSingleClick(() => onDone(offer))}>J'ai relancé</button>
-        <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={onClose}>Fermer</button>
-      </div>
-    </div>
-  );
-}
-
-function JrApplicationRow({ offer, nowMs, followupOpen, onToggleFollowup, onFollowupDone, onCopyFollowup, onRead, onOutcome, onNotApplied, onPrep, onEditNotes, onSaveNotes, onCancelNotes, notesEditing, openMenu, onMenuToggle }) {
-  const isNotesOpen = notesEditing === offer.id;
-  const due = JRV.followupDue(offer, nowMs);
-  const stale = JRV.isStaleApplication(offer, nowMs);
-  const fuOpen = followupOpen === offer.id;
-  return (
-    <article className={`jr-app jr-app--${offer.status}${due ? " is-due" : ""}`}>
-      <div className="jr-app-main">
-        <div className="jr-app-title"><strong>{offer.company || "Employeur inconnu"}</strong> · {offer.title || "Poste sans intitulé"}</div>
-        <div className="jr-app-meta">
-          {JRV.applicationAgeLabel(offer, nowMs)}
-          {due && <span className="jr-app-flag jr-app-flag--due"> · à relancer</span>}
-          {stale && <span className="jr-app-flag"> · sans nouvelle depuis plus de {JRV.STALE_DAYS} jours</span>}
-        </div>
-        {due && !fuOpen && (
-          <button type="button" className="jr-btn jr-btn--primary jr-btn--sm jr-app-relance" onClick={() => onToggleFollowup(offer.id)}>
-            <Icon name="envelope" size={13} stroke={2} />
-            <span>Relancer</span>
-          </button>
-        )}
-        {fuOpen && <JrFollowupBox offer={offer} onCopy={onCopyFollowup} onDone={onFollowupDone} onClose={() => onToggleFollowup(null)} />}
-        {isNotesOpen && <JrNotesEditor offer={offer} onSave={onSaveNotes} onCancel={onCancelNotes} />}
-        {!isNotesOpen && offer.user_notes && <div className="jr-app-notes">{offer.user_notes}</div>}
-      </div>
-      <div className="jr-app-outcomes" role="group" aria-label="Issue de la candidature">
-        {JRV.OUTCOMES.map((x) => (
-          <button
-            key={x.status}
-            type="button"
-            className={`jr-app-outcome ${offer.status === x.status ? "is-on" : ""}`}
-            aria-pressed={offer.status === x.status}
-            onClick={jrSingleClick(() => onOutcome(offer, x.status))}>{x.label}</button>
-        ))}
-      </div>
-      <JrAppMenu
-        offer={offer}
-        open={openMenu === offer.id}
-        onToggle={onMenuToggle}
-        onRead={onRead}
-        onFollowUp={onToggleFollowup}
-        onPrep={onPrep}
-        onEditNotes={onEditNotes}
-        onNotApplied={onNotApplied}
-      />
-    </article>
-  );
-}
-
-function JrApplications({ buckets, handlers, nowMs, onBulkGhost }) {
-  const [open, setOpen] = useStateJr(jrLoadAppsOpen);
-  const [showUndated, setShowUndated] = useStateJr(false);
-  const [reviewStale, setReviewStale] = useStateJr(false);
-  const b = buckets;
-  if (!b || (!b.dated.length && !b.undated.length)) return null;
-  const c = b.counts;
-  const parts = [];
-  if (c.waiting)   parts.push(`${c.waiting} en attente`);
-  if (c.interview) parts.push(`${c.interview} entretien${jrS(c.interview)}`);
-  if (c.stale)     parts.push(`${c.stale} sans nouvelle depuis 30 jours`);
-  if (c.rejected)  parts.push(`${c.rejected} refus`);
-  if (c.ghosted)   parts.push(`${c.ghosted} sans réponse`);
-  if (c.undated)   parts.push(`${c.undated} sans date`);
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    try { localStorage.setItem(JR_APPS_OPEN_KEY, next ? "1" : "0"); } catch {}
-  };
-  const rowProps = { nowMs, ...handlers };
-  return (
-    <section className="jr-apps">
-      <button type="button" className="jr-apps-head" onClick={toggle} aria-expanded={open}>
-        <span className="jr-section-kicker">Tes candidatures</span>
-        <span className="jr-apps-counts">{parts.join(" · ")}</span>
-        {c.due > 0 && <span className="jr-apps-badge">{c.due} à relancer</span>}
-        <Icon name={open ? "chevron_up" : "chevron_down"} size={16} stroke={2} />
-      </button>
-      {open && (
-        <div className="jr-apps-body">
-          {b.stale.length > 0 && (
-            <div className="jr-apps-stale">
-              <p className="jr-apps-stale-text">
-                <strong>{b.stale.length} candidature{jrS(b.stale.length)}</strong> sans nouvelle depuis plus de {JRV.STALE_DAYS} jours.
-                {" "}Les classer « sans réponse » garde un suivi honnête ; décoche les exceptions.
-              </p>
-              {!reviewStale ? (
-                <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={() => setReviewStale(true)}>Classer sans réponse…</button>
-              ) : (
-                <JrBulkReview
-                  items={b.stale}
-                  title="Candidatures à classer sans réponse"
-                  describe={(o) => JRV.applicationAgeLabel(o, nowMs)}
-                  confirmLabel={(k) => `Classer ${k} sans réponse`}
-                  onConfirm={(chosen) => { setReviewStale(false); onBulkGhost(chosen); }}
-                  onCancel={() => setReviewStale(false)}
-                />
-              )}
-            </div>
-          )}
-          {b.dated.length === 0 && <p className="jr-apps-empty">Aucune candidature datée pour l'instant.</p>}
-          {b.dated.map((o) => <JrApplicationRow key={o.id} offer={o} {...rowProps} />)}
-          {b.undated.length > 0 && (
-            <div className="jr-apps-undated">
-              <button type="button" className="jr-apps-undated-head" onClick={() => setShowUndated((v) => !v)} aria-expanded={showUndated}>
-                <Icon name={showUndated ? "chevron_up" : "chevron_down"} size={13} stroke={2} />
-                <span>Date de candidature inconnue ({b.undated.length})</span>
-              </button>
-              {showUndated && b.undated.map((o) => <JrApplicationRow key={o.id} offer={o} {...rowProps} />)}
-            </div>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ─── Encart calibrage : règles éditables / profil observé ───
-function JrCalibrage() {
-  const PF = (window.PROFILE_DATA && window.PROFILE_DATA._values) || {};
-  const [open, setOpen]       = useStateJr(false);
-  const [editing, setEditing] = useStateJr(false);
-  const [draft, setDraft]     = useStateJr(PF.job_pref_rules || "");
-  const [saving, setSaving]   = useStateJr(false);
-  const observed = PF.job_pref_observed || "";
-  const rules = PF.job_pref_rules || "";
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      await jrUpsertProfile("job_pref_rules", draft);
-      if (window.PROFILE_DATA) {
-        window.PROFILE_DATA._values = { ...window.PROFILE_DATA._values, job_pref_rules: draft };
-      }
-      jrTrack("profile_field_saved", { key: "job_pref_rules" });
-      // setEditing(false) déclenche le re-render qui relit `rules` depuis le
-      // PROFILE_DATA fraîchement muté ci-dessus (pas de state local pour rules).
-      setEditing(false);
-    } catch (e) {
-      if (typeof cockpitToast === "function") cockpitToast("Échec de la sauvegarde : " + e.message, { kind: "error" });
-    } finally {
-      setSaving(false);
-    }
+  // ── Mots ──────────────────────────────────────────────────────────────
+  const waits = (o) => V.isUndecided(o) && !o.closed_at;
+  const words = (...parts) => parts.filter(Boolean).join(", ");
+  const scoreOf = (o) => fmt.n(o.score_total, 1);
+  const jobKey = (o) => String(o.id).slice(0, 64);
+  // Dans une liste : l'estimation pour toi, ou la fourchette de l'annonce quand
+  // l'estimation en sort.
+  const amount = (o) => { const pay = V.payOf(o); return (!V.payBeyond(pay) && V.payTarget(pay)) || V.payRange(pay); };
+  const onDay = (iso) => (iso ? ` le ${fmt.dayShort(iso)}` : "");
+  // Le second toucher d'un double toucher tomberait sur ce qui vient d'arriver
+  // sous le doigt : l'offre suivante, une raison. Safari ne numérote pas les
+  // clics d'un double toucher : on compte le temps. `arm` lance le délai, `once`
+  // l'attend ; au clavier (detail à 0), rien n'est ralenti.
+  let touched = -1000;
+  const byHand = (e) => !!e && e.detail !== 0;
+  const arm = (fn) => (e) => { if (byHand(e)) touched = e.timeStamp; fn(e); };
+  const once = (fn) => (e) => {
+    if (!byHand(e) || e.timeStamp - touched > 450) arm(fn)(e);
+    else if (e.preventDefault) e.preventDefault();
   };
 
-  return (
-    <section className="jr-calib">
-      <button type="button" className="jr-calib-head" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-controls="jr-calib-body">
-        <span className="jr-calib-kicker">
-          <Icon name="sliders" size={13} stroke={2} />
-          Calibrage · ce que le radar a compris de tes goûts
-        </span>
-        <Icon name={open ? "chevron_up" : "chevron_down"} size={16} stroke={2} />
-      </button>
-
-      {open && (
-        <div className="jr-calib-body" id="jr-calib-body">
-          <div className="jr-calib-block">
-            <div className="jr-section-kicker">Tes règles <span className="jr-calib-lock">verrouillé</span></div>
-            {!editing ? (
-              <div className="jr-calib-rules">
-                <p className="jr-calib-text">{rules || "Aucune règle. Écris ici ce que tu cherches ou évites : le scan suivant en tiendra compte."}</p>
-                <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={() => { setDraft(rules); setEditing(true); }}>
-                  {rules ? "Modifier" : "Écrire mes règles"}
-                </button>
-              </div>
-            ) : (
-              <div className="jr-calib-editor">
-                <textarea className="jr-calib-input" rows={4} autoFocus value={draft} aria-label="Tes règles"
-                  placeholder="Ex : pas de RTE en grand groupe. Priorité aux outils IA en early-stage."
-                  onChange={(e) => setDraft(e.target.value)} />
-                <div className="jr-calib-actions">
-                  <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={() => setEditing(false)} disabled={saving}>Annuler</button>
-                  <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" onClick={save} disabled={saving}>{saving ? "…" : "Enregistrer"}</button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="jr-calib-block">
-            <div className="jr-section-kicker">Observé par le radar <span className="jr-calib-auto">auto</span></div>
-            <p className="jr-calib-text jr-calib-text--observed">
-              {observed || "Pas encore assez de retours pour inférer un profil. Chaque « Pas pour moi » compte : le radar recalibre le lundi dès 3 nouveaux retours."}
-            </p>
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ─── Ce que le marché te reproche ─────────────────────────
-// La vue SQL market_skill_gap (sql/031) agrège les compétences exigées par
-// les annonces et leur comparaison au profil ; ici on ne fait que rendre.
-// La source est le marché, pas un auto-diagnostic : ce bloc ne ressuscite pas
-// le groupe Apprentissage.
-function JrSkillGap({ rows, activeAxe, onPick, onClear }) {
-  if (!Array.isArray(rows) || !rows.length) return null;
-  const top = rows.slice(0, 5);
-  const max = Math.max(...top.map((r) => r.manquant || 0), 1);
-  return (
-    <section className="jr-gap">
-      <div className="jr-gap-head">
-        <div className="jr-scan-kicker">Ce que le marché te reproche</div>
-        {activeAxe && (
-          <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={onClear}>
-            Filtre « {activeAxe} » · retirer
-          </button>
-        )}
-      </div>
-      <ul className="jr-gap-list">
-        {top.map((r) => {
-          const isActive = r.axe === activeAxe;
-          const n = r.manquant || 0;
-          const ids = Array.isArray(r.job_ids_manquants) ? r.job_ids_manquants : [];
-          return (
-            <li key={r.axe}>
-              <button
-                type="button"
-                className={"jr-gap-row" + (isActive ? " is-active" : "")}
-                onClick={() => (isActive ? onClear() : onPick(r.axe, ids))}
-                disabled={!ids.length}
-                aria-pressed={isActive}
-                title={ids.length ? `Afficher les ${n} offres qui l'exigent et où il manque à ton profil` : "Aucune offre rattachée"}
-              >
-                <span className="jr-gap-axe">{r.axe}</span>
-                <span className="jr-gap-bar" aria-hidden="true">
-                  <span className="jr-gap-fill" style={{ width: `${Math.round((n / max) * 100)}%` }} />
-                </span>
-                <span className="jr-gap-num">
-                  <strong>{n}</strong>
-                  <span className="jr-gap-den"> / {r.offres}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="jr-gap-foot">
-        Lecture : <strong>manquant / offres qui l'exigent</strong>, d'après la comparaison faite par
-        le radar entre chaque annonce et ton profil de compétences. Seuls les axes à 3 manques ou plus
-        sont affichés : en dessous, le bruit des libellés uniques domine.
-      </p>
-    </section>
-  );
-}
-
-// ─── Les derniers scans et la répartition par rôle ────────
-// 7 derniers scans RÉELS avec leur date (l'ancienne semaine calendaire avait
-// 4 jours toujours vides et se décalait d'un jour en heure de Paris).
-function JrScanBlock({ recent, distribution }) {
-  const list = Array.isArray(recent) ? recent : [];
-  const max = Math.max(1, ...list.map((s) => Number(s.retained) || 0));
-  const total = (distribution || []).reduce((acc, r) => acc + r.count, 0);
-  return (
-    <section className="jr-scan" aria-label="Le radar en chiffres">
-      <div className="jr-scan-grid">
-        <div className="jr-scan-block">
-          <div className="jr-scan-kicker">{list.length > 1 ? `Les ${list.length} derniers scans` : "Dernier scan"}</div>
-          {list.length === 0 ? (
-            <p className="jr-scan-empty">Aucun scan enregistré pour l'instant.</p>
-          ) : (<>
-            <ul className="jr-scan-sparkbars" aria-label="Offres retenues par scan">
-              {list.map((s) => {
-                const v = Number(s.retained) || 0;
-                const label = `${JRV.scanLongLabel(s.date) || s.date} : ${jrInt(s.retained)} retenues sur ${jrInt(s.raw)} lues, ${jrInt(s.hot)} hot`;
-                return (
-                  <li key={s.date} className="jr-sparkbar" title={label} aria-label={label}>
-                    <div className="jr-sparkbar-track" aria-hidden="true">
-                      <div className="jr-sparkbar-fill" style={{ height: `${Math.round((v / max) * 100)}%` }}>
-                        <span className="jr-sparkbar-val">{jrInt(s.retained)}</span>
-                      </div>
-                    </div>
-                    <div className="jr-sparkbar-label" aria-hidden="true">{JRV.scanDayLabel(s.date)}</div>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="jr-scan-footline">Offres retenues à chaque scan ; le plus récent est en couleur.</div>
-          </>)}
-        </div>
-
-        <div className="jr-scan-block">
-          <div className="jr-scan-kicker">Offres ouvertes par rôle</div>
-          {total === 0 ? (
-            <p className="jr-scan-empty">Aucune offre ouverte.</p>
-          ) : (
-            <div className="jr-scan-bars">
-              {distribution.map((r) => (
-                <div key={r.id} className="jr-ratbar">
-                  <div className="jr-ratbar-label">
-                    <span>{r.label}</span>
-                    <span className="jr-ratbar-val">{r.count} · {r.pct}%</span>
-                  </div>
-                  <div className="jr-ratbar-track" aria-hidden="true">
-                    <div className="jr-ratbar-fill" style={{ width: `${r.pct}%` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-// ─── Bilan de campagne (chargé à la demande) ──────────────
-function JrCampaign({ onOpen }) {
-  const [open, setOpen] = useStateJr(false);
-  const [st, setSt] = useStateJr({ phase: "idle" });
-  const load = () => {
-    const dl = window.cockpitDataLoader;
-    const T2 = dl && dl.T2;
-    if (!T2 || typeof T2.jobs_campaign !== "function") { setSt({ phase: "error" }); return; }
-    setSt({ phase: "loading" });
-    T2.jobs_campaign()
-      .then((res) => setSt({ phase: "ready", funnel: JRV.campaignFunnel(res && res.rows, res && res.opens, Date.now()) }))
-      .catch(() => setSt({ phase: "error" }));
-  };
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    if (next && st.phase !== "ready" && st.phase !== "loading") { load(); if (onOpen) onOpen(); }
-  };
-  const f = st.phase === "ready" ? st.funnel : null;
-  const t = f && f.totals;
-  return (
-    <section className="jr-camp">
-      <button type="button" className="jr-camp-head" onClick={toggle} aria-expanded={open} aria-controls="jr-camp-body">
-        <span className="jr-calib-kicker">
-          <Icon name="chart" size={13} stroke={2} />
-          Bilan de campagne · de l'offre vue à la réponse
-        </span>
-        <Icon name={open ? "chevron_up" : "chevron_down"} size={16} stroke={2} />
-      </button>
-      {open && (
-        <div className="jr-camp-body" id="jr-camp-body" aria-busy={st.phase === "loading"}>
-          {st.phase === "loading" && <p className="jr-camp-note">Lecture de tout l'historique du radar…</p>}
-          {st.phase === "error" && (
-            <p className="jr-camp-note">
-              Lecture impossible pour l'instant.{" "}
-              <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm" onClick={load}>Réessayer</button>
-            </p>
-          )}
-          {f && (<>
-            <p className="jr-camp-summary">
-              {f.firstMonth ? `Depuis ${JRV.monthLabel(f.firstMonth)} : ` : ""}
-              <strong>{jrInt(t.seen)}</strong> offres vues, <strong>{jrInt(t.hot)}</strong> hot leads,{" "}
-              <strong>{jrInt(t.read)}</strong> annonce{jrS(t.read)} lue{jrS(t.read)},{" "}
-              <strong>{jrInt(t.applied)}</strong> candidature{jrS(t.applied)} (dont {jrInt(t.dated)} datée{jrS(t.dated)}),{" "}
-              <strong>{jrInt(t.answered)}</strong> réponse{jrS(t.answered)} enregistrée{jrS(t.answered)}.
-            </p>
-            {t.noOutcome > 0 && (
-              <p className="jr-camp-unknown">
-                Ce que le radar ne sait pas encore : {jrInt(t.noOutcome)} candidature{jrS(t.noOutcome)} sans issue
-                enregistrée. Poser l'issue dans « Tes candidatures » (entretien, refus, sans réponse) rend les taux lisibles.
-              </p>
-            )}
-            <div className="jr-camp-tablewrap">
-              <table className="jr-camp-table">
-                <caption>Entonnoir par mois</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Mois</th><th scope="col">Vues</th><th scope="col">Hot</th>
-                    <th scope="col">Lues</th><th scope="col">Candid.</th><th scope="col">Réponses</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {f.months.map((m) => (
-                    <tr key={m.key}>
-                      <th scope="row">{m.label}</th>
-                      <td>{m.seen}</td>
-                      <td>{m.hot}</td>
-                      <td title={m.read == null ? "non mesuré" : undefined}>{m.read == null ? "–" : m.read}</td>
-                      <td>{m.applied}</td>
-                      <td>{m.answered}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="jr-camp-tablewrap">
-              <table className="jr-camp-table">
-                <caption>Par famille de rôle</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Famille</th><th scope="col">Vues</th><th scope="col">Hot</th>
-                    <th scope="col">Candid.</th><th scope="col">Réponses</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {f.families.map((r) => (
-                    <tr key={r.id}>
-                      <th scope="row">{r.label}</th>
-                      <td>{r.seen}</td>
-                      <td>{r.hot}</td>
-                      <td>{r.applied}</td>
-                      <td>{r.answered}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="jr-camp-note">
-              Chaque colonne compte son propre moment : la vue au mois d'entrée dans le radar, la candidature au
-              mois d'envoi (les candidatures sans date ne comptent que dans les totaux). « Lues » compte les annonces
-              ouvertes depuis l'onglet{f.readSince ? `, mesurées depuis ${JRV.monthLabel(f.readSince)}` : ", pas encore mesurées"} ;
-              « – » veut dire non mesuré. « Réponses » = entretien ou refus.
-            </p>
-          </>)}
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ─── Copie à la main quand le presse-papiers est refusé ────
-function JrCopyDialog({ title, text, onClose }) {
-  const ref = useRefJr(null);
-  useEffectJr(() => {
-    try { if (ref.current) { ref.current.focus(); ref.current.select(); } } catch {}
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-  return (
-    <div className="jr-copy-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="jr-copy" role="dialog" aria-modal="true" aria-labelledby="jr-copy-title">
-        <div className="jr-copy-head">
-          <h2 id="jr-copy-title" className="jr-copy-title">{title}</h2>
-          <button type="button" className="jr-btn jr-btn--icon" onClick={onClose} aria-label="Fermer">
-            <Icon name="x" size={14} stroke={2} />
-          </button>
-        </div>
-        <p className="jr-copy-hint">La copie automatique n'est pas permise ici : sélectionne le texte, puis copie-le.</p>
-        <textarea ref={ref} className="jr-copy-text" readOnly value={text} rows={14} aria-label={title} />
-        <div className="jr-copy-actions">
-          <button type="button" className="jr-btn jr-btn--primary jr-btn--sm" onClick={onClose}>Fermer</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ─── Panel ───────────────────────────────────────────────
-function PanelJobsRadar({ data, onNavigate }) {
-  const jobs = window.JOBS_DATA || null;
-  const scan = (jobs && jobs.scan) || {};
-
-  // État local : miroir de window.JOBS_DATA.offers, gestes appliqués en optimiste.
-  const [offers, setOffers] = useStateJr(() => ((jobs && jobs.offers) || []).slice());
-  const [prevVisit] = useStateJr(() => jrOpenVisit(Date.now()));
-  const [toast, setToast] = useStateJr(null);
-  const [openMenu, setOpenMenu] = useStateJr(null);
-  const [notesEditing, setNotesEditing] = useStateJr(null);
-  const [followupOpen, setFollowupOpen] = useStateJr(null);
-  const [manualCopy, setManualCopy] = useStateJr(null);
-  const [refreshing, setRefreshing] = useStateJr(false);
-  const [showAllDecide, setShowAllDecide] = useStateJr(false);
-  const toastTimer = useRefJr(null);
-
-  // Filtre issu du bloc « Ce que le marché te reproche ». Volontairement NON
-  // persisté : c'est une exploration ponctuelle. Il montre ses offres quel que
-  // soit leur statut SANS toucher au filtre « Statut » mémorisé.
-  const [gapFilter, setGapFilter] = useStateJr(null);   // { axe, ids: Set }
-
-  useEffectJr(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
-
-  const showToast = (message, tone, action, ms) => {
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToast({ message, tone: tone || "ok", action: action || null });
-    toastTimer.current = setTimeout(() => setToast(null), ms || (action ? 5000 : 2600));
-  };
-
-  // ─── Miroir local + global d'un ou plusieurs patchs ───
-  const mirrorList = (list) => {
-    setOffers((prev) => JRV.applyPatchList(prev, list));
-    try {
-      if (window.JOBS_DATA && Array.isArray(window.JOBS_DATA.offers)) {
-        window.JOBS_DATA.offers = JRV.applyPatchList(window.JOBS_DATA.offers, list);
-      }
-    } catch {}
-  };
-  const mirrorPatch = (id, patch) => mirrorList([{ id, patch }]);
-  const nowIso = () => new Date().toISOString();
-  const findOffer = (id) => offers.find((o) => o.id === id) || null;
-
-  // ─── Gestes : optimiste, écriture, puis événement + « Annuler » ───
-  // Échec : l'inverse est réappliqué et aucun événement ne part (ADR-52).
-  const undoGesture = (id, patch, inverse, gesture) => {
-    mirrorPatch(id, inverse);
-    setToast(null);
-    jrPatchJob(id, inverse)
-      .then(() => {
-        jrTrack("jobs_action", { action: "undo", job_id: String(id).slice(0, 64), value: gesture });
-        showToast("Geste annulé", "ok");
-      })
-      .catch(() => {
-        mirrorPatch(id, patch);
-        showToast("Annulation impossible : le geste reste enregistré", "error");
-      });
-  };
-  const runGesture = (offer, patch, { label, gesture, emit }) => {
-    if (!offer) return;
-    const inverse = JRV.inversePatch(offer, patch);
-    mirrorPatch(offer.id, patch);
-    setOpenMenu(null);
-    jrPatchJob(offer.id, patch)
-      .then(() => {
-        try { if (emit) emit(); } catch {}
-        showToast(label, "ok", { label: "Annuler", onClick: () => undoGesture(offer.id, patch, inverse, gesture) });
-      })
-      .catch(() => {
-        mirrorPatch(offer.id, inverse);
-        showToast("Écriture impossible : geste annulé", "error");
-      });
-  };
-  // Geste groupé : une requête, un toast « Annuler » plus long.
-  const undoBulk = (forward, backward, gesture) => {
-    mirrorList(backward);
-    setToast(null);
-    const groups = {};
-    backward.forEach((x) => {
-      const k = JSON.stringify(x.patch);
-      (groups[k] = groups[k] || { patch: x.patch, ids: [] }).ids.push(x.id);
-    });
-    Promise.all(Object.values(groups).map((g) => jrPatchJobs(g.ids, g.patch)))
-      .then(() => {
-        jrTrack("jobs_action", { action: "undo", job_id: "", value: gesture });
-        showToast("Geste annulé", "ok");
-      })
-      .catch(() => {
-        mirrorList(forward);
-        showToast("Annulation impossible : le geste reste enregistré", "error");
-      });
-  };
-  const runBulk = (list, patch, { label, gesture, emit }) => {
-    const targets = (list || []).filter(Boolean);
-    if (!targets.length) return;
-    const forward = targets.map((o) => ({ id: o.id, patch }));
-    const backward = targets.map((o) => ({ id: o.id, patch: JRV.inversePatch(o, patch) }));
-    mirrorList(forward);
-    jrPatchJobs(targets.map((o) => o.id), patch)
-      .then(() => {
-        try { if (emit) emit(targets.length); } catch {}
-        showToast(label(targets.length), "ok", { label: "Annuler", onClick: () => undoBulk(forward, backward, gesture) }, 8000);
-      })
-      .catch(() => {
-        mirrorList(backward);
-        showToast("Écriture impossible : rien n'a changé", "error");
-      });
-  };
-
-  // Lire ≠ postuler : ouvre l'annonce (http ou https seulement), n'écrit rien en base.
-  const readOffer = (offer, zone) => {
-    const url = offer && JRV.safeUrl(offer.url);
-    if (!url) return;
-    try { window.open(url, "_blank", "noopener,noreferrer"); } catch {}
-    jrTrack("jobs_action", { action: "open", job_id: jrJobKey(offer), value: zone || "list" });
-  };
-  const markApplied = (offer) => runGesture(offer, JRV.patchApplied(nowIso()), {
-    label: "Candidature enregistrée", gesture: "applied",
-    emit: () => jrTrack("jobs_action", { action: "status", job_id: jrJobKey(offer), value: "applied" }),
-  });
-  const notForMe = (offer, code, free) => {
-    const patch = JRV.patchNotForMe(code, free, nowIso());
-    runGesture(offer, patch, {
-      label: code ? `Écartée · ${code}` : "Écartée", gesture: "not_for_me",
-      emit: () => jrTrack("jobs_feedback", {
-        verdict: "down",
-        reason: String(patch.user_verdict_reason ?? "").slice(0, 64),
-        job_id: jrJobKey(offer),
-        score_at_vote: offer.score_total,
-      }),
-    });
-  };
-  const deadLink = (offer) => runGesture(offer, JRV.patchDeadLink(nowIso()), {
-    label: "Offre clôturée · lien mort", gesture: "dead_link",
-    emit: () => jrTrack("jobs_action", { action: "close", job_id: jrJobKey(offer), value: "dead_link" }),
-  });
-  // Issues de candidature : re-cliquer l'issue active la retire (retour à applied).
-  const setOutcome = (offer, outcome) => {
-    const patch = JRV.patchOutcome(offer, outcome);
-    const found = JRV.OUTCOMES.find((x) => x.status === patch.status);
-    runGesture(offer, patch, {
-      label: found ? `Issue enregistrée · ${found.label}` : "Issue retirée",
-      gesture: "outcome",
-      emit: () => jrTrack("jobs_action", { action: "status", job_id: jrJobKey(offer), value: patch.status }),
-    });
-  };
-  // Corrige un « applied » qui n'était qu'une lecture (avant ADR-52).
-  const notApplied = (offer) => runGesture(offer, JRV.patchNotApplied(), {
-    label: "Retirée de tes candidatures", gesture: "not_applied",
-    emit: () => jrTrack("jobs_action", { action: "not_applied", job_id: jrJobKey(offer), value: "" }),
-  });
-  // Relance : enregistrée seulement quand la personne dit l'avoir faite.
-  const followupDone = (offer) => {
-    if (!offer || offer.status !== "applied") return;
-    const patch = JRV.patchFollowup(offer, nowIso());
-    setFollowupOpen(null);
-    runGesture(offer, patch, {
-      label: "Relance enregistrée", gesture: "followup",
-      emit: () => jrTrack("jobs_action", { action: "followup", job_id: jrJobKey(offer), value: String(patch.followup_count) }),
-    });
-  };
-  const copyFollowup = (offer, text) => {
-    jrCopy(text)
-      .then(() => showToast("Message copié", "ok"))
-      .catch(() => setManualCopy({ title: "Message de relance", text }));
-    jrTrack("jobs_action", { action: "followup_copy", job_id: jrJobKey(offer), value: "" });
-  };
-  const bulkGhost = (list) => runBulk(list, JRV.patchGhosted(), {
-    label: (n) => `${n} candidature${jrS(n)} classée${jrS(n)} sans réponse`, gesture: "bulk_ghosted",
-    emit: (n) => jrTrack("jobs_action", { action: "bulk_ghosted", job_id: "", value: String(n) }),
-  });
-  const bulkDismiss = (list) => runBulk(list, JRV.patchDismiss(), {
-    label: (n) => `${n} offre${jrS(n)} écartée${jrS(n)} sans avis`, gesture: "bulk_dismiss",
-    emit: (n) => jrTrack("jobs_action", { action: "bulk_dismiss", job_id: "", value: String(n) }),
-  });
-  const startEditNotes = (id) => { setNotesEditing(id); setOpenMenu(null); };
-  const cancelEditNotes = () => setNotesEditing(null);
-  const saveNotes = (id, notes) => {
-    const offer = findOffer(id);
-    setNotesEditing(null);
-    if (!offer || (offer.user_notes || "") === notes) return;
-    runGesture(offer, { user_notes: notes }, {
-      label: "Notes enregistrées", gesture: "notes",
-      emit: () => jrTrack("jobs_action", { action: "user_notes", job_id: jrJobKey(offer), value: "" }),
-    });
-  };
-  // Clôture manuelle : le front écrit closed_at, réversible par « Rouvrir ».
-  const closeJob = (offer) => runGesture(offer, { closed_at: nowIso() }, {
-    label: "Offre clôturée", gesture: "close",
-    emit: () => jrTrack("jobs_action", { action: "close", job_id: jrJobKey(offer), value: "" }),
-  });
-  const reopenJob = (offer) => runGesture(offer, { closed_at: null }, {
-    label: "Offre rouverte", gesture: "reopen",
-    emit: () => jrTrack("jobs_action", { action: "reopen", job_id: jrJobKey(offer), value: "" }),
-  });
-
-  // « Préparer avec Claude » : dossier copié, rien n'est envoyé à un service.
-  const prepOffer = (offer, zone) => {
-    if (!offer) return;
-    const text = JRV.prepDossier(offer, { offers, verdicts: (jobs && jobs.verdicts) || [], nowMs: Date.now() });
-    const done = (method) => jrTrack("jobs_prep_copied", { job_id: jrJobKey(offer), zone: zone || "list", chars: text.length, method });
-    jrCopy(text)
-      .then((method) => {
-        showToast(`Dossier copié (${jrInt(text.length)} caractères) : colle-le dans Claude`, "ok", null, 4200);
-        done(method);
-      })
-      .catch(() => {
-        setManualCopy({ title: `Dossier : ${offer.title || "offre"}`, text });
-        done("manual");
-      });
-  };
-
-  // Relit la base à la demande (remplace l'abonnement temps réel, dont la
-  // publication Supabase n'a jamais contenu aucune table).
-  const refresh = () => {
-    const dl = window.cockpitDataLoader;
-    if (!dl || typeof dl.loadPanel !== "function" || refreshing) return;
-    setRefreshing(true);
-    try {
-      if (typeof dl.invalidateCache === "function") { dl.invalidateCache("jobs_"); dl.invalidateCache("market_skill_gap"); }
-    } catch {}
-    dl.loadPanel("jobs")
-      .then(() => {
-        const fresh = window.JOBS_DATA;
-        setOffers(((fresh && fresh.offers) || []).slice());
-        setGapFilter(null);
-        const last = fresh && fresh.scan && fresh.scan.last;
-        showToast(last ? `Radar relu · dernier scan ${JRV.scanLongLabel(last.date)}` : "Radar relu", "ok");
-      })
-      .catch(() => showToast("Lecture impossible : réessaie dans un instant", "error"))
-      .then(() => setRefreshing(false));
-  };
-
-  const cardHandlers = {
-    onRead: readOffer,
-    onApplied: markApplied,
-    onNotForMe: notForMe,
-    onDeadLink: deadLink,
-    onPrep: prepOffer,
-    onEditNotes: startEditNotes,
-    onSaveNotes: saveNotes,
-    onCancelNotes: cancelEditNotes,
-    onClose: closeJob,
-    onReopen: reopenJob,
-    openMenu,
-    onMenuToggle: setOpenMenu,
-    notesEditing,
-  };
-  const appHandlers = {
-    onRead: readOffer,
-    onOutcome: setOutcome,
-    onNotApplied: notApplied,
-    onPrep: prepOffer,
-    onEditNotes: startEditNotes,
-    onSaveNotes: saveNotes,
-    onCancelNotes: cancelEditNotes,
-    followupOpen,
-    onToggleFollowup: (id) => { setFollowupOpen(id); setOpenMenu(null); },
-    onFollowupDone: followupDone,
-    onCopyFollowup: copyFollowup,
-    notesEditing,
-    openMenu,
-    onMenuToggle: setOpenMenu,
-  };
-
-  // ─── Filtres : hydratés depuis localStorage (sauf la recherche) ───
-  const f0 = useMemoJr(() => jrLoadFilters(), []);
-  const [scoreFilter, setScoreFilter]   = useStateJr(f0.scoreFilter  ?? "all");    // all | hot | mid | low
-  const [catFilter,   setCatFilter]     = useStateJr(f0.catFilter    ?? "all");    // all | famille | autre
-  const [remoteFilter,setRemoteFilter]  = useStateJr(f0.remoteFilter ?? "all");    // all | remote
-  const [statusFilter,setStatusFilter]  = useStateJr(f0.statusFilter ?? "active"); // active | new | closed | all
-  const [freshFilter, setFreshFilter]   = useStateJr(f0.freshFilter  ?? "all");    // all | 24h | 7j
-  const [query,       setQuery]         = useStateJr("");                          // non persistée (design §5)
-  const [sort,        setSort]          = useStateJr(f0.sort          ?? "score");  // score | recent
-
-  useEffectJr(() => {
-    try {
-      localStorage.setItem(JR_FILTERS_KEY, JSON.stringify(
-        { scoreFilter, catFilter, remoteFilter, statusFilter, freshFilter, sort }));
-    } catch {}
-  }, [scoreFilter, catFilter, remoteFilter, statusFilter, freshFilter, sort]);
-
-  // Cliquer un axe de l'écart restreint la liste à ses offres, archivées
-  // comprises : le statut effectif devient « Tout » tant que le filtre d'écart
-  // existe, sans toucher au statut mémorisé.
-  const pickGap = async (axe, ids) => {
-    setGapFilter({ axe, ids: new Set(ids) });
-    // La plupart de ces offres sont archivées et hors de la fenêtre initiale
-    // (300 archivées les mieux notées) : chargées à la demande.
-    try {
-      const added = await window.cockpitDataLoader?.fetchJobsByIds?.(ids);
-      if (added) setOffers(((window.JOBS_DATA && window.JOBS_DATA.offers) || []).slice());
-    } catch {}
-    jrTrack("jobs_action", { action: "skill_gap_filter", job_id: "", value: String(axe).slice(0, 64) });
-    try {
-      document.querySelector(".jr-list-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } catch {}
-  };
-  const clearGap = () => setGapFilter(null);
-  const effStatus = gapFilter ? "all" : statusFilter;
-
-  // Facettes : rôle, lieu, recherche, écart. Elles pilotent « À décider », le
-  // rattrapage ET la liste (ADR-52).
-  const passesFacets = (o) => {
-    if (gapFilter && !gapFilter.ids.has(o.id)) return false;
-    if (catFilter !== "all" && JRV.familyKey(o) !== catFilter) return false;
-    if (remoteFilter === "remote" && o.is_remote !== true) return false;
-    const q = query.trim().toLowerCase();
-    if (q) {
-      const hay = `${o.title || ""} ${o.company || ""} ${o.pitch || ""}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  };
-  const facetsActive = !!gapFilter || catFilter !== "all" || remoteFilter === "remote" || !!query.trim();
-
-  // Liste : facettes + statut + fraîcheur. La bande de score est gérée par section.
-  const passesFilters = (o) => {
-    if (!passesFacets(o)) return false;
-    if (effStatus === "closed") {
-      if (!o.closed_at) return false;
-    } else {
-      if (JRV.isDead(o)) return false;     // masque les clôturées (sauf candidatures)
-      if (effStatus === "active") {
-        if (!JRV.isUndecided(o)) return false;
-      } else if (effStatus !== "all") {
-        if (o.status !== effStatus) return false;
-      }
-    }
-    // Fraîcheur = depuis quand l'offre est dans le radar, pas sa date de publication.
-    if (freshFilter === "24h" && o.seen_days_ago !== 0) return false;
-    if (freshFilter === "7j"  && o.seen_days_ago >= 7) return false;
-    return true;
-  };
-
-  const nowMs = Date.now();
-  const windowDays = JRV.decideWindowDays(prevVisit, nowMs);
-  const visitDays = prevVisit ? JRV.calendarDaysSince(prevVisit, nowMs) : null;
-
-  // Compteur d'en-tête GLOBAL (non filtré) : la taille de la zone « À décider ».
-  const decideCount = offers.filter((o) => JRV.inDecideWindow(o, windowDays)).length;
-  const sinceVisit = prevVisit ? JRV.newSinceVisit(offers, prevVisit, nowMs).length : null;
-  const buckets = useMemoJr(() => JRV.applicationBuckets(offers, nowMs), [offers]);
-  const distribution = useMemoJr(() => JRV.roleDistribution(offers), [offers]);
-
-  // Zone « À décider » : filtrée par facettes seulement, masquée si la bande
-  // de score vise mid ou low.
-  const showHero = scoreFilter === "all" || scoreFilter === "hot";
-  const heroLeads = showHero
-    ? offers.filter((o) => JRV.inDecideWindow(o, windowDays) && passesFacets(o)).sort(JRV.byDecide)
-    : [];
-  const catchUp = showHero ? JRV.catchUpLeads(offers, windowDays).filter(passesFacets) : [];
-  const heroShown = showAllDecide ? heroLeads : heroLeads.slice(0, JR_DECIDE_VISIBLE);
-
-  // Liste dense = set filtré, moins les cartes, moins les candidatures (qui
-  // ont leur zone), avec le filtre de bande de score.
-  const heroIds = new Set(heroLeads.map((h) => h.id));
-  let listOffers = offers.filter((o) => passesFilters(o) && !heroIds.has(o.id) && !JRV.isApplication(o));
-  if (scoreFilter !== "all") listOffers = listOffers.filter((o) => jrScoreBand(o.score_total) === scoreFilter);
-  if (sort === "score") listOffers.sort((a, b) => b.score_total - a.score_total);
-  else if (sort === "recent") listOffers.sort((a, b) => a.seen_days_ago - b.seen_days_ago);
-
-  // Compteurs exacts de ce qui est chargé : toutes les offres non archivées le sont.
-  const openCount = offers.filter((o) => o.status !== "archived" && !JRV.isDead(o) && !JRV.isApplication(o)).length;
-  const closedCount = offers.filter((o) => o.status !== "archived" && JRV.isDead(o)).length;
-
-  // ─── Barre : compteur filtré + puces des filtres actifs ───
-  const filteredCount = heroLeads.length + listOffers.length;
-  const activeChips = [];
-  if (scoreFilter !== "all")     activeChips.push({ key: "score",  label: `Score : ${JR_SCORE_LABEL[scoreFilter] ?? scoreFilter}`, clear: () => setScoreFilter("all") });
-  if (catFilter !== "all")       activeChips.push({ key: "cat",    label: `Rôle : ${JRV.roleLabel(catFilter) ?? catFilter}`,         clear: () => setCatFilter("all") });
-  if (remoteFilter === "remote") activeChips.push({ key: "remote", label: "Remote",                                                 clear: () => setRemoteFilter("all") });
-  if (statusFilter !== "active") activeChips.push({ key: "status", label: `Statut : ${JR_STATUS_LABEL[statusFilter] ?? statusFilter}`, clear: () => setStatusFilter("active") });
-  if (freshFilter !== "all")     activeChips.push({ key: "fresh",  label: `Repérée ${JR_FRESH_LABEL[freshFilter] ?? freshFilter}`, fresh: true, clear: () => setFreshFilter("all") });
-  if (gapFilter)                 activeChips.push({ key: "gap",    label: `Écart : ${gapFilter.axe}`,                              clear: clearGap });
-  if (query.trim())              activeChips.push({ key: "q",      label: `« ${query.trim()} »`,                                     clear: () => setQuery("") });
-  const resetAllFilters = () => {
-    setScoreFilter("all"); setCatFilter("all"); setRemoteFilter("all");
-    setStatusFilter("active"); setFreshFilter("all"); setQuery(""); setGapFilter(null);
-  };
-
-  // ─── En-tête : le dernier scan réel ───
-  const last = scan.last || null;
-  const health = JRV.scanHealth(last && last.date, nowMs);
-  const lastLabel = last ? JRV.scanLongLabel(last.date) : null;
-  const counts = last ? [
-    last.raw != null ? `${jrInt(last.raw)} offres lues` : null,
-    last.retained != null ? `${jrInt(last.retained)} retenues` : null,
-    last.hot != null ? `${jrInt(last.hot)} hot lead${jrS(last.hot)}` : null,
-  ].filter(Boolean) : [];
-  const scanLine = last
-    ? `Dernier scan ${lastLabel} : ${counts.length ? counts.join(", ") : "compteurs absents"}.`
-    : "Aucun scan enregistré pour l'instant.";
-  const nextRel = health.next ? JRV.relativeScanDay(health.next, nowMs) : null;
-  const nextLine = nextRel
-    ? (nextRel === "aujourd'hui" ? "Prochain scan attendu ce matin" : nextRel === "demain" ? "Prochain scan demain matin" : `Prochain scan le ${nextRel} au matin`)
-    : null;
-  const healthLine = health.late
-    ? `Scan en retard : ${last ? `rien depuis le ${lastLabel}` : "aucun scan reçu"}, un scan était attendu le ${JRV.scanLongLabel(health.expected)}.`
-    : [nextLine, last && last.quota != null ? `quota de recherche restant : ${jrInt(last.quota)} requêtes` : null].filter(Boolean).join(" · ") + ".";
-
-  const header = (
-    <header className="jr-header">
-      <div className="jr-header-top">
-        <div className="jr-kicker">Jobs Radar</div>
-        {offers.length > 0 && (
-          <div className="jr-header-stats">
-            <span><strong>{decideCount}</strong> à décider</span>
-            <span className="jr-sep">·</span>
-            <span><strong>{buckets.counts.inProgress}</strong> candidature{jrS(buckets.counts.inProgress)} en cours</span>
-            <span className="jr-sep">·</span>
-            <span><strong>{openCount}</strong> offre{jrS(openCount)} ouverte{jrS(openCount)}</span>
-            {closedCount > 0 && (<>
-              <span className="jr-sep">·</span>
-              <span><strong>{closedCount}</strong> clôturée{jrS(closedCount)} masquée{jrS(closedCount)}</span>
-            </>)}
-          </div>
-        )}
-      </div>
-      <div className="jr-title-row">
-        <h1 className="jr-title">
-          <span className="jr-title-main">Scan du radar</span>
-          <span className="jr-title-sub">{scanLine}</span>
-        </h1>
-        <button type="button" className="jr-btn jr-btn--ghost jr-btn--sm jr-refresh" onClick={refresh}
-          disabled={refreshing} aria-busy={refreshing} title="Relire les offres et le dernier scan">
-          {refreshing ? "Lecture…" : "Rafraîchir"}
-        </button>
-      </div>
-      <p className={`jr-health${health.late ? " is-late" : ""}`}>{healthLine}</p>
-    </header>
-  );
-
-  // Table réellement vide : un état à part, pas un écran blanc.
-  if (!offers.length) {
+  // ── Filtres ───────────────────────────────────────────────────────────
+  const CHOICES = [
+    ["scoreFilter", "Score", [["all", "Tous les scores"], ["hot", "Score 7 et plus"], ["mid", "Score de 5 à 7"], ["low", "Score sous 5"]]],
+    ["catFilter", "Rôle", [["all", "Tous les rôles"], ...V.ROLE_FAMILIES.map((r) => [r.id, r.label])]],
+    ["remoteFilter", "Lieu", [["all", "Tous les lieux"], ["remote", "À distance"]]],
+    ["freshFilter", "Repérée", [["all", "Toutes les dates"], ["24h", "Aujourd'hui"], ["7j", "7 derniers jours"]]],
+    ["statusFilter", "Statut", [["active", "Ouvertes"], ["closed", "Clôturées"], ["all", "Tous les statuts"]]],
+    ["sort", "Tri", [["score", "Triées par score"], ["recent", "Triées par date"]]],
+  ];
+  // Au doigt, tant qu'un mot est tapé, seuls restent les choix déjà faits : trois
+  // rangées de menus cachaient le premier résultat derrière le clavier.
+  function Filters({ filters, onFilter, query, onQuery }) {
+    const few = useMedia("(pointer: coarse)") && !!query.trim();
     return (
-      <div className="panel panel-jobs-radar">
-        {header}
-        <div className="jr-empty">
-          <div className="jr-empty-icon"><Icon name="search" size={28} stroke={1.5} /></div>
-          <div className="jr-empty-title">Le radar n'a encore rien ramené</div>
-          <div className="jr-empty-sub">Les offres arrivent après chaque scan, le lundi, le mercredi et le vendredi matin.</div>
-        </div>
-        {toast && <JrToast message={toast.message} tone={toast.tone} action={toast.action} />}
+      <div className="jr-filters" id="jr-filtres">
+        <Search value={query} onChange={onQuery} label="Chercher une offre" placeholder="Poste, employeur, résumé" />
+        {CHOICES.filter(([key, , options]) => !few || filters[key] !== options[0][0]).map(([key, label, options]) => (
+          <Select key={key} label={label} value={filters[key]} onChange={(value) => onFilter({ [key]: value })} options={options.map(([value, text]) => ({ value, label: text }))} />
+        ))}
       </div>
     );
   }
 
-  const visitWord = visitDays === 0 ? "plus tôt aujourd'hui" : visitDays === 1 ? "hier" : JRV.visitLabel(prevVisit);
-
-  return (
-    <div className="panel panel-jobs-radar">
-      {header}
-
-      {/* ─── RATTRAPAGE ─── */}
-      <JrCatchUp
-        leads={catchUp}
-        renderCard={(o, i) => <JrHotLeadCard key={o.id} offer={o} rank={i} zone="catchup" {...cardHandlers} />}
-        onBulkDismiss={bulkDismiss}
-      />
-
-      {/* ─── FILTRES (barre collante) ─── */}
-      <JrFilterBar
-        decideCount={decideCount} filteredCount={filteredCount}
-        activeChips={activeChips} resetAllFilters={resetAllFilters}
-        scoreFilter={scoreFilter} setScoreFilter={setScoreFilter}
-        catFilter={catFilter} setCatFilter={setCatFilter}
-        remoteFilter={remoteFilter} setRemoteFilter={setRemoteFilter}
-        statusFilter={statusFilter} setStatusFilter={setStatusFilter}
-        freshFilter={freshFilter} setFreshFilter={setFreshFilter}
-        query={query} setQuery={setQuery}
-        sort={sort} setSort={setSort}
-      />
-
-      {/* ─── ZONE 1 : À DÉCIDER ─── */}
-      {showHero && (
-        <section className="jr-hot-section">
-          <div className="jr-section-head">
-            <div className="jr-section-kicker jr-section-kicker--hero">
-              <span className="jr-hot-marker" />
-              {windowDays > JRV.DECIDE_WINDOW_DAYS ? `À décider · ${windowDays} derniers jours, depuis ta dernière visite` : "À décider · 7 derniers jours"}
-            </div>
-            <h2 className="jr-section-title">
-              {heroLeads.length === 0
-                ? "Rien à décider"
-                : heroLeads.length === 1
-                  ? "1 offre qui mérite ton attention"
-                  : `${heroLeads.length} offres qui méritent ton attention`}
-            </h2>
-            {prevVisit && (
-              <p className="jr-since">
-                Depuis ta dernière visite ({visitWord}) :{" "}
-                {sinceVisit ? <strong>{sinceVisit} nouvelle{jrS(sinceVisit)} offre{jrS(sinceVisit)} à décider</strong> : "aucune nouvelle offre à décider"}.
-              </p>
-            )}
+  // ── Listes ────────────────────────────────────────────────────────────
+  // Une offre en bande : score, poste, employeur, paie et, à droite, une seule
+  // mesure pour toute la liste : le délai avant de sortir de la liste à trancher,
+  // ailleurs l'âge. Une offre archivée, ou un poste déjà traité sous une autre
+  // annonce, le dit à la place.
+  function OfferStrip({ offer, who, on, fresh, twin, leaving, onClick }) {
+    const pay = amount(offer), fate = V.fateOf(offer), done = fate ? null : V.twinWord(twin);
+    return (
+      <Strip lead={scoreOf(offer)} title={V.titleOf(offer)} on={on} dim={!!(fate || done)} onClick={arm(onClick)} className={!done && leaving && V.daysLeft(offer) <= 3 ? "is-soon" : undefined}
+        meta={<><span className="jr-company">{who(offer)}</span>{pay ? <span>{pay}</span> : null}{fresh ? <span>nouvelle</span> : null}</>}
+        trail={fate ? fate.word : done || (leaving ? V.leaveLabel(offer) : V.dayWord(offer.seen_days_ago))} />
+    );
+  }
+  function OfferRow({ offer, onClick, ...row }) {
+    return <Row lead={<span className="jr-score">{scoreOf(offer)}</span>} title={V.titleOf(offer)} onClick={arm(onClick)} {...row} />;
+  }
+  // Section repliée à toutes les largeurs ; son contenu n'existe qu'ouverte.
+  // `within` : dans une fiche, sous le titre de celle-ci.
+  function Fold({ id, title, count, note, open, onToggle, within, children }) {
+    const H = within ? "h3" : "h2";
+    return (
+      <details id={id} className="u-section u-fold" open={open}>
+        <summary className="u-section-head" onClick={(e) => { e.preventDefault(); onToggle(!open); }}>
+          <div className="u-section-text">
+            <H className="u-h2">{title}{count !== undefined ? <> <span className="u-count">{fmt.n(count)}</span></> : null}</H>
+            {note ? <p className="u-note">{note}</p> : null}
           </div>
-          {heroLeads.length === 0 ? (
-            <p className="jr-decide-empty">
-              {facetsActive ? "Rien à décider avec ces filtres." : `Rien de nouveau à trier sur les ${windowDays} derniers jours.`}
-            </p>
-          ) : (<>
-            <div className="jr-hot-grid">
-              {heroShown.map((o, i) => <JrHotLeadCard key={o.id} offer={o} rank={i} zone="decide" {...cardHandlers} />)}
-            </div>
-            {heroLeads.length > heroShown.length && (
-              <button type="button" className="jr-btn jr-btn--ghost jr-more" onClick={() => setShowAllDecide(true)}>
-                Afficher les {heroLeads.length - heroShown.length} suivante{jrS(heroLeads.length - heroShown.length)}
-              </button>
-            )}
-          </>)}
-        </section>
-      )}
+          <Ico name="chevron_down" size={20} className="u-fold-mark" />
+        </summary>
+        {open ? <div className="u-fold-body">{children}</div> : null}
+      </details>
+    );
+  }
 
-      {/* ─── ZONE 2 : TES CANDIDATURES ─── */}
-      <JrApplications buckets={buckets} handlers={appHandlers} nowMs={nowMs} onBulkGhost={bulkGhost} />
+  // Un même geste sur plusieurs offres : tout est coché, on décoche les
+  // exceptions, et le lot entier s'annule. La fenêtre ne se ferme qu'une fois le
+  // lot écrit : après un échec, les cases sont comme on les a laissées.
+  function Batch({ late, items, who, nowMs, onConfirm, onClose }) {
+    const [off, setOff] = useState(() => new Set());
+    const [busy, setBusy] = useState(false);
+    const flip = (id) => setOff((prev) => { const next = new Set(prev); if (!next.delete(id)) next.add(id); return next; });
+    const chosen = items.filter((o) => !off.has(o.id));
+    const confirm = async () => { setBusy(true); await onConfirm(chosen); setBusy(false); };
+    return (
+      <Sheet open onClose={onClose} title={late ? "Écarter en lot" : "Classer sans réponse"}
+        meta={late ? "Archivées sans avis : le radar n'en tire rien. Décoche celles à garder." : `Aucune nouvelle depuis plus de ${V.STALE_DAYS} jours. Décoche les exceptions.`}
+        footer={<><Btn onClick={onClose}>Annuler</Btn><Btn kind="solid" busy={busy} disabled={!chosen.length} onClick={once(confirm)}>{late ? `Écarter ${fmt.plural(chosen.length, "offre")}` : `Classer ${fmt.plural(chosen.length, "candidature")}`}</Btn></>}>
+        <ul className="jr-batch">
+          {items.map((o) => (
+            <li key={o.id}>
+              <label className="u-check">
+                <input type="checkbox" checked={!off.has(o.id)} onChange={() => flip(o.id)} />
+                {late ? <span className="jr-score">{scoreOf(o)}</span> : null}
+                <span><strong>{V.titleOf(o)}</strong><span className="u-note">{words(who(o), late ? V.dayWord(o.seen_days_ago) : V.applicationAgeLabel(o, nowMs))}</span></span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    );
+  }
 
-      {/* ─── LE RESTE DU SCAN ─── */}
-      <section className="jr-list-section">
-        <div className="jr-section-head">
-          <div className="jr-section-kicker">Le reste du scan</div>
-          <h2 className="jr-section-title">
-            {listOffers.length} offre{jrS(listOffers.length)} à trier
-          </h2>
+  // ── La fiche d'une offre ──────────────────────────────────────────────
+  // « Pas pour moi » demande une raison : le radar s'en sert pour se recaler. Une
+  // raison tranche ; la précision, facultative, s'écrit avant et part avec, ou
+  // suffit. « Lien mort » est à part : il clôture l'offre et n'est pas un avis.
+  function WhyNot({ free, onFree, onReason, onDead, onCancel }) {
+    return (
+      <div className="jr-whynot" role="group" aria-label="Pourquoi pas pour toi ?" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } }}>
+        <div className="jr-whynot-head"><p className="u-h3">Pourquoi pas pour toi ?</p><Btn kind="bare" size="sm" onClick={arm(onCancel)}>Annuler</Btn></div>
+        <div className="jr-reasons">{V.NOT_FOR_ME_REASONS.map((r) => <Btn key={r.code} onClick={once(() => onReason(r.code))}>{r.label}</Btn>)}</div>
+        <div className="jr-free">
+          <input className="u-input" value={free} aria-label="Préciser (facultatif)" placeholder="Préciser avant de choisir (facultatif)" enterKeyHint="done"
+            onChange={(e) => onFree(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && free.trim()) onReason(null); }} />
+          {free.trim() ? <Btn title="Sans autre raison" onClick={once(() => onReason(null))}>Écarter</Btn> : null}
         </div>
+        <Btn kind="bare" className="jr-dead" title="L'offre est clôturée, ce n'est pas un avis" onClick={once(onDead)}>{V.DEAD_LINK_LABEL}</Btn>
+      </div>
+    );
+  }
 
-        {listOffers.length === 0 ? (
-          <div className="jr-empty">
-            <div className="jr-empty-icon"><Icon name="search" size={28} stroke={1.5} /></div>
-            <div className="jr-empty-title">Aucune offre avec ces filtres</div>
-            <div className="jr-empty-sub">Relâche un critère, ou attends le prochain scan.</div>
+  // Fourchettes côte à côte, une ligne par offre à trancher : la barre va du
+  // bas au haut de la fourchette, le trait marque l'estimation pour toi, écrite à
+  // droite. L'info-bulle suit la souris qui bouge (la fiche suivante peut arriver
+  // sous une souris immobile) ; au doigt, elle reste jusqu'au toucher suivant ou
+  // au défilement.
+  function Ladder({ ladder, target }) {
+    const [at, setAt] = useState(null);
+    const { rows, lo, hi, ticks } = ladder;
+    const x = (v) => Math.max(0, Math.min(1, (v - lo) / (hi - lo)));
+    const last = ticks.length - 1, every = ticks.length > 4 ? 2 : 1;
+    const point = (id) => ({
+      onPointerMove: (e) => { if (e.pointerType === "mouse") setAt(id); },
+      onPointerLeave: (e) => { if (e.pointerType === "mouse") setAt(null); },
+      onPointerDown: (e) => { if (e.pointerType !== "mouse") setAt((v) => (v === id ? null : id)); },
+      onPointerCancel: () => setAt(null),
+    });
+    return (
+      <figure className="jr-ladder">
+        <div className={cx("jr-ladder-plot", rows.some((r) => r.target === null) && "is-wide")} aria-hidden="true">
+          {rows.some((r) => r.target !== null) ? <p className="jr-ladder-head">Pour toi</p> : null}
+          <div className="jr-ladder-grid">
+            {target ? <em style={{ "--from": x(target.min), "--to": x(target.max) }} /> : null}
+            {ticks.map((v, i) => <span key={v} style={{ "--at": x(v) }}>{(last - i) % every === 0 ? <small>{i === last ? `${v}\u00a0k€` : v}</small> : null}</span>)}
           </div>
+          {rows.map((r) => (
+            <div key={r.id} className={cx("jr-rung", r.current && "is-on")} {...point(r.id)}>
+              <span className="jr-rung-name">{r.company}{r.twin && !r.current ? <small>{r.title}</small> : null}</span>
+              <span className="jr-rung-track">
+                <i style={{ "--from": x(r.min), "--to": x(r.max) }} />
+                {r.target !== null ? <b style={{ "--at": x(r.target) }} /> : null}
+                {at === r.id ? <Tip x={x(r.value)}><strong>{V.payRange(r.pay)}</strong><span>{r.title}</span></Tip> : null}
+              </span>
+              <span className="jr-rung-value">{V.payTarget(r.pay) || V.payRange(r.pay)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="u-sr"><table>
+          <caption>Fourchettes de salaire des offres à trancher</caption>
+          <thead><tr><th scope="col">Offre</th><th scope="col">Fourchette</th><th scope="col">Pour toi</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><th scope="row">{r.title}, {r.company}</th><td>{V.payRange(r.pay)}</td><td>{V.payTarget(r.pay) || fmt.none}</td></tr>)}</tbody>
+        </table></div>
+      </figure>
+    );
+  }
+
+  function Pay({ offer, pay, ladder }) {
+    const target = V.targetRange(((window.PROFILE_DATA || {})._values || {}).target_salary_range);
+    const fits = V.payFits(pay, target), beyond = V.payBeyond(pay);
+    const long = pay.note.length > 40 ? V.plain(pay.note) : null;
+    if (!ladder && fits === null && !long) return null;
+    return (
+      <Section className="jr-pay" title={ladder ? ladder.headline : "Ton salaire"}>
+        {ladder ? <Ladder key={offer.id} ladder={ladder} target={target} /> : null}
+        <p className="u-note">
+          {pay.published ? `Fourchette publiée dans l'annonce${beyond ? `, l'estimation ${beyond > 0 ? "la dépasse" : "est en dessous"}` : ""}.` : pay.published === false ? "Fourchette estimée par le radar, l'annonce ne la donne pas." : "Fourchette indiquée par le radar."}
+          {fits !== null ? ` ${fits ? "Dans" : "Hors de"} ta fourchette cible (${V.payRange({ ...target, currency: "EUR" })}).` : null}
+          {long ? ` ${long}` : null}
+        </p>
+      </Section>
+    );
+  }
+
+  // Relancer : un message prêt à adapter, puis « J'ai relancé », qui remet
+  // l'attente à zéro. En tête de fiche quand c'est le moment ; sinon à la place du
+  // bouton qui l'ouvre, et ça se referme.
+  function Followup({ offer, text, onText, onClose, go }) {
+    const people = V.recruiterSearchUrl(offer.company);
+    return (
+      <Section className="jr-mail" title="Relancer" note={onClose ? null : "Le bon moment : une à trois semaines après."} actions={onClose ? <Btn kind="bare" size="sm" onClick={onClose}>Fermer</Btn> : null}>
+        <div className="u-actions">
+          <Btn icon="copy" onClick={() => go.copyFollowup(offer, text)}>Copier le message</Btn>
+          <Btn kind="solid" onClick={once(() => go.followupDone(offer))}>J'ai relancé</Btn>
+        </div>
+        <Field label="Message, à adapter"><textarea className="u-area" rows={9} value={text} onChange={(e) => onText(e.target.value)} /></Field>
+        {people ? <Ext href={people} className="u-btn is-quiet"><span className="u-btn-text">Chercher le recruteur</span><Ico name="external" size={16} /></Ext> : null}
+      </Section>
+    );
+  }
+
+  // Une offre déjà traitée le dit en tête de fiche ; une offre ouverte dit si le
+  // même poste l'a été sous une autre annonce. Le geste qui en découle est au pied.
+  function OfferState({ offer, twin, nowMs, go }) {
+    if (V.isApplication(offer)) {
+      return <Notice icon="envelope" title={words(V.applicationLine(offer, nowMs), V.isStaleApplication(offer, nowMs) && "sans\u00a0nouvelle")} />;
+    }
+    const fate = V.fateOf(offer);
+    if (fate) return <Notice icon="archive" title={V.capital(fate.word) + onDay(fate.at)}>{V.capital(fate.reason || fate.cause)}</Notice>;
+    if (!twin) return null;
+    const sent = V.isApplication(twin), judged = twin.user_verdict === "down";
+    return (
+      <Notice icon={sent ? "envelope" : "archive"} title={sent ? "Tu as déjà postulé à ce poste" : judged ? `Tu as déjà écarté ce poste${onDay(twin.user_verdict_at)}` : `Même poste, clôturé${onDay(twin.closed_at)}`}
+        actions={<Btn size="sm" onClick={arm(() => go.visit(twin))}>{sent ? "Voir la candidature" : "Voir l'autre annonce"}</Btn>}>
+        {sent ? V.applicationLine(twin, nowMs, true) : V.capital(V.reasonLine(twin.user_verdict_reason))}
+      </Notice>
+    );
+  }
+
+  function Offer({ offer, zone, from, nowMs, who, twin, sent, ladder, drafts, setDraft, onHold, go }) {
+    const applied = V.isApplication(offer);
+    const pay = V.payOf(offer);
+    const score = scoreOf(offer);
+    const stage = V.stageLabel(V.stageOf(offer));
+    // La famille de rôle, quand l'intitulé ne la dit pas.
+    const family = V.familyOf(offer), role = family && family !== "autre" && family !== V.roleFromTitle(offer.title) ? V.roleLabel(family) : null;
+    const lower = (label) => (label && !/^[A-Z]{2}/.test(label) ? label.charAt(0).toLowerCase() + label.slice(1) : label);
+    const why = V.whyRows(offer);
+    const skills = V.skillsSplit(offer.intel && offer.intel.skills_required);
+    const judged = skills.have.length + skills.gap.length;
+    const url = V.safeUrl(offer.url);
+    const due = V.followupDue(offer, nowMs);
+    const posted = V.dayWord(offer.posted_days_ago), seen = V.dayWord(offer.seen_days_ago);
+    const facts = [
+      V.payTarget(pay) && { key: "pay", label: "Pour toi", value: V.payTarget(pay) },
+      V.payRange(pay) && { key: "range", label: pay.published ? "Fourchette annoncée" : pay.published === false ? "Fourchette estimée" : "Fourchette", value: V.payRange(pay) },
+      posted ? { key: "posted", label: "Publiée", value: posted } : seen && { key: "seen", label: "Repérée", value: seen },
+    ].filter(Boolean);
+    // Sous l'employeur, le temps en une ligne : le délai d'une offre à trancher,
+    // l'âge des autres (un doublon n'est pas à trancher), sauf ce que le bandeau
+    // dit déjà.
+    const band = facts.length > 1, left = zone === "decide" && !V.twinWord(twin) ? V.leaveLabel(offer) : null;
+    const timing = words(left ? left.replace("sort", "sort de la liste") : seen && (posted || !band) && `repérée ${seen}`, !band && posted && `publiée ${posted}`);
+    const note = V.noteParts(offer.user_notes).text;
+    const noteKey = "note:" + offer.id, draft = drafts[noteKey] && window.UI.drafts.follow(drafts[noteKey], note);
+    const writeNote = () => setDraft(noteKey, { text: note, from: note }, ".jr-write .u-area", "center");
+    const mailKey = "relance:" + offer.id, mail = drafts[mailKey];
+    const followup = (onClose) => <Followup offer={offer} text={mail === undefined ? V.followupMessage(offer) : mail} onText={(text) => setDraft(mailKey, text)} onClose={onClose} go={go} />;
+    return (
+      <article className="jr-offer" onPointerDown={onHold}>
+        {from ? <Btn size="sm" icon="chevron_left" className="jr-back" onClick={arm(go.back)}>Revenir à l'offre</Btn> : null}
+        <header className="jr-offer-head">
+          <span className="jr-badge on-glass"><b>{score}</b><span>score</span></span>
+          <div>
+            <h2 className="jr-offer-title" tabIndex={-1}>{fmt.apos(V.titleOf(offer))}</h2>
+            <p className="jr-offer-who">{V.whole(words(who(offer), stage !== "Autre" && lower(stage), lower(role), offer.is_remote === true && "à distance"))}</p>
+            {timing ? <p className="u-note">{V.capital(timing)}</p> : null}
+            {sent.length && !(twin && V.isApplication(twin)) ? <p className="u-note"><button type="button" className="u-link jr-sent" onClick={go.showSent}>{applied ? fmt.plural(sent.length, "autre candidature", "autres candidatures") : `Déjà ${fmt.plural(sent.length, "candidature")}`} chez eux</button></p> : null}
+          </div>
+        </header>
+        <OfferState offer={offer} twin={twin} nowMs={nowMs} go={go} />
+        {due ? followup() : null}
+        {band ? <Facts items={facts} /> : null}
+        {offer.pitch ? <p className="jr-pitch u-prose">{V.pitchOf(offer)}</p> : null}
+        {V.payWords(offer) ? <p>Rémunération annoncée : {V.payWords(offer)}</p> : null}
+        <div className="jr-read">
+          {url ? <Ext href={url} className="u-btn is-quiet" onClick={once(() => go.read(offer, zone))}><span className="u-btn-text">Lire l'annonce</span><Ico name="external" size={16} /></Ext>
+            : <Btn iconEnd="external" disabled title="Pas de lien d'annonce exploitable">Lire l'annonce</Btn>}
+          <Btn icon="sparkles" title="Copie un dossier à coller dans Claude : CV, message d'approche, entretien" onClick={once(() => go.prep(offer, zone))}>Préparer avec Claude</Btn>
+        </div>
+        <div className="jr-cols">
+          {why.length ? (
+            <Section title={`Pourquoi ${score}`}>
+              <dl className="jr-why">
+                {why.map((r) => (
+                  <div key={r.axis}>
+                    <dt>{r.axis}{r.points && r.parts.length ? <span>{r.points}</span> : null}</dt>
+                    <dd>{r.parts.length ? r.parts.map((p, i) => <p key={i} className={p.points ? "jr-adjust" : undefined}>{p.label ? <span>{p.label} : </span> : null}{p.points ? <><i>{p.text}</i><b>{p.points}</b></> : p.text}</p>) : <p>{r.points}</p>}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Section>
+          ) : score !== fmt.none ? (
+            <Section title={`Pourquoi ${score}`}><p className="u-note">Le radar n'a pas gardé le détail de cette note{url && V.isUndecided(offer) ? "\u00a0: lis l'annonce pour trancher" : ""}.</p></Section>
+          ) : null}
+          {judged || skills.unknown.length ? (
+            <Section title="Compétences attendues" note={judged ? `${fmt.plural(skills.have.length, "acquise")} sur ${judged}` : null}>
+              <Lines items={[
+                ...skills.have.map((s) => ({ label: V.skillName(s.name), value: "acquis" })),
+                ...skills.gap.map((s) => ({ label: V.skillName(s.name), value: <span className="jr-soft">à acquérir</span> })),
+                ...skills.unknown.map((s) => ({ label: V.skillName(s.name), value: <span className="jr-soft">non évaluée</span> })),
+              ]} />
+            </Section>
+          ) : null}
+          {pay ? <Pay offer={offer} pay={pay} ladder={ladder} /> : null}
+          {sent.length ? (
+            <Section id="jr-employeur" className="jr-same" title={`Tes ${applied ? "autres " : ""}candidatures chez ${who(offer)}`} count={sent.length}>
+              <List>{sent.map((o) => <Row key={o.id} title={V.titleOf(o)} meta={V.capital(words(((V.OUTCOMES.find((x) => x.status === o.status) || {}).label || "").toLowerCase(), V.applicationAgeLabel(o, nowMs)))} trail={<Ico name="chevron_right" size={18} />} onClick={arm(() => go.visit(o))} />)}</List>
+            </Section>
+          ) : null}
+        </div>
+        {note && (!draft || draft.moved) ? (
+          <Section title="Note" actions={draft ? null : <Btn size="sm" icon="edit" className="jr-edit" onClick={writeNote}>Modifier la note</Btn>}><p className="jr-note">{V.plainLines(note)}</p></Section>
+        ) : null}
+        {draft ? (
+          <div className="jr-write">
+            <Field label={draft.moved ? "Ta saisie" : "Note"} hint={draft.moved}><textarea className="u-area" rows={4} value={draft.text} onChange={(e) => setDraft(noteKey, { text: e.target.value, from: draft.from })} /></Field>
+            <div className="u-actions jr-after"><Btn onClick={once(() => go.saveNotes(offer, draft.text.trim()))}>Enregistrer</Btn><Btn kind="bare" onClick={() => setDraft(noteKey, undefined, ".jr-edit")}>Annuler</Btn></div>
+          </div>
+        ) : null}
+        <div className="u-actions">
+          {!note && !draft ? <Btn size="sm" icon="edit" className="jr-edit" onClick={writeNote}>Ajouter une note</Btn> : null}
+          {offer.status === "applied" && !due && mail === undefined ? <Btn size="sm" icon="envelope" className="jr-chase" onClick={() => setDraft(mailKey, V.followupMessage(offer), ".jr-mail > .u-actions > .u-btn", "center")}>Relancer</Btn> : null}
+          {applied ? <Btn size="sm" icon="undo" onClick={once(() => go.notApplied(offer))}>Je n'ai pas postulé</Btn> : null}
+          {!applied && !offer.closed_at ? <Btn size="sm" icon="archive" onClick={once(() => go.close(offer))}>Marquer clôturée</Btn> : null}
+        </div>
+        {offer.status === "applied" && !due && mail !== undefined ? followup(() => setDraft(mailKey, undefined, ".jr-chase")) : null}
+      </article>
+    );
+  }
+
+  // ── Le radar ──────────────────────────────────────────────────────────
+  // Tes règles font plusieurs pages : leurs premières lignes, puis tout.
+  function LongText({ text }) {
+    const [all, setAll] = useKept("jobs.rules", false);
+    const long = text.length > 420;
+    return (
+      <>
+        <p className={cx("jr-note", long && !all && "is-cut")}>{V.plainLines(text)}</p>
+        {long ? <Btn kind="bare" size="sm" className="jr-flush" aria-expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Replier" : "Tout lire"}</Btn> : null}
+      </>
+    );
+  }
+
+  // Les deux textes que le prochain scan relit. Seules tes règles se modifient, et
+  // depuis leur dernière version en base : un autre appareil a pu les changer.
+  function JrCalibrage({ draft: started, onDraft }) {
+    const { _values: values = {}, _raw: read } = window.PROFILE_DATA || {};
+    const rulesIn = (v) => String(v.job_pref_rules || "").trim(), rules = rulesIn(values), observed = values.job_pref_observed || "";
+    const draft = started && window.UI.drafts.follow(started, rules);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState(null);
+    const [unfolded, setUnfolded] = useKept("jobs.observed", false);
+    const attempt = async (work, failure) => {
+      setBusy(true);
+      setError(null);
+      try { await work(); } catch { setError(failure); }
+      setBusy(false);
+    };
+    const edit = () => attempt(async () => {
+      await window.cockpitDataLoader.loadProfile(true);
+      const text = rulesIn(window.PROFILE_DATA._values);
+      onDraft({ text, from: text }, ".jr-rules .u-area", "center");
+    }, "Tes règles n'ont pas pu être relues : réessaie avant de les modifier.");
+    const save = () => attempt(async () => {
+      await window.cockpitDataLoader.saveProfileField("job_pref_rules", draft.text.trim());
+      track("profile_field_saved", { key: "job_pref_rules" });
+      onDraft(undefined, ".jr-rules .u-btn");
+    }, "Règles non enregistrées : la base n'a pas répondu.");
+    // Profil non lu : un champ vide proposé ici effacerait les vraies règles.
+    if (!read || !read.length) return <Section title="Tes règles"><p className="u-note">Elles n'ont pas pu être lues. Recharge la page pour les voir et les modifier.</p></Section>;
+    return (
+      <>
+        <Section className="jr-rules" title="Tes règles" note="Le prochain scan les relit." actions={draft ? null : <Btn size="sm" icon="edit" busy={busy} onClick={edit}>{rules ? "Modifier" : "Écrire mes règles"}</Btn>}>
+          {error && !draft ? <Notice tone="bad" title={error} /> : null}
+          {draft && !draft.moved ? null : rules ? <LongText text={rules} /> : <p className="u-note">Aucune règle. Écris ce que tu cherches ou évites.</p>}
+          {draft ? (
+            <>
+              <Field label={draft.moved ? "Ta saisie" : "Ce que tu cherches, ce que tu évites"} hint={draft.moved} error={error}><textarea className="u-area" rows={8} value={draft.text} placeholder="Ex : pas de grand groupe, priorité aux outils IA." onChange={(e) => onDraft({ text: e.target.value, from: draft.from })} /></Field>
+              <div className="u-actions jr-after"><Btn kind="solid" busy={busy} onClick={save}>Enregistrer</Btn><Btn kind="bare" disabled={busy} onClick={() => { setError(null); onDraft(undefined, ".jr-rules .u-btn"); }}>Annuler</Btn></div>
+            </>
+          ) : null}
+        </Section>
+        <Fold within title="Observé par le radar" note="Déduit de tes « Pas pour moi », recalé le lundi dès trois nouveaux avis." open={unfolded} onToggle={setUnfolded}>
+          {observed ? <p className="jr-note">{V.plainLines(observed)}</p> : <p className="u-note">Pas encore assez d'avis pour en tirer un profil.</p>}
+        </Fold>
+      </>
+    );
+  }
+
+  function CampaignTable({ caption, first, rows, opened }) {
+    return (
+      <div className="u-scroll">
+        <table className="u-table jr-table">
+          <caption className="u-h3">{caption}</caption>
+          <thead><tr><th scope="col">{first}</th>{["Vues", "7 et +", opened && "Lues", "Envois", "Réponses"].filter(Boolean).map((h) => <th key={h} scope="col" className="is-num">{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key || r.id}><th scope="row">{r.label}</th>{[r.seen, r.hot, ...(opened ? [r.read] : []), r.applied, r.answered].map((v, i) => <td key={i} className="is-num">{fmt.n(v)}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  // De l'offre vue à la réponse. Tout l'historique est lu à la première
+  // ouverture, pas avant, et relu après un geste ou un rafraîchissement.
+  function Campaign({ camp, onLoad }) {
+    useEffect(() => { if (camp.phase === "idle") onLoad(); }, [camp.phase]);
+    if (camp.phase === "error") return <Notice tone="bad" title="L'historique n'a pas pu être lu" actions={<Btn size="sm" icon="refresh" onClick={onLoad}>Réessayer</Btn>} />;
+    if (!camp.funnel) return <p className="u-note">Lecture de tout l'historique du radar.</p>;
+    const { totals: t, firstMonth, readSince, months, families } = camp.funnel;
+    return (
+      <div className="jr-campaign">
+        <p>{firstMonth ? `Depuis ${V.monthLabel(firstMonth)} : ` : ""}{words(
+          fmt.plural(t.seen, "offre vue", "offres vues"), `${fmt.plural(t.hot, "notée")} 7\u00a0et\u00a0plus`, fmt.plural(t.read, "annonce lue", "annonces lues"),
+          `${fmt.plural(t.applied, "candidature")}${t.applied ? ` dont ${fmt.plural(t.dated, "datée")}` : ""}`, fmt.plural(t.answered, "réponse"))}.</p>
+        {t.noOutcome > 0 ? <p className="u-note">{fmt.plural(t.noOutcome, "candidature")} sans issue enregistrée : tant {t.noOutcome > 1 ? "qu'elles le restent" : "qu'elle le reste"}, la colonne Réponses est incomplète.</p> : null}
+        <CampaignTable caption="Par mois" first="Mois" rows={months} opened />
+        <CampaignTable caption="Par famille de rôle" first="Famille" rows={families} />
+        <p className="u-note">
+          Une offre compte au mois où le radar l'a vue, un envoi au mois de la candidature. Les annonces lues
+          {readSince ? ` sont mesurées depuis ${V.monthLabel(readSince)}` : " ne sont pas encore mesurées"} ; « {fmt.none} » veut dire non mesuré. Une réponse est un entretien ou un refus.
+        </p>
+      </div>
+    );
+  }
+
+  function Radar({ scan, noScan, missed, nextScan, offers, skillGap, gap, onGap, role, onRole, camp, onCampaign, onLoad, draft, onDraft, onHold }) {
+    const last = scan.last;
+    const recent = scan.recent || [];
+    const roles = V.roleDistribution(offers.filter((o) => !V.isApplication(o))).filter((r) => r.count)
+      .sort((a, b) => (a.id === "autre") - (b.id === "autre") || b.count - a.count);
+    const lacks = (skillGap || []).slice(0, 5);
+    const kept = recent.map((s) => s.retained).filter((n) => n !== null), low = Math.min(...kept), high = Math.max(...kept);
+    const read = (s) => words(s.raw !== null && fmt.plural(s.raw, "offre lue", "offres lues"), s.retained !== null && fmt.plural(s.retained, "retenue"), s.hot !== null && `${fmt.plural(s.hot, "notée")} 7\u00a0et\u00a0plus`);
+    return (
+      <div className="jr-radar" onPointerDown={onHold}>
+        <header>
+          <h2 className="jr-offer-title" tabIndex={-1}>{last ? `Scan du ${V.scanLongLabel(last.date)}` : noScan}</h2>
+          <p className={cx("jr-offer-who", missed && "is-late")}>
+            {last ? `${read(last) || "Compteurs absents"}. ` : ""}
+            {missed ? `Un scan était attendu le ${missed}.` : nextScan ? `Prochain ${nextScan}.` : null}
+          </p>
+          {last && last.quota !== null ? <p className="u-note">Il reste {fmt.plural(last.quota, "recherche")} dans le quota du mois.</p> : null}
+        </header>
+        {recent.length > 1 ? (
+          <Section title={!kept.length ? "Derniers scans" : low === high ? `${fmt.plural(low, "offre retenue", "offres retenues")} à chaque scan` : `De ${fmt.n(low)} à ${fmt.n(high)} offres retenues par scan`} note={`Sur les ${recent.length} derniers.`}>
+            <Glass as="div" className="is-roomy">
+              <Bars label="Offres retenues par scan" height={92} series="serie-1"
+                data={recent.map((s) => ({ key: s.date, value: s.retained, label: V.capital(V.scanLongLabel(s.date) || s.date), note: read({ ...s, retained: null }) }))}
+                ticks={[{ at: 0, label: V.scanDayLabel(recent[0].date) }, { at: recent.length - 1, label: V.scanDayLabel(recent[recent.length - 1].date) }]} />
+            </Glass>
+          </Section>
+        ) : null}
+        <div className="jr-cols">
+          {lacks.length ? (
+            <Section title="Ce que le marché te reproche" note={<>Sur les annonces qui l'exigent.<br />Choisis une ligne pour voir ses offres.</>}>
+              <Lines items={lacks.map((r) => {
+                const ids = Array.isArray(r.job_ids_manquants) ? r.job_ids_manquants : [], on = !!gap && gap.axe === r.axe;
+                return {
+                  key: r.axe, label: V.skillName(r.axe), value: on ? "Retirer le filtre" : `${fmt.n(r.manquant || 0)} sur ${fmt.n(r.offres)}`,
+                  title: on ? undefined : `Afficher les offres où il manque : ${r.axe}`, onClick: ids.length ? () => onGap(on ? null : r.axe, ids) : undefined,
+                };
+              })} />
+            </Section>
+          ) : null}
+          {roles.length ? (
+            <Section title="Offres ouvertes par rôle" note={<>{fmt.plural(roles.reduce((sum, r) => sum + r.count, 0), "offre")} au total.<br />Choisis un rôle pour voir ses offres.</>}>
+              <Lines items={roles.map((r) => ({
+                key: r.id, label: r.label, value: role === r.id ? "Retirer le filtre" : fmt.n(r.count),
+                title: role === r.id ? undefined : `Afficher les offres du rôle ${r.label}`, onClick: () => onRole(role === r.id ? null : r.id),
+              }))} />
+            </Section>
+          ) : null}
+        </div>
+        <JrCalibrage draft={draft} onDraft={onDraft} />
+        <Fold within title="Bilan de campagne" note="De l'offre vue à la réponse." open={camp.open} onToggle={onCampaign}><Campaign camp={camp} onLoad={onLoad} /></Fold>
+      </div>
+    );
+  }
+
+  // Copie refusée : le texte s'affiche, déjà sélectionné.
+  function ManualCopy({ title, text, onClose }) {
+    const ref = useRef(null);
+    useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
+    return (
+      <Sheet open onClose={onClose} title={title} meta="Le navigateur refuse la copie automatique : le texte est sélectionné, copie-le." footer={<Btn onClick={onClose}>Fermer</Btn>}>
+        <textarea ref={ref} className="u-area" readOnly rows={12} aria-label={title} value={text} />
+      </Sheet>
+    );
+  }
+
+  // ── L'onglet ──────────────────────────────────────────────────────────
+  const PLACE = { decide: "à trancher", catchup: "non tranchées", list: "moins bien notées", applications: "tes candidatures", archive: "archive" };
+  const FIRST = { decide: 12, catchup: 40, list: 12, archive: 40, applications: Infinity };
+  // Où va le focus quand le bouton touché n'est plus là : le titre de la fiche, ou
+  // la première offre de la liste.
+  const TITLE = ".jr-offer-title", TOP = ".jr .u-strip, .jr .u-row-main";
+  // Le chargeur (jobs_all) ne ramène que les écartées les mieux notées.
+  const ARCHIVE_CAP = 300;
+
+  function PanelJobsRadar() {
+    const jobs = window.JOBS_DATA || {};
+    const scan = jobs.scan || {};
+    const wide = useRoom() >= 2;
+    const nowMs = Date.now();
+    const offers = loadedOffers();
+    const [prevVisit] = useState(() => openVisit(nowMs));
+    const [filters, setFilters] = useState(storedFilters);
+    const [appsOpen, setAppsOpen] = useState(() => recall(APPS_KEY) === "1");
+    // Le reste de la vue attend le retour sur l'onglet, sauf si le Brief vise un endroit.
+    const [wanted] = useState(() => recall(FOCUS_KEY));
+    const useView = (part, start) => useKept("jobs." + part, start, !!wanted);
+    const [query, setQuery] = useView("query", "");
+    const [gap, setGap] = useView("gap", null);       // { axe, ids } : écart de compétence exploré
+    const [filtering, setFiltering] = useView("filtering", false);
+    const [review, setReview] = useView("review", false);   // la revue des offres plus anciennes
+    const [archiveOpen, setArchiveOpen] = useView("archive", false);
+    const [limits, setLimits] = useView("limits", FIRST);
+    const [campOpen, setCampOpen] = useView("campaign", false);
+    const [pick, setPick] = useView("pick", null);    // { id, zone } ou { page: "radar" }
+    // Saisies en cours, retrouvées après un autre onglet ou un rechargement.
+    const [drafts, setDrafts] = useState(() => window.UI.drafts.under("jobs."));
+    const [said, setSaid] = useState(null);           // dernier geste, dit au pied de la fiche
+    const [batch, setBatch] = useState(null);         // "late" ou "stale"
+    const [manual, setManual] = useState(null);       // { title, text }
+    const [camp, setCamp] = useState({ phase: "idle" });
+    const [refreshing, setRefreshing] = useState(false);
+    const [, redraw] = useState(0);
+    draw = () => redraw((n) => n + 1);
+    const ficheOpen = useRef(false), seen = useRef(null), alive = useRef(true), voice = useRef(null);
+    const timer = useRef(null);
+    const turn = useRef(0);                           // un pas de plus à chaque geste : l'échec d'une écriture lente ne dérange pas la suite
+    const aim = useRef(null);
+    const focusOn = (css, block = "nearest") => { aim.current = { css, block }; draw(); };
+    useEffect(() => {
+      const { css, block } = aim.current || {}, target = css && document.querySelector(css);
+      aim.current = null;
+      // Sans `block`, le focus ne va là que s'il n'a plus de place, et rien ne défile.
+      if (!target || (!block && document.activeElement !== document.body)) return;
+      target.focus({ preventScroll: true });
+      // Seule la fiche défile (container), pas la liste à côté.
+      if (block) target.scrollIntoView({ block, container: "nearest" });
+    });
+
+    useEffect(() => { keep(FILTERS_KEY, JSON.stringify(filters)); }, [filters]);
+    // Onglet quitté : un « Annuler » encore proposé reste à portée, en bas d'écran.
+    useEffect(() => () => {
+      alive.current = ficheOpen.current = false;
+      clearTimeout(timer.current);
+      if (voice.current && voice.current.act) float(voice.current);
+    }, []);
+
+    // ── Ce que montre l'écran ──
+    const windowDays = V.decideWindowDays(prevVisit, nowMs);
+    const names = useMemo(() => V.companyNames(offers), [offers]), roles = useMemo(() => V.decidedRoles(offers, jobs.verdicts), [offers]);
+    const who = (o) => V.companyOf(o, names), twinOf = (o) => V.twinOf(roles, o), isDouble = (o) => V.isDouble(roles, o);
+    const z = useMemo(() => V.zones(offers, { filters, query, gapIds: gap && gap.ids, windowDays, nowMs, roles }), [offers, filters, query, gap, windowDays]);
+    const head = useMemo(() => V.headCounts(offers, windowDays, roles), [offers, windowDays]);
+    const fresh = useMemo(() => new Set(V.newSinceVisit(offers, prevVisit, nowMs).map((o) => o.id)), [offers]);
+    // Un filtre ne touche pas aux candidatures ; la recherche trie celles qu'on
+    // voit, jamais « À relancer ».
+    const apps = z.apps, count = apps.counts, total = apps.dated.length + apps.undated.length;
+    const groups = [
+      { key: "due", title: "À relancer", list: apps.due },
+      { key: "going", title: "En cours", list: apps.inProgress.filter((o) => !apps.due.includes(o)) },
+      { key: "stale", title: "Sans nouvelle", note: `Depuis plus de ${V.STALE_DAYS} jours.`, list: apps.stale },
+      { key: "over", title: "Terminées", list: apps.dated.filter((o) => o.status === "rejected" || o.status === "ghosted") },
+      { key: "undated", title: "Sans date de candidature", list: apps.undated },
+    ].map((g) => (g.key === "due" ? g : { ...g, list: g.list.filter(z.match) })).filter((g) => g.list.length);
+    const capped = offers.filter((o) => o.status === "archived").length >= ARCHIVE_CAP;
+    const lists = { decide: z.decide, catchup: z.late, list: z.rest, applications: groups.flatMap((g) => g.list), archive: z.archive };
+
+    // L'offre ouverte. Sur grand écran, la première de la liste l'est d'office,
+    // sinon le radar ; sur téléphone, rien ne s'ouvre sans qu'on y touche.
+    const reviewing = review && !z.filtered;
+    const home = z.filtered ? "list" : reviewing ? "catchup" : "decide";
+    // Au retour, une offre tranchée entre-temps n'est plus dans sa liste : comme sans choix.
+    const [gone] = useState(() => { const o = pick && offers.find((x) => x.id === pick.id); return o && !waits(o) && !lists[pick.zone].includes(o) ? pick : null; });
+    const chosen = pick && pick !== gone && (pick.page || offers.some((o) => o.id === pick.id)) ? pick : null;
+    const seat = chosen || (!wide ? null : lists[home][0] ? { id: lists[home][0].id, zone: home } : { page: "radar" });
+    const page = !!seat && !!seat.page;
+    const offer = seat && !page ? offers.find((o) => o.id === seat.id) || null : null;
+    const queue = offer ? lists[seat.zone] : [];
+    const rank = offer ? queue.findIndex((o) => o.id === offer.id) : -1;
+    ficheOpen.current = !!offer;
+    seen.current = offer && offer.id;
+    voice.current = said;
+    const isOn = (o) => !!offer && o.id === offer.id;
+    // Une offre plus loin que les lignes affichées (touche J) allonge la liste.
+    const sit = (o, zone) => {
+      const at = lists[zone].findIndex((x) => x.id === o.id);
+      if (at >= limits[zone]) setLimits((l) => ({ ...l, [zone]: at + 10 }));
+      setPick({ id: o.id, zone });
+    };
+    // Changer d'offre ou fermer la fiche n'emporte pas un « Annuler ».
+    const move = () => { turn.current += 1; setSaid((m) => (m && m.act ? m : null)); };
+    const open = (o, zone) => { move(); sit(o, zone); };
+    const close = () => { move(); if (said && said.act) { setSaid(null); float(said); } setPick(null); focusOn(TOP, null); };
+    // L'autre annonce d'un poste refusé n'est pas toujours chargée : on va la lire.
+    const visit = async (o) => {
+      move();
+      const mine = turn.current;
+      try { await window.cockpitDataLoader.fetchJobsByIds([o.id]); } catch { say("Lecture impossible : réessaie dans un instant.", { bad: true }); return; }
+      if (turn.current !== mine) return;
+      setPick({ id: o.id, zone: V.isApplication(o) ? "applications" : "archive", from: seat });
+      focusOn(TITLE);
+    };
+    const back = () => { move(); setPick(seat.from); focusOn(TITLE); };
+    // Toucher la fiche ouverte d'office, ou y écrire, la choisit : elle reste
+    // ouverte quand on plie le téléphone.
+    const hold = () => { if (!chosen && seat) setPick(seat); };
+    const setDraft = (key, value, css, block) => {
+      turn.current += 1;
+      hold();
+      setDrafts((all) => ({ ...all, [key]: value }));
+      // Taper garde le texte, « Annuler » l'oublie. Ouvrir un champ (`css`) ne garde rien.
+      if (!css || value === undefined) window.UI.drafts.keep("jobs." + key, value);
+      if (css) focusOn(css, block);
+    };
+    const step = (by) => { const next = offer && queue[rank + by]; if (!next) return false; open(next, seat.zone); };
+
+    // ── Gestes ──
+    // Au pied de la fiche si une offre est ouverte (un message flottant serait
+    // caché par la fenêtre, ou couvrirait les boutons), sinon en bas de l'écran.
+    // `o` : l'offre dont on parle, nommée dès qu'une autre est à l'écran.
+    const named = (m) => (m.who ? `${m.who} : ${m.text}` : V.capital(m.text));
+    function float(m) {
+      const close = toast(named(m), { kind: m.bad ? "error" : undefined, duration: m.ms, action: m.act });
+      if (!m.bad) clearLow = close;
+    }
+    const say = (text, { o, over, ms = 6000, ...more } = {}) => {
+      const message = { text, id: o && o.id, who: o && who(o), ms, ...more };
+      clearTimeout(timer.current);
+      if (over || !ficheOpen.current) { setSaid(null); float(message); return; }
+      clearLow(true);
+      setSaid(message);
+      timer.current = setTimeout(() => setSaid(null), ms);
+    };
+    // Une écriture faite, le bilan de campagne est à relire.
+    const recount = () => setCamp((c) => (c.phase === "ready" ? { ...c, phase: "idle" } : c));
+    // `from` : la fiche d'où part le geste. `first` : un lot s'écrit avant de
+    // s'afficher, sa fenêtre l'attend. Après un échec, le texte saisi revient, et
+    // l'offre aussi, sauf si on est déjà passé à autre chose : un message propose
+    // alors de la revoir.
+    const run = async (targets, patch, { done, gesture, emit, from, draft, first }) => {
+      const [o] = targets, mine = (turn.current += 1);
+      const before = targets.map((x) => ({ id: x.id, patch: V.inversePatch(x, patch) }));
+      try {
+        await (first ? writeJobs : patchJobs)(targets.map((x) => x.id), patch);
+      } catch {
+        if (first) { say("Écriture impossible, rien n'a changé.", { bad: true, over: true }); return; }
+        if (drafts[draft] !== undefined) setDrafts((all) => ({ ...all, [draft]: drafts[draft] }));
+        const still = turn.current === mine && ficheOpen.current;
+        if (still) { setPick(from); focusOn(TITLE); }
+        say(still ? "écriture impossible, rien n'a changé." : "écriture impossible, l'offre est revenue.", {
+          o, bad: true, ms: 10000, act: still || !alive.current ? undefined : { label: "Revoir", onClick: () => { move(); setSaid(null); setPick(from); focusOn(TITLE); } },
+        });
+        return;
+      }
+      recount();
+      if (first) first();
+      if (draft) window.UI.drafts.keep("jobs." + draft, null);
+      emit();
+      say(done, { o: from && o, act: { label: "Annuler", onClick: undo(before, gesture, from) }, ms: from ? 6000 : 8000 });
+    };
+    // Les offres d'un lot n'avaient pas toutes le même état : une requête par état,
+    // et chacune peut échouer sans les autres. Ce qui n'est pas passé reste comme
+    // après le geste, et « Réessayer » le reprend. Un « Annuler » touché deux fois
+    // n'annule qu'une fois.
+    const undo = (before, gesture, from) => {
+      let used = false;
+      return async () => {
+        if (used) return;
+        used = true;
+        setSaid(null);
+        turn.current += 1;
+        // Une note annulée laisse la fiche où elle est ; une décision y ramène.
+        if (from && ficheOpen.current) { focusOn(TITLE, seen.current === from.id ? null : "nearest"); setPick(from); }
+        const states = {};
+        before.forEach(({ id, patch }) => { const key = JSON.stringify(patch); (states[key] = states[key] || { patch, ids: [] }).ids.push(id); });
+        const lost = (await Promise.all(Object.values(states).map((x) => patchJobs(x.ids, x.patch).then(() => [], () => x.ids)))).flat();
+        recount();
+        if (lost.length) {
+          say(lost.length < before.length ? `Annulation incomplète, ${lost.length} sur ${before.length} à reprendre.` : "Annulation impossible, le geste reste enregistré.",
+            { bad: true, ms: 10000, act: { label: "Réessayer", onClick: undo(before.filter((x) => lost.includes(x.id)), gesture, from) } });
+          return;
+        }
+        track("jobs_action", { action: "undo", job_id: from ? String(from.id).slice(0, 64) : "", value: gesture });
+        say("Geste annulé.", { quiet: true, ms: 3600 });
+        // Relue depuis le geste, la liste a pu laisser l'offre parmi les archivées
+        // qu'elle ne charge pas : on va la chercher.
+        try { await window.cockpitDataLoader.fetchJobsByIds(before.map((x) => x.id)); draw(); } catch {}
+      };
+    };
+    // Un geste sur une offre. `next` : elle est tranchée, la suivante de la même
+    // liste prend sa place (la première s'il n'y en a pas après ; aucune, la fiche
+    // se ferme). `draft` : la saisie qui part avec lui.
+    const act = (o, patch, { next, focus, draft = "raison:" + o.id, ...gesture }) => {
+      if (next && waits(o)) {
+        const list = lists[seat.zone], i = list.findIndex((x) => x.id === o.id);
+        const then = list[i + 1] || list.find((x) => x.id !== o.id);
+        if (then) sit(then, seat.zone); else setPick(null);
+        focusOn(then || wide ? TITLE : TOP);
+      } else if (focus) focusOn(focus);
+      setDrafts((all) => ({ ...all, [draft]: undefined }));
+      run([o], patch, { ...gesture, draft, from: seat });
+    };
+    const now = () => new Date().toISOString();
+    const event = (o, action, value) => () => track("jobs_action", { action, job_id: jobKey(o), value: value || "" });
+    const zoneName = (zone) => (zone === "archive" ? "list" : zone);
+
+    const markApplied = (o) => act(o, V.patchApplied(o, now()), { next: true, done: "candidature enregistrée.", gesture: "applied", emit: event(o, "status", "applied") });
+    const notForMe = (o, code, free) => {
+      const patch = V.patchNotForMe(code, free, now());
+      act(o, patch, {
+        next: true, done: `${words("écartée", V.reasonLine(patch.user_verdict_reason))}.`, gesture: "not_for_me",
+        emit: () => track("jobs_feedback", { verdict: "down", reason: String(patch.user_verdict_reason ?? "").slice(0, 64), job_id: jobKey(o), score_at_vote: o.score_total }),
+      });
+    };
+    const deadLink = (o) => act(o, V.patchDeadLink(now()), { next: true, done: "offre clôturée, lien mort.", gesture: "dead_link", emit: event(o, "close", "dead_link") });
+    // Un doublon n'est pas un avis : il part comme une offre écartée en lot.
+    const dismiss = (o) => act(o, V.patchDismiss(), { next: true, done: "doublon écarté.", gesture: "bulk_dismiss", emit: () => track("jobs_action", { action: "bulk_dismiss", job_id: "", value: "1" }) });
+    // Retoucher l'issue active la retire : retour à « candidature envoyée ».
+    const setOutcome = (o, outcome) => {
+      const patch = V.patchOutcome(o, outcome), found = V.OUTCOMES.find((x) => x.status === patch.status);
+      act(o, patch, { done: found ? `issue enregistrée, ${found.label.toLowerCase()}.` : "issue retirée.", gesture: "outcome", emit: event(o, "status", patch.status) });
+    };
+    const notApplied = (o) => act(o, V.patchNotApplied(), { focus: TITLE, done: "retirée de tes candidatures.", gesture: "not_applied", emit: event(o, "not_applied") });
+    const followupDone = (o) => {
+      if (o.status !== "applied") return;
+      const patch = V.patchFollowup(o, now());
+      act(o, patch, { focus: TITLE, draft: "relance:" + o.id, done: "relance enregistrée.", gesture: "followup", emit: event(o, "followup", String(patch.followup_count)) });
+    };
+    const copyFollowup = async (o, text) => {
+      event(o, "followup_copy")();
+      if (await clip(text)) say("Message copié.");
+      else setManual({ title: "Message de relance", text });
+    };
+    // Ce que le radar a écrit dans la note y reste, hors de l'écran.
+    const saveNotes = (o, text) => {
+      const { marks, text: old } = V.noteParts(o.user_notes);
+      if (old === text) setDraft("note:" + o.id, undefined, ".jr-edit");
+      else act(o, { user_notes: [marks, text].filter(Boolean).join("\n") }, { focus: ".jr-edit", draft: "note:" + o.id, done: "note enregistrée.", gesture: "notes", emit: event(o, "user_notes") });
+    };
+    const closeJob = (o) => act(o, { closed_at: now() }, { next: true, done: "offre clôturée.", gesture: "close", emit: event(o, "close") });
+    const reopenJob = (o) => act(o, o.status === "archived" ? V.patchRestore() : { closed_at: null }, { focus: TITLE, done: o.status === "archived" ? "remise à trancher." : "offre rouverte.", gesture: "reopen", emit: event(o, "reopen") });
+    const bulk = (list, late) => {
+      const n = list.length, gesture = late ? "bulk_dismiss" : "bulk_ghosted";
+      return run(list, late ? V.patchDismiss() : V.patchGhosted(), {
+        first: () => { setBatch(null); if (late && n === z.late.length) { setReview(false); setPick(null); } },
+        done: late ? `${fmt.plural(n, "offre écartée", "offres écartées")} sans avis.` : `${fmt.plural(n, "candidature classée", "candidatures classées")} sans réponse.`,
+        gesture, emit: () => track("jobs_action", { action: gesture, job_id: "", value: String(n) }),
+      });
+    };
+
+    // Lire n'est pas postuler : rien ne s'écrit en base.
+    const readOffer = (o, zone) => track("jobs_action", { action: "open", job_id: jobKey(o), value: zoneName(zone) });
+    // Un dossier prêt à coller dans Claude : rien n'est envoyé à un service.
+    const prepOffer = async (o, zone) => {
+      const text = V.prepDossier(o, { offers, verdicts: jobs.verdicts || [], nowMs: Date.now() });
+      // Refusée par le navigateur, le texte s'affiche pour une copie à la main.
+      const method = (await clip(text)) || "manual";
+      if (method === "manual") setManual({ title: `Dossier : ${V.titleOf(o)}`, text });
+      else say("Dossier copié : colle-le dans Claude.");
+      track("jobs_prep_copied", { job_id: jobKey(o), zone: zoneName(zone), chars: text.length, method });
+    };
+
+    // ── Relire, explorer ──
+    const refresh = async () => {
+      const dl = window.cockpitDataLoader;
+      if (!dl || refreshing) return;
+      setRefreshing(true);
+      try {
+        dl.invalidateCache("jobs_");
+        dl.invalidateCache("market_skill_gap");
+        await dl.loadPanel("jobs");
+        const last = window.JOBS_DATA.scan && window.JOBS_DATA.scan.last;
+        setGap(null);
+        setCamp((c) => ({ ...c, phase: "idle" }));
+        say(last ? `Offres relues, dernier scan ${V.relativeScanDay(last.date, Date.now())}.` : "Offres relues.");
+      } catch { say("Lecture impossible : réessaie dans un instant.", { bad: true }); }
+      setRefreshing(false);
+    };
+    // Un écart de compétence montre ses offres, écartées comprises. Beaucoup ne
+    // sont pas chargées (seules les 300 mieux notées le sont) : on va les lire.
+    const fetchGap = async (axe, ids) => {
+      const mark = (missed) => setGap((g) => (g && g.axe === axe ? { ...g, missed } : g));
+      mark(false);
+      try { await window.cockpitDataLoader.fetchJobsByIds(ids); draw(); } catch { mark(true); }
+    };
+    const exploreGap = (axe, ids) => {
+      if (!axe) { setGap(null); return; }
+      setGap({ axe, ids: new Set(ids) });
+      if (!wide) setPick(null);
+      track("jobs_action", { action: "skill_gap_filter", job_id: "", value: String(axe).slice(0, 64) });
+      toTop();
+      fetchGap(axe, ids);
+    };
+    // Les offres ouvertes d'un rôle, depuis le radar : ce filtre seul, pour que la
+    // liste ait le nombre annoncé. Le retirer laisse les autres.
+    const exploreRole = (id) => {
+      setFilters((f) => (id ? { ...NO_FILTER, sort: f.sort, catFilter: id } : { ...f, catFilter: "all" }));
+      if (!id) return;
+      setQuery("");
+      setGap(null);
+      if (!wide) setPick(null);
+      toTop();
+    };
+    const toggleCampaign = (on) => {
+      if (on && !campOpen) track("jobs_action", { action: "campaign_open", job_id: "", value: "" });
+      setCampOpen(on);
+    };
+    const loadCampaign = async () => {
+      setCamp((c) => ({ ...c, phase: "loading" }));
+      try {
+        const res = await window.cockpitDataLoader.T2.jobs_campaign();
+        const funnel = V.campaignFunnel(res && res.rows, res && res.opens, Date.now());
+        setCamp((c) => ({ ...c, phase: "ready", funnel }));
+      } catch { setCamp((c) => ({ ...c, phase: "error" })); }
+    };
+    const toggleApps = (on) => { setAppsOpen(on); keep(APPS_KEY, on ? "1" : "0"); };
+    const toggleReview = () => { setReview((v) => !v); close(); toTop(); };
+    const askWhy = (o) => { move(); setDraft("raison:" + o.id, "", ".jr-reasons .u-btn"); };
+    const showRadar = () => { move(); setPick({ page: "radar" }); };
+
+    // L'offre n'attend plus d'avis : le pied propose de la rouvrir, ou d'écarter le
+    // doublon.
+    const closed = !!offer && !!V.fateOf(offer), settled = closed || (!!offer && isDouble(offer));
+    const whyKey = offer && "raison:" + offer.id, why = offer ? drafts[whyKey] : undefined;
+
+    useKeys({
+      j: () => step(1),
+      k: () => step(-1),
+      o: () => {
+        const url = offer && V.safeUrl(offer.url);
+        if (!url) return false;
+        window.open(url, "_blank", "noopener,noreferrer");
+        readOffer(offer, seat.zone);
+      },
+      x: () => { if (!offer || settled || V.isApplication(offer) || why !== undefined) return false; askWhy(offer); },
+    }, ".jr-offer");
+
+    // En fenêtre, l'en-tête dit la place de l'offre dans la liste. Dès que son titre
+    // a défilé, il la nomme : « J'ai postulé » reste sous le pouce.
+    const [passed, setPassed] = useState(false);
+    useEffect(() => {
+      const el = !wide && offer ? document.querySelector(".u-sheet-body " + TITLE) : null;
+      setPassed(false);
+      if (!el || !window.IntersectionObserver) return undefined;
+      const io = new IntersectionObserver((seen) => setPassed(!seen[seen.length - 1].isIntersecting), { root: el.closest(".u-sheet-body") });
+      io.observe(el);
+      return () => io.disconnect();
+    }, [wide, offer && offer.id]);
+
+    // ── En-tête ──
+    const last = scan.last || null;
+    const health = V.scanHealth(last && last.date, nowMs);
+    const near = (date) => V.relativeScanDay(date, nowMs), today = "aujourd'hui";
+    const next = health.next && (near(health.next) === today ? "ce matin" : `${near(health.next)} matin`);
+    const lastDay = last && near(last.date);
+    const ofDay = last && (lastDay === today ? "de ce matin" : lastDay === "hier" ? "d'hier" : `${/\d/.test(lastDay) ? "du" : "de"} ${lastDay}`);
+    // Sans relevé, impossible de parler de retard ; avec des offres, il y a eu
+    // un scan : c'est sa date qui manque.
+    const late = !!last && health.late;
+    const noScan = offers.length ? "Date du dernier scan inconnue" : "Aucun scan enregistré";
+    const scanLine = !last ? noScan
+      : late ? `Scan en retard, rien depuis ${lastDay}`
+      : fresh.size ? `${fmt.plural(fresh.size, "nouvelle")} depuis ${V.visitLabel(prevVisit, nowMs)}, scan ${ofDay}`
+      : words(`Scan ${ofDay}`, next && `prochain ${next}`);
+    const chips = [
+      ...CHOICES.filter(([key]) => key !== "sort" && filters[key] !== NO_FILTER[key]).map(([key, label, options]) => {
+        const found = options.find(([value]) => value === filters[key]);
+        return { key, text: found ? found[1] : `${label} : ${filters[key]}`, clear: () => setFilters((f) => ({ ...f, [key]: NO_FILTER[key] })) };
+      }),
+      gap && { key: "gap", text: `Il manque : ${V.skillName(gap.axe)}`, clear: () => setGap(null) },
+      query.trim() && { key: "query", text: `« ${query.trim()} »`, clear: () => setQuery("") },
+    ].filter(Boolean);
+    const withFilters = chips.length > 1 ? "avec ces filtres" : "avec ce filtre";
+    const headline = !offers.length ? null
+      : z.filtered ? `${fmt.plural(z.rest.length, "offre")} ${z.status === "active" ? `sur ${fmt.n(head.open)}` : withFilters}`
+      : head.decide ? words(`${fmt.plural(head.decide, "offre")} à trancher`, head.doubles && fmt.plural(head.doubles, "doublon"), fmt.plural(head.open, "ouverte"))
+      : head.doubles ? `${fmt.plural(head.doubles, "doublon")} à écarter, ${fmt.plural(head.open, "offre ouverte", "offres ouvertes")}`
+      : head.open ? `Rien à trancher, ${fmt.plural(head.open, "offre ouverte", "offres ouvertes")}` : "Aucune offre ouverte";
+    // Panneau ouvert, ses listes disent déjà les filtres : seul l'écart de
+    // compétence, qui n'en a pas, garde sa pastille.
+    const tags = filtering ? chips.filter((c) => c.key === "gap") : chips;
+    const clearFilters = () => { setFilters((f) => ({ ...NO_FILTER, sort: f.sort })); setQuery(""); setGap(null); };
+
+    // Deux cases au plus : les offres sorties de la liste sans être tranchées,
+    // puis ce que demandent les candidatures. Seule une relance à faire
+    // s'allume ; un vieux stock peut attendre.
+    const ages = z.late.map((o) => Number(o.seen_days_ago)), youngest = Math.min(...ages), oldest = Math.max(...ages);
+    // À côté de la liste, la fiche suit : la première candidature annoncée.
+    const showApps = () => {
+      const g = wide && groups.find((x) => x.key === (count.due ? "due" : count.stale ? "stale" : "going"));
+      if (g) open(g.list[0], "applications");
+      toggleApps(true);
+      focusOn("#jr-candidatures > summary", "start");
+    };
+    // Le Brief mène à ce qu'il annonce : « Candidatures sans nouvelle » les ouvre.
+    useEffect(() => {
+      try { localStorage.removeItem(FOCUS_KEY); } catch {}
+      if (wanted === "relance") showApps();
+    }, []);
+    // L'onglet ouvert fait foi pour le Brief et pour le voyant de la navigation.
+    useEffect(() => { if (window.Shell) window.Shell.setJobs(head.decide, count.stale); }, [head.decide, count.stale]);
+    const lamps = [
+      ages.length ? <Lamp key="late" tone="known" label={ages.length > 1 ? "Non tranchées" : "Non tranchée"} value={ages.length} note={youngest < oldest ? `de ${youngest} à ${oldest} jours` : V.dayWord(oldest)} onClick={toggleReview} /> : null,
+      count.due ? <Lamp key="due" tone="warn" label="À relancer" value={count.due} note={count.due > 1 ? "candidatures" : "candidature"} onClick={showApps} />
+        : query.trim() ? null
+        : count.stale ? <Lamp key="stale" tone="known" label={count.stale > 1 ? "Candidatures" : "Candidature"} value={count.stale} note="sans nouvelle" onClick={showApps} />
+        : count.inProgress ? <Lamp key="going" label="En cours" value={count.inProgress} note={count.inProgress > 1 ? "candidatures" : "candidature"} onClick={showApps} /> : null,
+    ].filter(Boolean);
+
+    // ── La liste ──
+    const nextRows = (zone) => <Rest className="jr-more" left={lists[zone].length - limits[zone]} by={40} fem onMore={() => setLimits((l) => ({ ...l, [zone]: l[zone] + 40 }))} />;
+    // « Nouvelle » distingue : si toutes le sont, l'en-tête l'a déjà dit.
+    const mixed = lists[home].some((o) => !fresh.has(o.id));
+    const strips = (zone, label) => (
+      <>
+        <Strips label={label}>
+          {lists[zone].slice(0, limits[zone]).map((o) => <OfferStrip key={o.id} offer={o} who={who} on={isOn(o)} fresh={mixed && fresh.has(o.id)} twin={twinOf(o)} leaving={zone === "decide"} onClick={() => open(o, zone)} />)}
+        </Strips>
+        {nextRows(zone)}
+      </>
+    );
+    const appRow = (o) => {
+      const outcome = V.OUTCOMES.find((x) => x.status === o.status);
+      return <OfferRow key={o.id} offer={o} current={isOn(o)} meta={words(who(o), V.applicationAgeLabel(o, nowMs))} trail={outcome ? outcome.label : null} onClick={() => open(o, "applications")} />;
+    };
+    const archiveRow = (o) => {
+      const fate = V.fateOf(o) || {};
+      return <OfferRow key={o.id} offer={o} dim current={isOn(o)} meta={words(who(o), fate.reason)} trail={fate.at ? fmt.dayShort(fate.at) : null} onClick={() => open(o, "archive")} />;
+    };
+    const triage = (
+      <>
+        {gap && gap.missed ? <Notice tone="bad" title="Offres incomplètes : la lecture a échoué" actions={<Btn size="sm" icon="refresh" onClick={() => fetchGap(gap.axe, [...gap.ids])}>Réessayer</Btn>} /> : null}
+        {/* Liste vide sans filtre : l'en-tête a déjà dit « Rien à trancher ». */}
+        {lists[home].length ? strips(home, z.filtered ? "Offres trouvées" : "Offres à trancher")
+          : z.filtered ? <Empty title={`Aucune offre ${withFilters}`} action={<Btn onClick={clearFilters}>{chips.length > 1 ? "Effacer les filtres" : "Effacer le filtre"}</Btn>} /> : null}
+        {lamps.length ? <Glass label="Ce qui attend" className="jr-dial"><Lamps cols={lamps.length}>{lamps}</Lamps></Glass> : null}
+        {!z.filtered && z.rest.length ? (
+          <Section title="Moins bien notées" count={z.rest.length}>
+            <List>{z.rest.slice(0, limits.list).map((o) => <OfferRow key={o.id} offer={o} current={isOn(o)} meta={words(who(o), amount(o), V.dayWord(o.seen_days_ago))} trail={V.twinWord(twinOf(o))} onClick={() => open(o, "list")} />)}</List>
+            {nextRows("list")}
+          </Section>
+        ) : null}
+        {lists.applications.length ? (
+          <Fold id="jr-candidatures" title="Tes candidatures" count={lists.applications.length} open={appsOpen} onToggle={toggleApps}
+            note={lists.applications.length < total ? `Sur ${total}, pour « ${query.trim()} ».` : words(...[[count.waiting, "en attente"], [count.interview, count.interview > 1 ? "entretiens" : "entretien"], [count.stale, "sans nouvelle"], [count.rejected, "refus"], [count.ghosted, "sans réponse"], [count.undated, "sans date"]].map(([n, what]) => n && `${n} ${what}`.replace(/ /g, "\u00a0")))}>
+            {groups.map((g) => (g.key === "undated"
+              ? <More key={g.key} summary={`${g.title}, ${g.list.length}`}><List>{g.list.map(appRow)}</List></More>
+              : (
+                <section key={g.key} className="jr-group">
+                  <div className="u-section-head">
+                    <div className="u-section-text"><h3 className="u-h3">{g.title} <span className="u-count">{g.list.length}</span></h3>{g.note ? <p className="u-note">{g.note}</p> : null}</div>
+                    {g.key === "stale" ? <Btn size="sm" onClick={() => setBatch("stale")}>Classer sans réponse</Btn> : null}
+                  </div>
+                  <List>{g.list.map(appRow)}</List>
+                </section>
+              )))}
+          </Fold>
+        ) : null}
+        {z.archive.length ? (
+          <Fold title="Archive" count={capped ? undefined : z.archive.length} open={archiveOpen} onToggle={setArchiveOpen}
+            note={capped ? `Les clôturées et les ${ARCHIVE_CAP} écartées les mieux notées, dernières décisions d'abord.` : "Écartées ou clôturées, dernières décisions d'abord."}>
+            <List>{z.archive.slice(0, limits.archive).map(archiveRow)}</List>
+            {nextRows("archive")}
+          </Fold>
+        ) : null}
+        <List className="jr-last"><Row title="Le radar" meta="Derniers scans, écarts de compétences, tes règles, bilan de campagne" trail={<Ico name="chevron_right" size={20} />} onClick={arm(showRadar)} /></List>
+      </>
+    );
+    const catchup = (
+      <Section className="jr-review" title="Non tranchées" count={z.late.length} note={z.late.length ? "Sorties de la liste sans décision." : null}
+        actions={<>{z.late.length ? <Btn size="sm" onClick={() => setBatch("late")}>Écarter en lot</Btn> : null}<Btn kind="bare" icon="x" label="Fermer la revue" onClick={toggleReview} /></>}>
+        {z.late.length ? strips("catchup", "Offres non tranchées") : <Empty title="Plus rien à revoir" action={<Btn onClick={toggleReview}>Revenir à la liste</Btn>} />}
+      </Section>
+    );
+
+    // ── La fiche ──
+    const radar = (
+      <Radar scan={scan} noScan={noScan} missed={late && V.scanLongLabel(health.expected)} nextScan={next ? `scan ${next}` : null} offers={offers} skillGap={jobs.skillGap} gap={gap} onGap={exploreGap} role={filters.catFilter} onRole={exploreRole}
+        camp={{ ...camp, open: campOpen }} onCampaign={toggleCampaign} onLoad={loadCampaign} draft={drafts.regles} onDraft={(...edit) => setDraft("regles", ...edit)} onHold={hold} />
+    );
+    const nextOffer = <Btn icon="chevron_right" label="Offre suivante" className="jr-next" disabled={!queue[rank + 1]} onClick={arm(() => step(1))} />;
+    const foot = offer ? (
+      <>
+        {said ? (
+          <div className={said.quiet ? "u-sr" : cx("jr-said", said.bad && "is-bad")} role={said.bad ? "alert" : "status"}>
+            <span>{said.id === offer.id ? V.capital(said.text) : named(said)}</span>{said.act ? <Btn size="sm" onClick={once(said.act.onClick)}>{said.act.label}</Btn> : null}
+          </div>
+        ) : null}
+        {V.isApplication(offer) ? (
+          <div className="jr-outcomes" role="group" aria-label="Issue de la candidature">
+            {V.OUTCOMES.map((x) => <Btn key={x.status} kind={offer.status === x.status ? "solid" : "quiet"} aria-pressed={offer.status === x.status} onClick={once(() => setOutcome(offer, x.status))}>{x.label}</Btn>)}
+          </div>
+        ) : settled ? (
+          <>
+            {closed ? <Btn kind="solid" className="jr-settle" onClick={once(() => reopenJob(offer))}>{offer.status === "archived" ? "Remettre à trancher" : "Rouvrir"}</Btn>
+              : <Btn kind="solid" className="jr-settle" title="Archivée sans avis : le radar n'en tire rien" onClick={once(() => dismiss(offer))}>Écarter le doublon</Btn>}
+            <Btn onClick={once(() => markApplied(offer))}>J'ai postulé</Btn>
+            {queue[rank + 1] ? nextOffer : null}
+          </>
+        ) : why !== undefined ? (
+          <WhyNot key={offer.id} free={why} onFree={(text) => setDraft(whyKey, text)} onReason={(code) => notForMe(offer, code, why)} onDead={() => deadLink(offer)} onCancel={() => setDraft(whyKey, undefined, ".jr-no")} />
         ) : (
-          <div className="jr-list">
-            {listOffers.map((o) => <JrOfferRow key={o.id} offer={o} {...cardHandlers} />)}
-          </div>
+          <>
+            <Btn kind="solid" onClick={once(() => markApplied(offer))}>J'ai postulé</Btn>
+            <Btn className="jr-no" aria-expanded={false} title="Raccourci : X" onClick={arm(() => askWhy(offer))}>Pas pour moi</Btn>
+            {nextOffer}
+          </>
         )}
-      </section>
+      </>
+    ) : null;
+    // Les offres à trancher, filtre ou pas : c'est à elles que le salaire se compare.
+    const deck = offers.filter((o) => V.inDecideWindow(o, windowDays) && !isDouble(o)).sort(V.byDecide);
+    const detail = page ? radar : offer ? (
+      <Offer offer={offer} zone={seat.zone} from={seat.from} nowMs={nowMs} who={who} twin={twinOf(offer)} sent={V.sentToSame(offers, offer)} ladder={V.payLadder(deck, offer, names)} drafts={drafts} setDraft={setDraft} onHold={hold}
+        go={{ read: readOffer, prep: prepOffer, close: closeJob, visit, back, showSent: () => focusOn("#jr-employeur .u-row-main", "center"), notApplied, saveNotes, copyFollowup, followupDone }} />
+    ) : null;
 
-      {/* ─── INSTRUMENTS ─── */}
-      <div className="jr-instruments">
-        <JrScanBlock recent={scan.recent} distribution={distribution} />
-        <JrSkillGap
-          rows={jobs && jobs.skillGap}
-          activeAxe={gapFilter ? gapFilter.axe : null}
-          onPick={pickGap}
-          onClear={clearGap}
-        />
-        <JrCalibrage />
-        <JrCampaign onOpen={() => jrTrack("jobs_action", { action: "campaign_open", job_id: "", value: "" })} />
-      </div>
+    return (
+      <>
+        <Split className="jr" detail={detail} foot={foot} itemKey={page ? "radar" : offer && offer.id} onClose={close}
+          title={page ? "Le radar" : passed ? <span className="jr-passed">{words(who(offer), V.titleOf(offer))}</span> : rank < 0 ? "Offre" : seat.zone === "decide" && isDouble(offer) ? "Doublon" : `${rank + 1} sur ${seat.zone === "decide" ? queue.filter((o) => !isDouble(o)).length : queue.length}, ${z.filtered && seat.zone === "list" ? withFilters : PLACE[seat.zone]}`}>
+          <Head title="Jobs" said={late ? ["jobs_radar_routine"] : undefined}
+            meta={<>{headline}{z.rest.length && chips.length > (filtering ? 0 : 1) ? <button type="button" className="u-link jr-clear" onClick={clearFilters}>Tout effacer</button> : null}<button type="button" className={cx("jr-scan", late && "is-late", !headline && "is-alone")} aria-current={page || undefined} title="Voir les derniers scans" onClick={arm(showRadar)}>{scanLine}<Ico name="chevron_right" size={14} /></button></>}
+            actions={<>
+              {offers.length ? <Btn icon="sliders" className="jr-filter" aria-expanded={filtering} aria-controls="jr-filtres" onClick={() => setFiltering((v) => !v)}>Filtrer{chips.length ? <> <span className="u-count">{chips.length}</span></> : null}</Btn> : null}
+              <Btn icon="refresh" label="Rafraîchir" busy={refreshing} onClick={refresh} />
+            </>} />
+          {filtering ? <Filters filters={filters} onFilter={(patch) => setFilters((f) => ({ ...f, ...patch }))} query={query} onQuery={setQuery} /> : null}
+          {tags.length ? <Chips label="Filtres actifs" className="jr-active">{tags.map((c) => <Chip key={c.key} on icon="x" aria-label={`Retirer le filtre ${c.text}`} onClick={c.clear}>{c.text}</Chip>)}</Chips> : null}
+          {!offers.length ? <Empty title="Le radar n'a encore rien ramené">Les offres arrivent après chaque scan, le lundi, le mercredi et le vendredi matin.</Empty> : reviewing ? catchup : triage}
+        </Split>
+        {batch ? <Batch key={batch} late={batch === "late"} items={batch === "late" ? z.late : apps.stale.filter(z.match)} who={who} nowMs={nowMs} onConfirm={(list) => bulk(list, batch === "late")} onClose={() => setBatch(null)} /> : null}
+        {manual ? <ManualCopy {...manual} onClose={() => setManual(null)} /> : null}
+      </>
+    );
+  }
 
-      {manualCopy && <JrCopyDialog title={manualCopy.title} text={manualCopy.text} onClose={() => setManualCopy(null)} />}
-      {toast && <JrToast message={toast.message} tone={toast.tone} action={toast.action} />}
-    </div>
-  );
-}
-
-// ─── Groupe de boutons segmentés ──────────────────────────
-function JrFilterGroup({ value, onChange, options, label }) {
-  return (
-    <div className="jr-filter-group" role="group" aria-label={label}>
-      {options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          className={`jr-filter-btn ${value === o.id ? "is-active" : ""}`}
-          aria-pressed={value === o.id}
-          onClick={() => onChange(o.id)}
-        >{o.label}</button>
-      ))}
-    </div>
-  );
-}
-
-function JrFilterBar({
-  decideCount, filteredCount, activeChips, resetAllFilters,
-  scoreFilter, setScoreFilter, catFilter, setCatFilter,
-  remoteFilter, setRemoteFilter, statusFilter, setStatusFilter,
-  freshFilter, setFreshFilter, query, setQuery, sort, setSort,
-}) {
-  const [expanded, setExpanded] = useStateJr(false);
-  return (
-    <div className="jr-filterbar">
-      <div className="jr-filterbar-row">
-        <span className="jr-fb-hot" title="Offres à décider, non filtré">🔥 {decideCount} à décider</span>
-        <div className="jr-fb-chips">
-          {activeChips.length === 0
-            ? <span className="jr-fb-empty">Aucun filtre actif</span>
-            : activeChips.map((c) => (
-                <span key={c.key} className={"jr-chip" + (c.fresh ? " jr-chip--fresh" : "")}>
-                  {c.label}
-                  <button type="button" className="jr-chip-x" onClick={c.clear} aria-label={`Retirer le filtre ${c.label}`}>×</button>
-                </span>
-              ))}
-        </div>
-        <span className="jr-fb-count">{filteredCount} offre{jrS(filteredCount)}</span>
-        <button
-          type="button"
-          className={"jr-fb-toggle" + (expanded ? " is-open" : "")}
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          aria-controls="jr-filterbar-panel"
-        >Filtres {expanded ? "▴" : "▾"}</button>
-      </div>
-      <div id="jr-filterbar-panel" className={"jr-filterbar-panel" + (expanded ? " is-open" : "")} hidden={!expanded}>
-        <div className="jr-filterbar-panel-inner">
-          <div className="jr-fb-line">
-            <div className="jr-search">
-              <Icon name="search" size={14} stroke={2} />
-              <input
-                className="jr-search-input"
-                placeholder="Titre, boîte, pitch…"
-                aria-label="Rechercher une offre"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            {activeChips.length > 0 && (
-              <button type="button" className="jr-fb-reset" onClick={resetAllFilters}>Tout réinitialiser</button>
-            )}
-          </div>
-          <div className="jr-fb-line">
-            <span className="jr-fb-label">Score</span>
-            <JrFilterGroup label="Score" value={scoreFilter} onChange={setScoreFilter} options={[
-              { id: "all", label: "Tous scores" }, { id: "hot", label: "Hot (≥7)" },
-              { id: "mid", label: "Mid (5-7)" }, { id: "low", label: "Low (<5)" },
-            ]} />
-          </div>
-          <div className="jr-fb-line">
-            <span className="jr-fb-label">Rôle</span>
-            <JrFilterGroup label="Rôle" value={catFilter} onChange={setCatFilter} options={[
-              { id: "all", label: "Tous rôles" },
-              ...JRV.ROLE_FAMILIES.map((f) => ({ id: f.id, label: f.label })),
-            ]} />
-          </div>
-          <div className="jr-fb-line">
-            <span className="jr-fb-label">Lieu</span>
-            <JrFilterGroup label="Lieu" value={remoteFilter} onChange={setRemoteFilter} options={[
-              { id: "all", label: "Tous lieux" }, { id: "remote", label: "Remote" },
-            ]} />
-            <span className="jr-fb-label jr-fb-label--gap">Repérée</span>
-            <JrFilterGroup label="Fraîcheur" value={freshFilter} onChange={setFreshFilter} options={[
-              { id: "all", label: "Tout" }, { id: "24h", label: "< 24h" }, { id: "7j", label: "< 7j" },
-            ]} />
-          </div>
-          <div className="jr-fb-line">
-            <span className="jr-fb-label">Statut</span>
-            <JrFilterGroup label="Statut" value={statusFilter} onChange={setStatusFilter} options={[
-              { id: "active", label: "Actives" }, { id: "new", label: "Nouvelles" },
-              { id: "closed", label: "Clôturées" }, { id: "all", label: "Tout" },
-            ]} />
-          </div>
-          <div className="jr-fb-line">
-            <span className="jr-fb-label">Tri</span>
-            <JrFilterGroup label="Tri" value={sort} onChange={setSort} options={[
-              { id: "score", label: "Score" }, { id: "recent", label: "Récence" },
-            ]} />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-window.PanelJobsRadar = PanelJobsRadar;
+  window.PanelJobsRadar = PanelJobsRadar;
+})();

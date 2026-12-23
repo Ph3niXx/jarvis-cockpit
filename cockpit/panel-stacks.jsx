@@ -1,667 +1,380 @@
-// ═══════════════════════════════════════════════════════════════
-// PANEL STACKS — Stacks & Limits
-// Vue synthétique : quotas + usage des 3 services (Gemini, Supabase, GitHub)
-// ═══════════════════════════════════════════════════════════════
+// cockpit/panel-stacks.jsx
+// Stacks et limites : est-ce qu'un quota gratuit va lâcher ?
+//
+// Deux bandes :
+// - instruments (tôle) : un service mesuré par ligne, le plus proche de sa
+//   limite en tête ; sa case ne s'allume que si un seuil est franchi. Dessous,
+//   trente jours d'appels à Gemini : des échecs sans refus ne sont pas une
+//   affaire de quota, la phrase le dit et mène à Santé ;
+// - fiche (papier) : le détail par service, sans redire les cases.
+//
+// Lecture : window.STACKS_DATA (cockpit/lib/data-loader.js) pour les limites et
+// les seuils, sa partie _raw pour les relevés. Une mesure absente s'écrit « – »
+// et se dit : jamais un zéro, jamais un « tout va bien ».
+(function () {
+  const { useState, useRef, useEffect } = React;
+  const { cx, fmt, toast, Page, Band, Glass, Head, Section, Btn, Ext, Lamp, Lines, Meter, Bars, Legend, Field, Notice, Sheet } = window.UI;
 
-const { useState: useStState, useMemo: useStMemo } = React;
+  const DAY = 86400000;
+  const RECENT_DAYS = 7;     // un plafond touché se rappelle encore une semaine
+  const SHOWN = 8;           // tables montrées ; toutes sur un grand écran
+  const NOT_SAVED = "Non enregistré : la base n'a pas répondu. Réessaie.";
 
-// ── Utils ───────────────────────────────────────────
-function stPct(used, limit) {
-  if (limit == null || typeof limit !== "number" || typeof used !== "number") return null;
-  return Math.min(999, (used / limit) * 100);
-}
-function stLevelFor(quota) {
-  const pct = stPct(quota.used, quota.limit);
-  if (pct == null) return "info";
-  if (quota.exceeded || pct >= 100) return "exceeded";
-  const crit = (quota.critical_above ?? 0.90) * 100;
-  const warn = (quota.warn_above ?? 0.75) * 100;
-  if (pct >= crit) return "critical";
-  if (pct >= warn) return "warn";
-  return "safe";
-}
-function stFmtNum(v) {
-  if (typeof v !== "number") return v;
-  if (v >= 1000) return v.toLocaleString("fr-FR");
-  if (v >= 10) return v.toFixed(0);
-  return v.toFixed(2).replace(/\.?0+$/, "");
-}
-
-// ── Modal réutilisable (remplace window.prompt/confirm) ──
-// fields: [{ key, label, type?: "text"|"checkbox", initial?, required?, hint?, placeholder?, inputMode?, validate?(v) }]
-function StModal({ title, subtitle, fields, onCancel, onSubmit, submitLabel = "Enregistrer" }) {
-  const firstInputRef = React.useRef(null);
-  const [values, setValues] = React.useState(() =>
-    Object.fromEntries(fields.map(f => [f.key, f.initial ?? (f.type === "checkbox" ? false : "")]))
-  );
-  const [errors, setErrors] = React.useState({});
-  const [submitting, setSubmitting] = React.useState(false);
-
-  const validate = () => {
-    const errs = {};
-    for (const f of fields) {
-      if (f.type === "checkbox") continue;
-      const v = String(values[f.key] ?? "").trim();
-      if (f.required && !v) errs[f.key] = "Requis";
-      else if (v && f.validate) {
-        const r = f.validate(v);
-        if (r) errs[f.key] = r;
-      }
-    }
-    setErrors(errs);
-    return Object.keys(errs).length === 0;
+  // Les plus grosses tables, en clair. Une table absente d'ici garde son nom.
+  const TABLES = {
+    news_articles: "Articles d'actualité", sport_articles: "Articles de sport", gaming_articles: "Articles de jeux vidéo",
+    anime_articles: "Articles d'anime", articles: "Articles de veille IA", memories_vectors: "Ancien assistant",
+    steam_games_snapshot: "Relevés Steam", jobs: "Offres d'emploi", creator_post_readings: "Relevés des publications",
+    creator_public_readings: "Relevés de la chaîne", strava_activities_raw: "Séances Strava", usage_events: "Journal d'usage",
   };
+  const isArticles = (table) => /(^|_)articles$/.test(table);
+  const tableName = (table) => TABLES[table] || table.charAt(0).toUpperCase() + table.slice(1).replace(/_/g, " ");
 
-  const handleSubmit = async () => {
-    if (submitting) return;
-    if (!validate()) return;
-    setSubmitting(true);
-    try {
-      await onSubmit(values);
-    } catch (e) {
-      setErrors({ _form: String(e?.message || e).slice(0, 160) });
-      setSubmitting(false);
-    }
-  };
+  // Un fait ne se coupe pas en fin de ligne : ses espaces sont insécables.
+  const { tie } = fmt;
+  const pctOf = (share) => tie(fmt.pct(share, share >= 0.1 || !share ? 0 : 1));
+  const rate = (v) => fmt.n(v, Number.isInteger(v) ? 0 : 1);
+  const mega = (bytes) => { const mb = bytes / 1048576; return fmt.n(mb, mb < 100 ? 1 : 0) + " Mo"; };
+  const levelOf = (share, quota) => (share >= (quota.critical_above || 0.9) ? "bad" : share >= (quota.warn_above || 0.75) ? "warn" : undefined);
 
-  // Latest-callback refs so the keydown listener never captures stale state.
-  const submitRef = React.useRef(handleSubmit);
-  submitRef.current = handleSubmit;
-  const cancelRef = React.useRef(onCancel);
-  cancelRef.current = onCancel;
+  // Le jour d'un plafond noté : « aujourd'hui », sinon « le 21 décembre ».
+  const today = () => new Date().toISOString().slice(0, 10);
+  const whenOf = (date) => (date === today() ? "aujourd'hui" : "le " + fmt.date(date));
+  const ageOf = (date) => Math.round((new Date(today()) - new Date(date)) / DAY);
 
-  React.useEffect(() => {
-    firstInputRef.current?.focus();
-    const onKey = (e) => {
-      if (e.key === "Escape") { e.preventDefault(); cancelRef.current?.(); }
-      else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault(); submitRef.current?.();
-      }
+  // ── Relevés ───────────────────────────────────────────────────────────
+  // Tout ce que l'onglet affiche, à partir du dernier chargement.
+  function read() {
+    const data = window.STACKS_DATA || {}, raw = data._raw || {};
+    const service = (id) => (data.services || []).find((s) => s.id === id) || {};
+    const quota = (s, type) => (s.quotas || []).find((q) => q.type === type && typeof q.limit === "number") || null;
+    const usage = raw.gemUsage && typeof raw.gemUsage === "object" ? raw.gemUsage : null;
+    const supabase = service("supabase"), gemini = service("gemini"), github = service("github");
+    const room = quota(supabase, "storage"), day = quota(gemini, "daily");
+    return {
+      supabase: { ...supabase, room, stats: room ? raw.dbStats : null },
+      gemini: { ...gemini, day, usage, minute: quota(gemini, "rate"), noted: gemini.manual_rate_limit || null },
+      github, at: raw.dbStats && raw.dbStats.generated_at,
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }
 
-  return (
-    <div className="st-modal-backdrop" onMouseDown={onCancel}>
-      <div
-        className="st-modal"
-        onMouseDown={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <div className="st-modal-head">
-          <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
-        </div>
-        <form
-          className="st-modal-body"
-          onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
-        >
-          {fields.map((f, i) => {
-            const isCheckbox = f.type === "checkbox";
-            const err = errors[f.key];
-            if (isCheckbox) {
-              return (
-                <label key={f.key} className="st-modal-field st-modal-field--toggle">
-                  <input
-                    ref={i === 0 ? firstInputRef : null}
-                    type="checkbox"
-                    checked={Boolean(values[f.key])}
-                    onChange={(e) => setValues(v => ({ ...v, [f.key]: e.target.checked }))}
-                  />
-                  <span>{f.label}</span>
-                  {f.hint && <small>{f.hint}</small>}
-                </label>
-              );
-            }
-            return (
-              <label key={f.key} className="st-modal-field">
-                <span>{f.label}{f.required && " *"}</span>
-                <input
-                  ref={i === 0 ? firstInputRef : null}
-                  type={f.type || "text"}
-                  value={values[f.key] ?? ""}
-                  onChange={(e) => setValues(v => ({ ...v, [f.key]: e.target.value }))}
-                  placeholder={f.placeholder}
-                  inputMode={f.inputMode}
-                  aria-invalid={err ? "true" : undefined}
-                />
-                {f.hint && !err && <small>{f.hint}</small>}
-                {err && <small className="is-error">{err}</small>}
-              </label>
-            );
-          })}
-          {errors._form && <p className="st-modal-formerror">{errors._form}</p>}
-          <button type="submit" hidden aria-hidden="true" />
-        </form>
-        <div className="st-modal-foot">
-          <button className="btn btn--ghost" type="button" onClick={onCancel} disabled={submitting}>
-            Annuler
-          </button>
-          <button className="btn btn--primary" type="button" onClick={handleSubmit} disabled={submitting}>
-            {submitting ? "Enregistrement…" : submitLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
+  // Une ligne d'instrument par service mesuré : { id, name, share, value, unit,
+  // tone, detail, news }. GitHub ne donne pas son usage : il reste sur la fiche.
+  function rowsOf({ supabase, gemini }) {
+    const rows = [];
+    const { room } = supabase;
+    if (room) {
+      const share = room.used / room.limit;
+      rows.push({ id: "supabase", name: "Supabase", quota: room, share, tone: levelOf(share, room), detail: `${fmt.n(room.used)} Mo sur ${fmt.n(room.limit)}`, news: `Supabase est à ${pctOf(share)} de sa limite` });
+    } else rows.push({ id: "supabase", name: "Supabase", tone: "known", unit: "non lu", detail: "Taille de la base non lue", missing: true });
 
-// ── Spark chart ─────────────────────────────────────
-function StChart({ series, unit, color }) {
-  // Pas de série (mesure indisponible) : pas de graphique plutôt qu'un plat à zéro.
-  if (!Array.isArray(series) || series.length === 0) return null;
-  const w = 900, h = 90;
-  const padL = 34, padR = 8, padT = 8, padB = 20;
-  const plotW = w - padL - padR, plotH = h - padT - padB;
-  const vals = series.map((d) => d.value);
-  const yMax = Math.max(...vals) * 1.1 || 1;
-  const x = (i) => padL + (i / (series.length - 1)) * plotW;
-  const y = (v) => padT + plotH - (v / yMax) * plotH;
+    // Un plafond noté à la main commande la case le jour même. Ensuite la mesure
+    // du jour la reprend, et un plafond touché se rappelle en détail.
+    const { day, usage, minute, noted } = gemini;
+    const refused = Number(usage && usage.today_rate_limits) || 0;
+    const pace = minute ? minute.used / minute.limit : null;
+    const age = noted && noted.observed_at ? ageOf(noted.observed_at) : null;
+    const base = { id: "gemini", name: "Gemini", more: noted && noted.hit && age > 0 && age <= RECENT_DAYS ? "Plafond par minute touché " + whenOf(noted.observed_at) : null };
+    if (refused) {
+      rows.push({ ...base, quota: day, share: 1, tone: "bad", value: fmt.n(refused), unit: "refus", detail: `Limite atteinte aujourd'hui, après ${tie(fmt.plural(day ? day.used : usage.today_calls, "appel"))}, remise à zéro ${tie("vers 9 h")}`, news: `Gemini a refusé ${fmt.plural(refused, "appel")} aujourd'hui`, refused });
+    } else if (age === 0 && (noted.hit || levelOf(pace, minute))) {
+      rows.push({ ...base, quota: minute, share: pace, tone: noted.hit ? "bad" : levelOf(pace, minute), unit: "par minute", detail: "Plafond par minute, noté aujourd'hui", news: noted.hit ? "Gemini a atteint son plafond par minute aujourd'hui" : `Gemini était à ${pctOf(pace)} de son plafond par minute aujourd'hui` });
+    } else if (day) {
+      const share = day.used / day.limit;
+      rows.push({ ...base, quota: day, share, tone: levelOf(share, day), detail: `${fmt.plural(day.used, "appel")} sur ${fmt.n(day.limit)} aujourd'hui`, news: `Gemini est à ${pctOf(share)} de sa limite du jour` });
+    } else rows.push({ ...base, tone: "known", unit: "non lu", detail: "Compteur d'appels non lu", missing: true });
+    return rows.sort((a, b) => (b.share ?? -1) - (a.share ?? -1));
+  }
 
-  const barW = Math.max(1, plotW / series.length - 1);
-  const avg = series.map((_, i) => {
-    const a = Math.max(0, i - 3);
-    const b = Math.min(series.length, i + 4);
-    const sl = series.slice(a, b).map((d) => d.value);
-    return sl.reduce((x, y) => x + y, 0) / sl.length;
-  });
-  const linePath = "M" + avg.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" L");
+  // La nouvelle : ce qui est allumé, sinon ce qui manque, sinon des appels qui
+  // échouent alors qu'aucun n'est refusé (`failing`), sinon que tout va bien.
+  // `told` : la coque dit déjà, juste dessous, ce qui n'a pas pu être lu.
+  function newsOf(rows, failing, told) {
+    const lit = rows.filter((r) => r.tone === "bad" || r.tone === "warn"), missing = rows.filter((r) => r.missing);
+    const also = failing && !rows.some((r) => r.refused) ? failing : null;
+    if (!lit.length && !missing.length && !also) return "Aucun quota proche de sa limite";
+    const main = lit.length ? lit.map((r) => r.news).join(", ") : told || !missing.length ? null : missing.map((r) => r.name).join(" et ") + " : mesure indisponible";
+    const text = [main, also].filter(Boolean).join(", ");
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
+  }
 
-  const todayVal = series[series.length - 1].value;
-  const total = vals.reduce((a, b) => a + b, 0);
+  // Trente jours d'appels. Un jour absent du compteur est un jour sans appel ;
+  // un refus est un échec, que la base le range avec les erreurs ou à part.
+  function daysOf(usage) {
+    const byDate = {};
+    (usage.series || []).forEach((d) => { byDate[d.date] = d; });
+    return Array.from({ length: 30 }, (_, i) => {
+      const date = new Date(Date.now() - (29 - i) * DAY).toISOString().slice(0, 10), d = byDate[date] || {};
+      const calls = Number(d.calls) || 0, refused = Number(d.rate_limits) || 0, failed = Math.min(calls, Math.max(Number(d.errors) || 0, refused));
+      return { date, calls, failed, refused, done: calls - failed, tokens: Number(d.tokens) || 0 };
+    });
+  }
+  const sum = (days, key) => days.reduce((s, d) => s + d[key], 0);
+  // Le dernier jour où il y a eu des appels, et combien il en est resté là :
+  // « 7 appels Gemini sur 8 », « ont échoué le 10 décembre ».
+  const lastOf = (days) => [...days].reverse().find((d) => d.calls) || null;
+  const countOf = (d) => tie(`${fmt.plural(d.failed, "appel")} Gemini sur ${fmt.n(d.calls)}`);
+  const theDay = (d) => "le " + fmt.date(d.date);
+  const pastOf = (days, d) => `${countOf(d)} ${d.failed > 1 ? "ont" : "a"} échoué ${d === days[days.length - 1] ? "aujourd'hui" : theDay(d)}`;
+  // Le mois échoue, et le dernier jour aussi : ce que la phrase d'état ajoute.
+  // Au présent si c'est d'hier ou d'aujourd'hui ; plus tard, les appels ont
+  // cessé, et c'est cela qu'il faut savoir.
+  const stopped = (days) => days.length - 1 - days.indexOf(lastOf(days)) > 1;
+  function failingOf(days) {
+    const last = lastOf(days);
+    if (!last || last.failed / last.calls < 0.5 || sum(days, "failed") / sum(days, "calls") < 0.5) return null;
+    return stopped(days) ? "aucun appel à Gemini depuis " + theDay(last) : `${countOf(last)} ${last.failed > 1 ? "échouent" : "échoue"}`;
+  }
+  // Le titre dit la conclusion : le mois s'il échoue, sinon le dernier jour où il
+  // y a eu des appels.
+  // `touched` : une limite notée à la main, que le compteur n'a pas vue.
+  function conclusionOf(days, touched) {
+    const last = lastOf(days), failing = failingOf(days), failed = sum(days, "failed"), refused = sum(days, "refused");
+    if (!last) return "Aucun appel à Gemini en 30 jours";
+    if (failing && stopped(days)) return pastOf(days, last) + ", " + tie("aucun appel depuis");
+    const month = failing && `${countOf({ failed, calls: sum(days, "calls") })} en échec en 30 jours`;
+    if (failing) return touched && !refused ? month : `${month}, ${tie(`${refused ? fmt.n(refused) : "aucun"} refus de quota`)}`;
+    if (last.failed) return pastOf(days, last);
+    return failed ? `Gemini : ${fmt.plural(failed, "appel")} en échec en 30 jours` : "Gemini : aucun échec en 30 jours";
+  }
 
-  return (
-    <div className="st-chart">
-      <div className="st-chart-head">
-        <span className="st-chart-title">Usage · 30 derniers jours</span>
-        <span className="st-chart-val"><strong>{stFmtNum(todayVal)}</strong>{unit}</span>
-      </div>
-      <svg className="st-chart-svg" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" style={{ color }}>
-        <line className="st-chart-axis" x1={padL} x2={w - padR} y1={h - padB} y2={h - padB} />
-        {series.map((d, i) => (
-          <rect key={i} className="st-chart-bar"
-            x={x(i) - barW / 2}
-            y={y(d.value)}
-            width={barW}
-            height={Math.max(0, (h - padB) - y(d.value))} />
-        ))}
-        <path d={linePath} className="st-chart-line" stroke={color} />
-        <text className="st-chart-label" x={padL - 6} y={y(yMax) + 3} textAnchor="end">{stFmtNum(yMax)}</text>
-        <text className="st-chart-label" x={padL - 6} y={h - padB + 3} textAnchor="end">0</text>
-        <text className="st-chart-label" x={padL} y={h - 5}>il y a 30j</text>
-        <text className="st-chart-label" x={w - padR} y={h - 5} textAnchor="end">auj.</text>
-      </svg>
-    </div>
-  );
-}
+  // ── Instruments ───────────────────────────────────────────────────────
+  // Jauge de 0 à 100 % : la plage ambre puis la rouge sont celles où la case
+  // s'allume.
+  function Gauge({ share, quota, tone }) {
+    const zone = { "--warn-at": (quota.warn_above || 0.75) * 100 + "%", "--bad-at": (quota.critical_above || 0.9) * 100 + "%" };
+    const lit = tone === "bad" || tone === "warn";
+    return <span className={cx("st-gauge", lit && "is-lit", share > 0 && "is-used")} style={zone}><Meter value={share} tone={lit ? tone : undefined} label={pctOf(share) + " de la limite"} /></span>;
+  }
 
-// ── Quota row ───────────────────────────────────────
-function StQuota({ q }) {
-  const level = stLevelFor(q);
-  const pct = stPct(q.used, q.limit);
-  const pctTxt = pct != null ? `${pct.toFixed(0)}%` : null;
-  const pctClass = level === "critical" || level === "exceeded" ? "is-critical"
-    : level === "warn" ? "is-warn" : "";
-
-  return (
-    <div className={`st-quota ${q.type === "info" ? "is-info" : ""}`}>
-      <div className="st-quota-head">
-        <div className="st-quota-label">{q.label}</div>
-        <div className="st-quota-values">
-          <strong>{q.raw_used || stFmtNum(q.used)}</strong>
-          {q.limit != null ? (
-            <> / {typeof q.limit === "number" ? stFmtNum(q.limit) : q.limit} {q.unit}</>
-          ) : (
-            <> {q.unit}</>
-          )}
-          {pctTxt && <span className={`st-qpct ${pctClass}`}>{pctTxt}</span>}
-        </div>
-      </div>
-      {q.type !== "info" && pct != null && (
-        <div className="st-quota-bar">
-          <div className={`st-quota-fill is-${level === "exceeded" ? "exceeded" : level}`}
-            style={{ width: Math.min(100, pct) + "%" }} />
-        </div>
-      )}
-      {q.reset && (
-        <div className="st-quota-foot">
-          <span>reset · {q.reset}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Upsert d'une clé user_profile (relevé manuel du rate limit Gemini).
-async function stUpsertProfile(key, value) {
-  const url = window.SUPABASE_URL + "/rest/v1/user_profile?on_conflict=key";
-  const body = [{ key, value, updated_at: new Date().toISOString() }];
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { ...window.sb.headers, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=representation" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error("upsert " + res.status);
-  return res.json();
-}
-
-// Refresh user_profile rows + reload stacks panel after a manual edit.
-async function stReloadAfterEdit() {
-  if (!window.cockpitDataLoader) return;
-  window.cockpitDataLoader.invalidateCache("user_profile");
-  const fresh = await window.sb.query("user_profile", "order=key");
-  if (window.__COCKPIT_RAW) window.__COCKPIT_RAW.profileRows = fresh;
-  window.cockpitDataLoader.invalidateCache("stacks_");
-  await window.cockpitDataLoader.loadPanel("stacks");
-}
-
-// ── Service block ───────────────────────────────────
-function StServiceBlock({ s, onEdit }) {
-  // « unknown » : la mesure a échoué. Dire « tout va bien » sur une mesure
-  // absente était le défaut corrigé le 2026-11-24.
-  const statusLabel = { safe: "tout va bien", warn: "attention", critical: "critique",
-                        unknown: "mesure indisponible" }[s.status];
-
-  return (
-    <div className="st-service">
-      <div className="st-service-head">
-        <div className="st-service-logo" style={{ background: s.color, color: "#fff" }}>
-          {s.service[0]}
-        </div>
-        <h3 className="st-service-name">{s.service}</h3>
-        <div className="st-service-provider">{s.provider}</div>
-        <div className={`st-service-plan is-${s.type}`}>{s.plan}</div>
-        <div className={`st-service-status is-${s.status}`}>
-          <span className="st-status-dot" />
-          {statusLabel}
-        </div>
-        <div className="st-service-last">Dernière utilisation · {s.last_used}</div>
-        {s.manual_rate_limit?.observed_at && (
-          <div className="st-service-last">Relevé rate limit · {s.manual_rate_limit.observed_at}</div>
-        )}
-        {s.console_url && (
-          <a className="st-service-console" href={s.console_url} target="_blank" rel="noreferrer">
-            Ouvrir console ↗
-          </a>
-        )}
-        {s.id === "gemini" && (
-          <button className="st-service-edit" onClick={() => onEdit && onEdit(s.id)}>
-            Mettre à jour le rate limit
-          </button>
-        )}
-      </div>
-
-      <div className="st-body">
-        {/* Alertes propres au service */}
-        {s.alerts && s.alerts.length > 0 && (
-          <div className="st-alerts" style={{ marginTop: 0, marginBottom: 20 }}>
-            {s.alerts.map((a, i) => (
-              <div key={i} className="st-alert-row">
-                <span className={`st-alert-tag is-${a.level}`}>{a.level}</span>
-                <span>{a.text}</span>
+  function Dials({ rows, at }) {
+    return (
+      <Glass label="Quotas" className="st-quotas">
+        <ul className="st-rows">
+          {rows.map((r) => (
+            <li key={r.id} className="st-row">
+              <Lamp tone={r.tone} value={r.value || (r.share === undefined ? null : pctOf(r.share))} unit={r.unit || "utilisé"} />
+              <div className="st-row-text">
+                <strong>{r.name}</strong>
+                <span>{r.detail}</span>
+                {r.more ? <span>{r.more}</span> : null}
+                {r.share === undefined ? null : <Gauge share={r.share} quota={r.quota || {}} tone={r.tone} />}
               </div>
-            ))}
-          </div>
-        )}
+            </li>
+          ))}
+        </ul>
+        <p className="st-foot" role="status">{at ? "Lu à " + fmt.time(at) : null}</p>
+      </Glass>
+    );
+  }
 
-        {/* Quotas */}
-        <div className="st-section">
-          <div className="st-section-label">Quotas & limites</div>
-          <div className="st-quotas">
-            {s.quotas.map((q, i) => <StQuota key={i} q={q} />)}
-          </div>
+  // L'enregistreur : trente jours d'appels, réussis et en échec.
+  const ticksOf = (days) => [0, 10, 20, 29].map((i) => ({ at: i, label: i === 29 ? "auj." : fmt.dayShort(days[i].date) }));
+  const soFar = (i) => (i === 29 ? "jusqu'ici" : undefined);
+  function Recorder({ days, touched, onSante }) {
+    const data = days.map((d, i) => ({
+      key: d.date, label: fmt.day(d.date), note: soFar(i),
+      parts: [{ series: "tx", value: d.done, label: "réussis" }, { series: "st-failed", value: d.failed, label: "en échec" }],
+    }));
+    return (
+      <Glass className="is-roomy st-recorder" label="Appels à Gemini">
+        <h2>{conclusionOf(days, touched)}</h2>
+        <Bars data={data} height={104} ticks={ticksOf(days)} label="Appels par jour, sur 30 jours" />
+        <div className="st-foot">
+          <Legend items={[{ label: "Réussis", series: "tx", value: fmt.n(sum(days, "done")) }, { label: "En échec", series: "st-failed", value: fmt.n(sum(days, "failed")) }]} />
+          {onSante ? <Btn size="sm" onClick={onSante}>Voir dans Santé</Btn> : null}
         </div>
+      </Glass>
+    );
+  }
 
-        {/* Breakdown */}
-        {s.breakdown && s.breakdown.length > 0 && (
-          <div className="st-section">
-            <div className="st-section-label">Répartition</div>
-            <table className="st-bd-table">
-              <tbody>
-                {s.breakdown.map((row, i) => (
-                  <tr key={i}>
-                    <td className="is-label">
-                      {row.label}
-                      {row.note && <div className={`st-bd-note ${row.note.includes("over") || row.note.includes("fallback") ? "is-warn" : ""}`}>{row.note}</div>}
-                    </td>
-                    {row.calls != null && <td className="is-num">{stFmtNum(row.calls)} calls</td>}
-                    {row.minutes != null && <td className="is-num">{stFmtNum(row.minutes)} min</td>}
-                    {row.copilot_suggestions != null && <td className="is-num">{stFmtNum(row.copilot_suggestions)} suggestions</td>}
-                    {row.size_mb != null && <td className="is-num">{row.size_mb} MB</td>}
-                    {row.rows != null && <td className="is-num">{row.rows} rows</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+  // ── Fiche ─────────────────────────────────────────────────────────────
+  function Console({ service, name }) {
+    if (!service.console_url) return null;
+    return <Ext href={service.console_url} className="u-btn is-quiet is-sm" aria-label={`Console ${name}, nouvel onglet`}><span className="u-btn-text">Console</span><Icon name="external" size={16} /></Ext>;
+  }
+
+  function SupabaseDetail({ service }) {
+    const { stats, room } = service;
+    const tables = (stats && stats.top_tables) || [], total = stats ? Number(stats.db_size_bytes) : 0;
+    const bytes = (t) => Number(t.size_bytes) || 0, size = (list) => list.reduce((s, t) => s + bytes(t), 0);
+    const share = total ? size(tables.filter((t) => isArticles(t.table_name))) / total : 0;
+    // La piste entière, c'est toute la base ; « Tout le reste » suit la même règle.
+    const row = (key, name, weight, lines, className) => (
+      <li key={key} className={className}>
+        <span>{name}</span><i style={{ "--p": total ? weight / total : 0 }} /><small>{lines ? tie(fmt.plural(lines, "ligne")) : null}</small><b>{mega(weight)}</b>
+      </li>
+    );
+    const rest = (from, className) => row("reste-" + from, "Tout le reste", Math.max(0, total - size(tables.slice(0, from))), 0, className);
+    return (
+      <Section title="Supabase" className="st-supabase" note={room ? `${fmt.n(room.limit)} Mo gratuits` : "Base de données"} actions={<Console service={service} name="Supabase" />}>
+        {tables.length ? (
+          <>
+            <h3 className="u-h3">{share >= 0.4 ? `Les articles de veille occupent ${pctOf(share)} de la base` : "Ce qui prend de la place"}</h3>
+            <ul className="st-tables">
+              {tables.map((t, i) => row(t.table_name, tableName(t.table_name), bytes(t), Number(t.estimated_rows) || 0, cx(isArticles(t.table_name) && "is-strong", i >= SHOWN && "is-more")))}
+              {rest(SHOWN, "is-rest")}
+              {tables.length > SHOWN ? rest(tables.length, "is-more") : null}
+            </ul>
+          </>
+        ) : null}
+      </Section>
+    );
+  }
+
+  // `unknown` : le profil, où le plafond est noté, n'a pas pu être lu.
+  function GeminiDetail({ service, days, unknown, onNote }) {
+    const { usage, day, minute, noted } = service;
+    // Le compteur et la main : le dernier refus est le plus récent des deux.
+    const hits = [usage && usage.last_rate_limit_at, noted && noted.hit && noted.observed_at].filter(Boolean).sort((a, b) => new Date(b) - new Date(a));
+    // Le plafond noté reste ici avec sa date, sans couleur d'alarme : c'est la
+    // case du service qui s'allume, une seule fois. Google ne publie plus la
+    // limite du jour de l'offre gratuite : celle du chargeur est la dernière connue.
+    return (
+      <Section title="Gemini" note={day ? `${fmt.n(day.limit)} appels gratuits par jour, ${tie("dernière limite")} connue` : "Offre gratuite"} actions={<Console service={service} name="Gemini" />}>
+        {usage ? <Lines items={[{ key: "jetons", label: "Jetons en 30 jours", value: fmt.n(usage.total_tokens) }]} /> : null}
+        {days && sum(days, "tokens") ? <Bars className="st-tokens" data={days.map((d, i) => ({ key: d.date, label: fmt.day(d.date), note: soFar(i), value: d.tokens }))} series="st-quiet" height={76} ticks={ticksOf(days)} label="Jetons par jour, sur 30 jours" /> : null}
+        <Lines items={[
+          usage || hits.length ? { key: "refus", label: "Dernier refus", value: hits.length ? fmt.date(hits[0]) : "aucun" } : null,
+          { key: "minute", label: "Plafond par minute", value: minute ? `${rate(minute.used)} sur ${rate(minute.limit)}` : unknown ? "pas lu" : "pas noté" },
+        ]} />
+        {minute ? <Gauge share={minute.used / minute.limit} quota={minute} /> : null}
+        {noted ? <p className="u-note">{[noted.model_limited, noted.observed_at ? "noté " + whenOf(noted.observed_at) : null, noted.hit ? "limite atteinte" + (noted.observed_at === today() ? "" : " ce jour-là") : null].filter(Boolean).join(", ")}</p> : null}
+        {unknown ? null : <Btn icon="edit" onClick={onNote}>Noter un plafond</Btn>}
+      </Section>
+    );
+  }
+
+  // ── Plafond constaté ──────────────────────────────────────────────────
+  // Google ne donne pas la cadence par minute hors de sa console : elle se
+  // recopie ici. Une seule requête, donc tout s'enregistre ou rien.
+  async function saveReading({ hit, model, peak, limit }) {
+    const updated_at = new Date().toISOString();
+    const row = (key, value) => ({ key: "stacks.gemini_" + key, value, updated_at });
+    await window.sb.write("POST", "user_profile?on_conflict=key", [
+      row("rate_limit_hit", hit ? "true" : "false"), row("peak_rpm", String(peak)), row("peak_rpm_limit", String(limit)),
+      row("model_limited", model), row("observed_at", updated_at.slice(0, 10)),
+    ], "resolution=merge-duplicates");
+  }
+  const numberOf = (text) => (text.trim() ? Number(text.trim().replace(",", ".")) : NaN);
+  // Ce qui manque à la saisie, champ par champ. Zéro n'est pas une cadence :
+  // buildStacks ne le retiendrait pas.
+  function faultsOf({ model, peak, limit }) {
+    const found = {}, ask = "Écris un nombre plus grand que zéro.";
+    if (!model.trim()) found.model = "Écris le nom du modèle.";
+    if (!(numberOf(peak) > 0)) found.peak = ask;
+    if (!(numberOf(limit) > 0)) found.limit = ask;
+    return found;
+  }
+
+  function ReadingSheet({ noted, onClose, onSaved }) {
+    // Le modèle et sa limite reviennent d'un relevé à l'autre ; la mesure, elle,
+    // ne se reprend que pour corriger celle du jour.
+    const [start] = useState(() => {
+      const last = noted || {}, fix = last.observed_at === today(), text = (v) => (Number.isFinite(v) ? String(v).replace(".", ",") : "");
+      return {
+        model: last.model_limited || "Gemini 2.5 Flash Lite", limit: text(last.peak_rpm_limit) || "10",
+        peak: fix ? text(last.peak_rpm) : "", hit: fix && !!last.hit,
+      };
+    });
+    const [form, setForm] = useState(start);
+    const [errors, setErrors] = useState({});
+    const [busy, setBusy] = useState(false);
+    const sheet = useRef(null);
+    // Le premier champ refusé prend le focus.
+    useEffect(() => { const el = sheet.current.querySelector("[aria-invalid]"); if (el) el.focus(); }, [errors]);
+    const put = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+    const leave = async () => {
+      const dirty = Object.keys(form).some((k) => form[k] !== start[k]);
+      if (!dirty || (await window.cockpitConfirm("Fermer sans enregistrer ?", { confirmLabel: "Fermer", cancelLabel: "Continuer" }))) onClose();
+    };
+    const submit = async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const found = faultsOf(form);
+      setErrors(found);
+      if (Object.keys(found).length) return;
+      setBusy(true);
+      try { await saveReading({ hit: form.hit, model: form.model.trim(), peak: numberOf(form.peak), limit: numberOf(form.limit) }); await onSaved(); } catch { setErrors({ base: true }); setBusy(false); }
+    };
+    return (
+      <Sheet open onClose={leave} on="paper" title="Noter un plafond"
+        actions={<Btn kind="solid" type="submit" form="st-reading" busy={busy}>Enregistrer</Btn>}>
+        <form ref={sheet} id="st-reading" className="st-form" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit(e); }}>
+          {errors.base ? <Notice tone="bad" title={NOT_SAVED} /> : null}
+          <p className="u-note">La cadence par minute ne se lit que dans la console de Google.</p>
+          <label className="u-check"><input type="checkbox" checked={form.hit} onChange={(e) => put("hit", e.target.checked)} />La limite est atteinte aujourd'hui</label>
+          <Field label="Modèle" error={errors.model}><input data-autofocus className="u-input" value={form.model} onChange={(e) => put("model", e.target.value)} autoComplete="off" /></Field>
+          <div className="st-pair">
+            <Field label="Appels par minute" error={errors.peak}><input className="u-input" inputMode="decimal" value={form.peak} onChange={(e) => put("peak", e.target.value)} autoComplete="off" /></Field>
+            <Field label="Limite par minute" error={errors.limit}><input className="u-input" inputMode="decimal" value={form.limit} onChange={(e) => put("limit", e.target.value)} autoComplete="off" /></Field>
           </div>
-        )}
+        </form>
+      </Sheet>
+    );
+  }
 
-        {/* Rate limits */}
-        {s.rate_limits && Object.keys(s.rate_limits).length > 0 && (
-          <div className="st-section">
-            <div className="st-section-label">Rate limits instantanés</div>
-            <div className="st-rate">
-              {Object.entries(s.rate_limits).map(([k, v]) => {
-                const p = (v.used / v.limit) * 100;
-                return (
-                  <div className="st-rate-item" key={k}>
-                    <div className="st-rate-label">{k.replace(/_/g, " ")}</div>
-                    <div className="st-rate-val">
-                      <strong>{stFmtNum(v.used)}</strong> <span>/ {stFmtNum(v.limit)} ({p.toFixed(0)}%)</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+  // ── L'onglet ──────────────────────────────────────────────────────────
+  function PanelStacks({ onNavigate }) {
+    const [busy, setBusy] = useState(false);
+    const [noting, setNoting] = useState(false);
+    const [, redraw] = useState(0);
+    const now = read(), rows = rowsOf(now), { usage, noted } = now.gemini;
+    const days = usage ? daysOf(usage) : null, failing = days ? failingOf(days) : null;
+    const touched = !!noted && noted.hit && ageOf(noted.observed_at) < 30;
+    const loader = window.cockpitDataLoader, told = loader.unread("stacks").length > 0;
 
-        {/* Série 30j, seulement si elle existe */}
-        {Array.isArray(s.series_30d) && s.series_30d.length > 0 && (
-          <div className="st-section">
-            <div className="st-section-label">Tendance</div>
-            <StChart series={s.series_30d} unit={" " + s.series_unit} color={s.color} />
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ── Renvoi vers Santé ────────────────────────
-// La liste complète des pipelines vivait ici. Elle vit maintenant dans son
-// onglet, groupe Coulisses : deux surfaces qui disent la même chose finissent
-// par se contredire, et Stacks & Limits parle d'argent et de quotas.
-function StHealthLink({ onNavigate }) {
-  const rows = (window.COCKPIT_DATA && window.COCKPIT_DATA.pipeline_health) || [];
-  if (!rows.length) return null;
-  // Mêmes comptes que l'onglet Santé (sante-view.js) : une brique en pause ou
-  // un run rouge à données fraîches n'est ni « au vert » ni « dégradé ».
-  const sv = window.santeView;
-  const v = sv ? sv.globalVerdict(rows, Date.now())
-               : { degraded: rows.filter(r => r.status === "failing" || r.status === "stale").length,
-                   redRuns: 0, paused: 0, watched: rows.length };
-  const extras = [];
-  if (v.redRuns) extras.push(`${v.redRuns} run${v.redRuns > 1 ? "s" : ""} en échec, données à jour`);
-  if (v.paused) extras.push(`${v.paused} en pause`);
-  const tail = extras.length ? ` · ${extras.join(" · ")}` : "";
-  return (
-    <button className="st-health-link" onClick={() => onNavigate && onNavigate("sante")}>
-      <Icon name="plug" size={14} stroke={1.75} />
-      <span>
-        {v.degraded === 0
-          ? (extras.length
-              ? `Aucune source figée sur ${v.watched}${tail}`
-              : `Les ${v.watched} sources du cockpit sont au vert`)
-          : `${v.degraded} source${v.degraded > 1 ? "s" : ""} dégradée${v.degraded > 1 ? "s" : ""} sur ${v.watched}${tail}`}
-      </span>
-      <span className="st-health-link-cta">voir Santé</span>
-      <Icon name="arrow_right" size={13} stroke={2} />
-    </button>
-  );
-}
-
-// ── Main panel ──────────────────────────────────────
-function PanelStacks({ data, onNavigate }) {
-  const stacks = window.STACKS_DATA;
-  const [typeFilter, setTypeFilter] = useStState("all");
-  const [statusFilter, setStatusFilter] = useStState("all");
-  const [refreshing, setRefreshing] = useStState(false);
-  const [refreshedAt, setRefreshedAt] = useStState(null);
-  // Modal piloté par PanelStacks (cf. StModal défini en haut du fichier).
-  // shape: null | { kind: "gemini-rate-limit", initial: {...} }
-  const [modalState, setModalState] = useStState(null);
-  // Toast inline (remplace window.alert sur erreur).
-  const [toast, setToast] = useStState(null);
-  const toastTimerRef = React.useRef(null);
-
-  const showError = (message) => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToast({ message: String(message || "Erreur inconnue"), tone: "error" });
-    toastTimerRef.current = setTimeout(() => setToast(null), 3600);
-  };
-
-  async function handleRefresh() {
-    if (refreshing) return;
-    const loader = window.cockpitDataLoader;
-    if (!loader) return;
-    setRefreshing(true);
-    try {
-      loader.invalidateCache("stacks_");
-      loader.invalidateCache("articles_today");
+    // Le chargeur réécrit window.STACKS_DATA sur place et rend vide ce qu'il n'a
+    // pas pu lire : le relevé précédent reste alors à l'écran, et ce qui manque
+    // encore après une relecture se dit.
+    async function reload() {
+      const data = window.STACKS_DATA;
+      const before = { ...data }, had = before._raw || {};
       await loader.loadPanel("stacks");
-      setRefreshedAt(new Date());
-    } finally {
-      setRefreshing(false);
+      const missing = ["dbStats", "gemUsage"].filter((key) => !(data._raw || {})[key]);
+      if (missing.some((key) => had[key])) Object.assign(data, before);
+      redraw((n) => n + 1);
+      if (missing.length) throw new Error("relevé incomplet");
     }
-  }
-
-  function openGeminiRateLimitModal() {
-    const cur = (window.STACKS_DATA?.services?.find(x => x.id === "gemini")?.manual_rate_limit) || {};
-    setModalState({
-      kind: "gemini-rate-limit",
-      initial: {
-        hit: Boolean(cur.hit),
-        model: cur.model_limited || "Gemini 2.5 Flash Lite",
-        peak: cur.peak_rpm != null ? String(cur.peak_rpm) : "11",
-        limit: cur.peak_rpm_limit != null ? String(cur.peak_rpm_limit) : "10",
-      },
-    });
-  }
-
-  async function handleSubmitGeminiRateLimit(values) {
-    const today = new Date().toISOString().slice(0, 10);
-    await Promise.all([
-      stUpsertProfile("stacks.gemini_rate_limit_hit", values.hit ? "true" : "false"),
-      stUpsertProfile("stacks.gemini_peak_rpm", String(Number(values.peak))),
-      stUpsertProfile("stacks.gemini_peak_rpm_limit", String(Number(values.limit))),
-      stUpsertProfile("stacks.gemini_model_limited", String(values.model || "").trim()),
-      stUpsertProfile("stacks.gemini_observed_at", today),
-    ]);
-    setModalState(null);
-    await stReloadAfterEdit();
-    setRefreshedAt(new Date());
-  }
-
-  function handleEdit(serviceId) {
-    try {
-      if (serviceId === "gemini") openGeminiRateLimitModal();
-    } catch (e) {
-      console.error("[stacks] open modal failed:", e);
-      showError("Impossible d'ouvrir l'éditeur · " + (e.message || "inconnu"));
+    // La plupart des appels sont ceux de la veille IA : Santé s'ouvre sur sa fiche.
+    function toHealth() {
+      try { localStorage.setItem("sante-open", JSON.stringify("daily_digest")); } catch {}
+      onNavigate("sante");
     }
+    async function refresh() {
+      if (busy) return;
+      setBusy(true);
+      try { await reload(); } catch { toast("Pas de nouvelle lecture : la base n'a pas répondu.", { kind: "error" }); }
+      setBusy(false);
+    }
+    // Les limites notées passent par le profil, que le chargeur garde en mémoire.
+    async function afterNote() {
+      setNoting(false);
+      toast("Plafond enregistré");
+      try {
+        loader.invalidateCache("user_profile");
+        await reload();
+      } catch { toast("Plafond enregistré, mais l'écran n'a pas pu se mettre à jour.", { kind: "error" }); }
+    }
+
+    return (
+      <Page className="is-split st">
+        <Band>
+          <Head title="Stacks et limites" meta={newsOf(rows, failing, told)} actions={told ? null : <Btn icon="refresh" label="Rafraîchir" busy={busy} onClick={refresh} />} />
+          <div className="st-dials">
+            <Dials rows={rows} at={now.at} />
+            {days ? <Recorder days={days} touched={touched} onSante={failing ? toHealth : null} /> : null}
+          </div>
+        </Band>
+        <Band on="paper" className="st-read">
+          <SupabaseDetail service={now.supabase} />
+          <GeminiDetail service={now.gemini} days={days} unknown={loader.unread("stacks").includes("ton profil")} onNote={() => setNoting(true)} />
+          <Section title="GitHub" note={"Gratuit pour un dépôt public\u00a0; son usage ne se lit que dans la console."} actions={<Console service={now.github} name="GitHub" />} />
+        </Band>
+        {noting ? <ReadingSheet noted={noted} onClose={() => setNoting(false)} onSaved={afterNote} /> : null}
+      </Page>
+    );
   }
 
-  const filtered = useStMemo(() => {
-    return stacks.services.filter((s) => {
-      if (typeFilter !== "all" && s.type !== typeFilter) return false;
-      if (statusFilter !== "all" && s.status !== statusFilter) return false;
-      return true;
-    });
-  }, [typeFilter, statusFilter, stacks.services]);
-
-  const allAlerts = useStMemo(() => {
-    const out = [];
-    stacks.services.forEach((s) => {
-      (s.alerts || []).forEach((a) => {
-        if (a.level === "critical" || a.level === "warn")
-          out.push({ ...a, service: s.service });
-      });
-    });
-    return out.sort((a, b) => (a.level === "critical" ? -1 : 1));
-  }, [stacks.services]);
-
-  const t = stacks.totals;
-
-  return (
-    <div className="st-wrap">
-      {/* HERO */}
-      <section className="st-hero">
-        <div>
-          <div className="st-hero-eyebrow">
-            {t.critical_count > 0 && <span className="st-dot" />}
-            Stacks & Limits · {stacks.services.length} services suivis
-            <button
-              className="st-refresh-btn"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              title={refreshedAt ? `Dernier refresh ${refreshedAt.toLocaleTimeString("fr-FR")}` : "Rafraîchir les données"}>
-              {refreshing ? "sync…" : "↻ refresh"}
-            </button>
-          </div>
-          <h1 className="st-hero-title">
-            {t.critical_count > 0 ? (
-              <><em>{t.critical_count} service{t.critical_count > 1 ? "s" : ""}</em> en zone rouge,<br />{t.warn_count} à surveiller.</>
-            ) : t.warn_count > 0 ? (
-              <><em>{t.warn_count} service{t.warn_count > 1 ? "s" : ""}</em> proche{t.warn_count > 1 ? "s" : ""} du plafond.</>
-            ) : t.unknown_count > 0 ? (
-              // Une mesure absente n'est pas un vert : on ne dit pas « tout va bien ».
-              <>Mesure incomplète : <em>{t.unknown_count} service{t.unknown_count > 1 ? "s" : ""}</em> sans relevé.</>
-            ) : (
-              <>Toutes les stacks dans le vert.</>
-            )}
-          </h1>
-          {stacks.hero_sub && <p className="st-hero-sub">{stacks.hero_sub}</p>}
-        </div>
-
-        <div className="st-hero-kpis">
-          <div className="st-kpi">
-            <div className="st-kpi-label">Alertes actives</div>
-            <div className={`st-kpi-val ${t.critical_alerts > 0 ? "is-critical" : (t.total_alerts > 0 ? "is-warn" : "")}`}>{t.total_alerts}</div>
-            <div className="st-kpi-sub">{t.critical_alerts} critique{t.critical_alerts > 1 ? "s" : ""} · {t.total_alerts - t.critical_alerts} warning{t.total_alerts - t.critical_alerts > 1 ? "s" : ""}</div>
-          </div>
-          <div className="st-kpi">
-            <div className="st-kpi-label">Répartition</div>
-            <div className="st-kpi-val" style={{ fontSize: 20 }}>
-              {t.paid_count} payant · {t.free_count} gratuit
-            </div>
-            <div className="st-kpi-sub">
-              {t.safe_count} safe · {t.warn_count} warn · {t.critical_count} crit.
-              {t.unknown_count > 0 ? ` · ${t.unknown_count} sans mesure` : ""}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ALERTES CONSOLIDÉES */}
-      {allAlerts.length > 0 && (
-        <div className="st-alerts">
-          {allAlerts.map((a, i) => (
-            <div key={i} className="st-alert-row">
-              <span className={`st-alert-tag is-${a.level}`}>{a.level}</span>
-              <span className="st-alert-service">{a.service}</span>
-              <span>{a.text}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="st-intro">
-        Suivi des stacks tech avec quotas free-tier et rate limits instantanés.
-        Objectif : ne jamais tomber en panne silencieuse parce qu'un quota a claqué la nuit.
-      </div>
-
-      <StHealthLink onNavigate={onNavigate} />
-
-
-      {/* FILTERS */}
-      <div className="st-filters">
-        <div className="st-filter-group">
-          <span className="st-filter-label">Type</span>
-          {[
-            { k: "all", label: "Tous" },
-            { k: "paid", label: "Payants" },
-            { k: "free", label: "Free tier" },
-          ]
-            // Un type sans aucun service donnerait une liste toujours vide (plus
-            // de service payant depuis le retrait de Claude, ADR-58) : sa puce est
-            // masquée, sauf si c'est le filtre actif.
-            .filter((f) => f.k === "all" || f.k === typeFilter || stacks.services.some((s) => s.type === f.k))
-            .map((f) => (
-            <button key={f.k}
-              className={`st-chip ${typeFilter === f.k ? "is-active" : ""}`}
-              onClick={() => setTypeFilter(f.k)}>{f.label}</button>
-          ))}
-        </div>
-        <div className="st-filter-group">
-          <span className="st-filter-label">Statut</span>
-          {[
-            { k: "all", label: "Tous" },
-            { k: "critical", label: "Critique" },
-            { k: "warn", label: "Warn" },
-            { k: "safe", label: "Safe" },
-            { k: "unknown", label: "Sans mesure" },
-          ]
-            // « Sans mesure » n'apparaît que s'il désigne au moins un service
-            // (ou s'il est actif), sur le modèle du filtre Type.
-            .filter((f) => f.k !== "unknown" || f.k === statusFilter || stacks.services.some((s) => s.status === "unknown"))
-            .map((f) => (
-            <button key={f.k}
-              className={`st-chip ${statusFilter === f.k ? "is-active" : ""}`}
-              onClick={() => setStatusFilter(f.k)}>{f.label}</button>
-          ))}
-        </div>
-        <div className="st-filter-count">{filtered.length} / {stacks.services.length} services</div>
-      </div>
-
-      {/* SERVICES */}
-      <div className="st-services">
-        {filtered.map((s) => <StServiceBlock key={s.id} s={s} onEdit={handleEdit} />)}
-      </div>
-
-      {/* Modale d'édition (rate limit Gemini) */}
-      {modalState?.kind === "gemini-rate-limit" && (
-        <StModal
-          title="Mettre à jour le rate limit Gemini"
-          subtitle="Bloqué pendant un run ? Renseigne le pic observé pour piloter le statut."
-          submitLabel="Enregistrer le relevé"
-          fields={[
-            {
-              key: "hit", label: "Rate limit atteint actuellement",
-              type: "checkbox", initial: modalState.initial.hit,
-              hint: "Coche si le pipeline a tapé la limite récemment (statut critical).",
-            },
-            {
-              key: "model", label: "Modèle concerné",
-              required: true, initial: modalState.initial.model,
-              placeholder: "Gemini 2.5 Flash Lite",
-              hint: "Le tier free dépend du modèle — sois précis.",
-            },
-            {
-              key: "peak", label: "Pic RPM observé",
-              required: true, initial: modalState.initial.peak,
-              inputMode: "numeric", placeholder: "11",
-              hint: "Requêtes/min observées au moment du blocage.",
-              validate: (v) => isNaN(Number(v)) ? "Nombre invalide" : null,
-            },
-            {
-              key: "limit", label: "Limite RPM du tier",
-              required: true, initial: modalState.initial.limit,
-              inputMode: "numeric", placeholder: "10",
-              hint: "Limite officielle du tier (Flash Lite free = 10 RPM).",
-              validate: (v) => isNaN(Number(v)) ? "Nombre invalide" : null,
-            },
-          ]}
-          onCancel={() => setModalState(null)}
-          onSubmit={handleSubmitGeminiRateLimit}
-        />
-      )}
-
-      {/* Toast inline (remplace window.alert) */}
-      {toast && (
-        <div
-          className={`st-toast st-toast--${toast.tone || "error"}`}
-          role="status"
-          aria-live="polite"
-        >
-          {toast.message}
-        </div>
-      )}
-    </div>
-  );
-}
-
-window.PanelStacks = PanelStacks;
+  window.PanelStacks = PanelStacks;
+})();

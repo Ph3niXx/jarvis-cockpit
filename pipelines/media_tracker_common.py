@@ -1,4 +1,5 @@
-"""Socle partagé des syncs de la médiathèque (AniList, TMDB).
+"""Socle partagé des pipelines : transport Supabase, appels à Gemini notés en
+base, et détection d'événements des syncs de la médiathèque (AniList, TMDB).
 
 Ces fonctions ne connaissent AUCUNE source : diff_events compare des lignes
 déjà normalisées au contrat commun (source_id, kind, airing_status,
@@ -13,7 +14,9 @@ pipelines n'impriment que des identifiants opaques et des compteurs
 (log_label) ; les titres ne sortent qu'avec --verbose, en local.
 """
 import os
+import re
 import sys
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -70,6 +73,48 @@ def has_column(url, headers, table, column):
         return False
     r.raise_for_status()
     return False
+
+
+# ── Appels à Gemini ─────────────────────────────────────────────
+# Google ne donne pas la consommation de l'offre gratuite : chaque appel laisse
+# une ligne dans gemini_api_calls, et l'onglet Stacks les additionne. Un refus
+# d'accès ou de modèle cite « generateContent » : « rate » seul n'y dit rien.
+QUOTA_REFUSAL = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|quota|\brate.?limit", re.IGNORECASE)
+
+
+def ask_gemini(client, url, headers, pipeline, step, model, prompt, **options):
+    """Un appel à Gemini : rend sa réponse, ou lève son erreur.
+
+    Les deux laissent une ligne, et un nouvel essai est un appel de plus. Une
+    ligne qui ne s'écrit pas n'arrête jamais le passage.
+    """
+    started, response, error = time.monotonic(), None, None
+    try:
+        response = client.models.generate_content(model=model, contents=prompt, **options)
+    except Exception as exc:  # noqa: BLE001 (notée, puis levée)
+        error = exc
+    latency_ms = int((time.monotonic() - started) * 1000)
+    try:
+        said = None if error is None else str(error)
+        usage = getattr(response, "usage_metadata", None)
+        requests.post(f"{url}/rest/v1/gemini_api_calls", headers=headers, timeout=5, json={
+            "pipeline": pipeline,
+            "step": step,
+            "model": model,
+            "status": "ok" if error is None else "rate_limit" if QUOTA_REFUSAL.search(said) else "error",
+            "prompt_chars": len(prompt),
+            "response_chars": len(response.text or "") if error is None else None,
+            "input_tokens": getattr(usage, "prompt_token_count", None),
+            "output_tokens": getattr(usage, "candidates_token_count", None),
+            "total_tokens": getattr(usage, "total_token_count", None),
+            "latency_ms": latency_ms,
+            "error_message": said and said[:500],
+        }).raise_for_status()
+    except Exception as exc:  # noqa: BLE001
+        print(f"   [WARN] appel à Gemini non noté : {exc}")
+    if error is not None:
+        raise error
+    return response
 
 
 # ── Journaux publics ────────────────────────────────────────────

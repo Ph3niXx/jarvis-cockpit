@@ -1,22 +1,12 @@
-# Vue macro en trois couches Front / Middle / Back — source du diagramme
-# "Couches" dans Jarvis Lab.
+# Les trois couches du cockpit : la source de « Vue d'ensemble » dans Jarvis Lab.
 #
-# Convention :
-#   boxes[].accent=true  : composant "pivot" (bord orange dans le rendu).
-#   edges[].type         : cross_layer | adjacent | intra_layer
-#     - cross_layer  : saute une couche, emprunte OBLIGATOIREMENT le rail
-#                      vertical à droite (x ≈ 1014, hors layer-bg), L-shape,
-#                      accent orange.
-#     - adjacent     : entre deux couches voisines, passe dans le gutter
-#                      vertical, segment droit + virages à 90°.
-#     - intra_layer  : dans la même couche, flèche horizontale courte.
-#
-# Le renderer calcule les positions (x,y) ; le YAML ne les spécifie pas.
-# L'ordre des `boxes` dans une couche définit leur ordre de colonnes.
-# Les composants qui parlent à Supabase en direct (panels, routines) sont
-# placés en col 1, au-dessus de supabase, pour que leurs arêtes restent
-# courtes. La couche middle tient en deux boîtes pour que les arêtes qui la
-# quittent vers le bas ne se chevauchent pas dans le gutter.
+# Le YAML dit qui existe et qui parle à qui ; le tracé (positions, angles,
+# chemin des fils) est calculé dans cockpit/panel-jarvis-lab.jsx.
+#   layers[].boxes  : l'ordre fait l'ordre des colonnes. Les pièces qui parlent
+#                     à Supabase restent à gauche, leurs fils sont plus courts.
+#   edges[].type    : cross_layer (saute une couche), adjacent (deux couches
+#                     voisines) ou intra_layer (même couche). Contrôlé par
+#                     scripts/validate_architecture.py, pas lu par le tracé.
 
 layers:
   - id: front
@@ -24,121 +14,137 @@ layers:
     sublabel: Navigateur
     boxes:
       - id: panels
-        title: "28 onglets React"
-        subtitle: "Brief · Veille · Radar · Jobs · Médiathèque…"
+        title: "28 onglets"
+        subtitle: "Brief, veille, offres, jeux et le reste"
         meta:
-          - "Router hash + thèmes Dawn/Obsidian/Atlas"
-          - "Rendu client no-build (Babel standalone)"
-        accent: false
+          - "Une adresse par onglet, un thème de jour et un de nuit"
+          - "Rien à compiler avant la mise en ligne, le navigateur le fait"
       - id: data_layer
-        title: "Data layer"
-        subtitle: "Tier 1 (boot) + Tier 2 (lazy)"
+        title: "Lecture des données"
+        subtitle: "Au démarrage, puis par onglet"
         meta:
-          - "bootstrap.js → bootTier1 avant mount"
-          - "loadPanel mémoïsé par once()"
-        accent: false
+          - "L'essentiel est lu avant l'affichage, le reste à l'ouverture d'un onglet"
+          - "Ce qui est lu reste en mémoire le temps de la visite"
       - id: auth
-        title: "Google OAuth"
-        subtitle: "Supabase Auth"
+        title: "Connexion Google"
+        subtitle: "Gérée par Supabase"
         meta:
-          - "JWT injecté dans tous les REST"
-          - "Rotation sur TOKEN_REFRESHED"
-        accent: false
+          - "Un jeton de session accompagne chaque lecture et chaque écriture"
+          - "Il se renouvelle tout seul"
 
   - id: middle
     label: MIDDLE
-    sublabel: Fonctions + routines
+    sublabel: Fonctions et routines
     boxes:
       - id: routines
         title: "Routines Claude distantes"
-        subtitle: "claude.ai : Jobs Radar · Miroir du soir"
+        subtitle: "Jobs Radar et Miroir du soir"
         meta:
-          - "MCP Supabase (execute_sql, service_role)"
-          - "Jobs lun/mer/ven · Miroir chaque soir"
-        accent: false
+          - "Tournent sur claude.ai et écrivent en base par le connecteur Supabase"
+          - "Jobs Radar lundi, mercredi et vendredi ; Miroir chaque soir"
       - id: edge_functions
-        title: "Edge Functions Supabase"
-        subtitle: "creator-refresh · igdb-proxy"
+        title: "Fonctions Supabase"
+        subtitle: "creator-refresh et igdb-proxy"
         meta:
-          - "Appelées par Creator et Gaming (JWT vérifié)"
-          - "Secrets hors du dépôt public"
-        accent: false
+          - "Appelées par la Chaîne et Mes jeux, session vérifiée"
+          - "Leurs clés restent hors du dépôt public"
 
   - id: back
     label: BACK
-    sublabel: Cloud
+    sublabel: Services en ligne
     boxes:
       - id: supabase
         title: "Supabase"
-        subtitle: "Postgres + Auth + Realtime"
+        subtitle: "Base de données et connexion"
         meta:
-          - "~55 tables · RLS authenticated"
-          - "service_role pour les pipelines backend"
-        accent: true
+          - "Une cinquantaine de tables en service, fermées sans connexion"
+          - "Les collectes y écrivent avec une clé de service"
       - id: gh_actions
         title: "GitHub Actions"
-        subtitle: "15 workflows planifiés (1 hebdo)"
+        subtitle: "Les collectes planifiées"
         meta:
-          - "main.py · pipelines/*"
-          - "Aucune API facturée à l'appel"
-        accent: false
+          - "main.py pour la veille IA, le dossier pipelines pour le reste"
+          - "Aucun service payé à l'appel"
       - id: llm_cloud
-        title: "LLM cloud"
-        subtitle: "Gemini 2.5 Flash-Lite"
+        title: "Gemini"
+        subtitle: "Modèle 2.5 Flash-Lite"
         meta:
-          - "Veille, sélection du jour, vocabulaire"
-          - "Tier gratuit (1000 req/jour)"
-        accent: false
+          - "Synthèse du jour, sélection, fiches du wiki, mots japonais"
+          - "Palier gratuit, suivi dans Stacks et limites"
       - id: external_apis
-        title: "APIs externes"
-        subtitle: "Strava · Withings · Steam · IGDB · Buffer · RSS · Jikan"
+        title: "Sources externes"
+        subtitle: "RSS, Steam, IGDB, AniList, TMDB, Buffer, Withings, Strava"
         meta:
-          - "OAuth2 ou clé API par source"
-          - "Alimentent les tables <source>_raw + mappées"
-        accent: false
+          - "Une clé ou une autorisation pour la plupart"
+          - "Strava et Withings gardent aussi la réponse d'origine, dans une table à part"
+          - "La Médiathèque appelle aussi AniList et TMDB, et le Brief AniList, depuis le navigateur"
 
-# Arêtes : 7 essentielles pour ne pas noyer le diagramme.
-# Les labels sont volontairement courts (≤ 35 chars) pour tenir dans
-# l'edge-label-bg sans tronquer au rendu.
+# Une ligne par échange qui compte entre deux pièces, aucune pièce sans fil (ceux
+# de la Médiathèque et du Brief avec AniList et TMDB ne sont dits que dans `meta`).
+# Libellés courts : 35 caractères au plus.
 edges:
+  - id: panels_to_data_layer
+    from: front.panels
+    to: front.data_layer
+    label: "Ses données, à l'ouverture"
+    type: intra_layer
+
+  - id: data_layer_to_supabase
+    from: front.data_layer
+    to: back.supabase
+    label: "Lecture des tables"
+    type: cross_layer
+
   - id: panels_to_supabase
     from: front.panels
     to: back.supabase
-    label: "REST + JWT"
+    label: "Écriture de tes gestes"
+    type: cross_layer
+
+  - id: auth_to_supabase
+    from: front.auth
+    to: back.supabase
+    label: "Session vérifiée et renouvelée"
     type: cross_layer
 
   - id: panels_to_functions
     from: front.panels
     to: middle.edge_functions
-    label: "fetch + JWT"
+    label: "Relance, recherche de jeux"
     type: adjacent
 
   - id: routines_to_supabase
     from: middle.routines
     to: back.supabase
-    label: "MCP execute_sql"
+    label: "Écriture des résultats"
     type: adjacent
 
   - id: functions_to_gh_actions
     from: middle.edge_functions
     to: back.gh_actions
-    label: "workflow_dispatch"
+    label: "Relance du relevé de la chaîne"
     type: adjacent
 
   - id: functions_to_external
     from: middle.edge_functions
     to: back.external_apis
-    label: "IGDB (jeton Twitch)"
+    label: "Recherche de jeux, sur IGDB"
     type: adjacent
 
   - id: gh_actions_to_external
     from: back.gh_actions
     to: back.external_apis
-    label: "Fetch sources"
+    label: "Lecture des sources"
     type: intra_layer
 
   - id: gh_actions_to_supabase
     from: back.gh_actions
     to: back.supabase
-    label: "service_role (bypass RLS)"
+    label: "Écriture des relevés"
+    type: intra_layer
+
+  - id: gh_actions_to_llm
+    from: back.gh_actions
+    to: back.llm_cloud
+    label: "Résumés, sélection, traductions"
     type: intra_layer

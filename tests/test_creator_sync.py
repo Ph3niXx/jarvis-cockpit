@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Garde-fous du sync Buffer de l'onglet Once Upon a Nerd (ADR-54).
+"""Garde-fous du sync Buffer de l'onglet Chaîne (ADR-54).
 Run: python tests/test_creator_sync.py
 """
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+import creator_sync  # noqa: E402
 from creator_sync import (assign_episodes, episode_in_assets, episode_rows, missing_rows, post_rows, public_rows,
                           reading_row, tally_lines, tiktok_counts, tiktok_followers, whole_number, youtube_counts,
                           youtube_followers)
@@ -72,9 +74,11 @@ check("un reseau hors perimetre est ignore", [p["post_id"] for p in posts], ["p2
 stored = [{"post_id": "gone", "episode": "001-naruto-nine-tails", "network": "youtube", "status": "error",
            "due_at": "2026-10-08T18:00:00+00:00", "sent_at": None, "url": None, "error": "Video rejected"},
           {"post_id": "old", "episode": "000-x", "network": "tiktok", "status": "sent",
-           "due_at": "2026-08-01T16:30:00+00:00", "sent_at": None, "url": None, "error": None}]
+           "due_at": "2026-08-01T16:30:00+00:00", "sent_at": None, "url": None, "error": None},
+          {"post_id": "draft", "episode": "000-x", "network": "tiktok", "status": "draft",
+           "due_at": None, "sent_at": None, "url": None, "error": None}]
 missing = missing_rows(stored, [youtube], datetime(2026, 9, 9, tzinfo=timezone.utc), NOW)
-check("un post supprime de Buffer passe en missing ; un post hors fenetre gratuite reste tel quel",
+check("un post supprime de Buffer passe en missing ; hors de la fenetre demandee, ou sans date, il reste tel quel",
       [(m["post_id"], m["status"]) for m in missing], [("gone", "missing")])
 check("meme jeu de cles pour posts et posts disparus", sorted(missing[0]), sorted(posts[0]))
 # Un post publié que Buffer ne liste plus (ménage dans Buffer, vieux posts plus
@@ -115,6 +119,10 @@ check("TikTok : abonnes et j'aime du profil",
       tiktok_followers('"stats":{"followerCount":1234,"heart":9,"heartCount":5678}'), {"followers": 1234, "likes": 5678})
 check("YouTube : compteur arrondi par YouTube",
       youtube_followers('{"content":"1.2K subscribers"}'), {"followers": 1200, "likes": None})
+check("YouTube : l'en-tete de decembre 2026, compteur en toutes lettres",
+      [youtube_followers(f'"accessibilityLabel":"{t}"') for t in
+       ("49.5 thousand subscribers, 24 videos", "1 subscriber, 3 videos", "1,234 subscribers", "2.1 million subscribers")],
+      [{"followers": n, "likes": None} for n in (49500, 1, 1234, 2100000)])
 check("YouTube : compteur absent (chaine a zero abonne)", youtube_followers('{"content":"@onceuponan3rd"}'), None)
 
 # ── Compteurs publics (ADR-55) ───────────────────────────────────
@@ -180,6 +188,42 @@ check("journal : avertissement GitHub quand aucune page d'un reseau n'est lisibl
           "[public] youtube : 14 pages illisibles sur 14",
           "::warning title=Compteurs publics youtube::aucune des 14 pages n'a pu être lue, "
           "le format de la page a sans doute changé"])
+
+# ── Portee d'un passage ──────────────────────────────────────────
+# Un appel par tranche de 50 posts, huit passages par jour, 3 000 appels par
+# 30 jours : relire toute la chaine a chaque fois finissait par tout couper.
+asked = []
+real_fetch = creator_sync.fetch_posts
+creator_sync.fetch_posts = lambda key, since=None: asked.append(since) or []
+try:
+    window = datetime(2026, 10, 1, tzinfo=timezone.utc)
+    check("un passage ne demande que les posts recents, et le dit",
+          (creator_sync.fetch_posts_within_plan("k", NOW, window), asked), (([], window), [window]))
+    check("la relecture complete reste possible", creator_sync.fetch_posts_within_plan("k", NOW), ([], None))
+finally:
+    creator_sync.fetch_posts = real_fetch
+
+# ── Un passage coupe ─────────────────────────────────────────────
+# Buffer peut refuser la liste des chaines une fois tout le reste lu. Un passage
+# entier, sans reseau ni base : ce qui a ete lu est deja ecrit.
+written = []
+
+
+def refused(api_key):
+    raise creator_sync.BufferError("refus")
+
+
+with patch.multiple(creator_sync, env_required=lambda name: name, sb_get_all=lambda *args: [],
+                    fetch_posts_within_plan=lambda key, now, since=None: ([fresh_yt], since),
+                    public_rows=lambda nodes, now, tally=None: [{"post_id": "y1", "read_at": now.isoformat(), "views": 5}],
+                    fetch_channels=refused,
+                    sb_upsert=lambda url, key, table, rows: written.append(table)):
+    try:
+        creator_sync.sync()
+    except creator_sync.BufferError as err:
+        written.append(str(err))
+check("liste des chaines refusee : les compteurs publics sont deja ecrits, apres les lignes de Buffer",
+      written, ["creator_episodes", "creator_posts", "creator_post_readings", "creator_public_readings", "refus"])
 
 if failures:
     print(f"\n{failures} echec(s)")

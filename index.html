@@ -2,131 +2,134 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org https://images.igdb.com; frame-src 'none'; object-src 'none'; base-uri 'self';">
-<title>AI Cockpit</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C2410C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><circle cx='12' cy='12' r='4'/></svg>">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org https://images.igdb.com; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';">
+<title>Jarvis</title>
+<link rel="icon" type="image/svg+xml" href="assets/icon-cockpit.svg">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/icon-cockpit-180.png">
-<meta name="theme-color" content="#F5EFE4">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#7db6ac">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b4740">
+<meta name="color-scheme" content="light dark">
+<!-- Bloquant et avant les feuilles de style : le thème est posé avant le premier affichage -->
+<script src="cockpit/lib/theme.js?v=99942701"></script>
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="AI Cockpit">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="cockpit/styles.css?v=36">
-<link rel="stylesheet" href="cockpit/styles-brief.css?v=1">
-<link rel="stylesheet" href="cockpit/styles-radar.css?v=5">
-<link rel="stylesheet" href="cockpit/styles-wiki.css?v=8">
-<link rel="stylesheet" href="cockpit/styles-signals.css?v=5">
-<link rel="stylesheet" href="cockpit/styles-ideas.css?v=3">
-<link rel="stylesheet" href="cockpit/styles-veille-outils.css?v=5">
-<link rel="stylesheet" href="cockpit/styles-profile.css?v=6">
-<link rel="stylesheet" href="cockpit/styles-forme.css?v=2">
-<link rel="stylesheet" href="cockpit/styles-gaming.css?v=14">
-<link rel="stylesheet" href="cockpit/styles-stacks.css?v=6">
-<link rel="stylesheet" href="cockpit/styles-history.css?v=1">
-<link rel="stylesheet" href="cockpit/styles-sante.css?v=2">
-<link rel="stylesheet" href="cockpit/styles-jobs-radar.css?v=8">
-<link rel="stylesheet" href="cockpit/styles-creator.css?v=3">
-<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=10">
-<link rel="stylesheet" href="cockpit/styles-jarvis-lab.css?v=12">
-<link rel="stylesheet" href="cockpit/styles-evening.css?v=2">
-<link rel="stylesheet" href="cockpit/styles-mobile.css?v=6">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<!-- Écrans de lancement de l'iPhone Duo (fermé, ouvert) : un aplat de la couleur
+     du fond, sinon l'application s'ouvre sur 1,5 s de blanc. Lus une seule fois,
+     quand on ajoute l'icône à l'écran d'accueil. Pas de device-height dans les
+     conditions : ignoré par iOS 27. -->
+<link rel="apple-touch-startup-image" href="assets/lancement-ferme-jour.png">
+<link rel="apple-touch-startup-image" href="assets/lancement-ouvert-jour.png">
+<link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark)" href="assets/lancement-ferme-nuit.png">
+<link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark)" href="assets/lancement-ouvert-nuit.png">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/b612-400.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/b612-700.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/archivo-600.woff2">
+<link rel="stylesheet" href="cockpit/tokens.css?v=87adbff8">
+<link rel="stylesheet" href="cockpit/ui.css?v=5c11821a">
+<link rel="stylesheet" href="cockpit/shell.css?v=e6ae828a">
+<link rel="stylesheet" href="cockpit/styles-brief.css?v=230db18e">
+<link rel="stylesheet" href="cockpit/styles-top.css?v=6d7c2d59">
+<link rel="stylesheet" href="cockpit/styles-review.css?v=67af26a2">
+<link rel="stylesheet" href="cockpit/styles-week.css?v=ae3b8764">
+<link rel="stylesheet" href="cockpit/styles-search.css?v=40f4fca7">
+<link rel="stylesheet" href="cockpit/styles-veille.css?v=1694a3c3">
+<link rel="stylesheet" href="cockpit/styles-ticket.css?v=82aa2df9">
+<link rel="stylesheet" href="cockpit/styles-palette.css?v=cad9e103">
+<link rel="stylesheet" href="cockpit/styles-radar.css?v=bf7f09e8">
+<link rel="stylesheet" href="cockpit/styles-wiki.css?v=59e9e3af">
+<link rel="stylesheet" href="cockpit/styles-signals.css?v=d7185b6e">
+<link rel="stylesheet" href="cockpit/styles-ideas.css?v=aa662c62">
+<link rel="stylesheet" href="cockpit/styles-veille-outils.css?v=154cb88a">
+<link rel="stylesheet" href="cockpit/styles-profile.css?v=7c41b17e">
+<link rel="stylesheet" href="cockpit/styles-forme.css?v=65aa0fed">
+<link rel="stylesheet" href="cockpit/styles-gaming.css?v=29ad0aee">
+<link rel="stylesheet" href="cockpit/styles-stacks.css?v=6ac2d1f0">
+<link rel="stylesheet" href="cockpit/styles-history.css?v=bd6b366a">
+<link rel="stylesheet" href="cockpit/styles-sante.css?v=f8a794de">
+<link rel="stylesheet" href="cockpit/styles-jobs-radar.css?v=b3fab986">
+<link rel="stylesheet" href="cockpit/styles-creator.css?v=117fe897">
+<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=340f720f">
+<link rel="stylesheet" href="cockpit/styles-jarvis-lab.css?v=1a3fa4e9">
+<link rel="stylesheet" href="cockpit/styles-evening.css?v=26a5b731">
 </head>
 <body>
 <div id="root"></div>
+<!-- Écran d'attente : dans la page, donc affiché avant le premier script.
+     Retiré par le script de démarrage quand l'application est montée. -->
+<div id="cockpit-loader" class="boot" role="status"><div class="boot-box"><span class="boot-mark" aria-hidden="true"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:4"></i><i style="--n:5"></i><i style="--n:6"></i><i style="--n:7"></i></span><p>Chargement du cockpit</p></div></div>
 
 <!-- External libs: React, Babel (build-free), Supabase JS, DOMPurify -->
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<!-- Babel et son compilateur d'avance : lus par cockpit/lib/jsx-loader.js quand il reste du JSX à compiler -->
+<script type="text/plain" id="babel-lib" src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script type="text/plain" id="jsx-worker" src="cockpit/lib/jsx-worker.js?v=f9e11e54"></script>
+<script src="cockpit/lib/jsx-loader.js?v=81978aee"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.3/dist/purify.min.js" integrity="sha384-osZDKVu4ipZP703HmPOhWdyBajcFyjX2Psjk//TG1Rc0AdwEtuToaylrmcK3LdAl" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@11.2.0/marked.min.js" integrity="sha384-9Md4MlJk24bo2Ifubp0FbKhuES4/iAwyTGMeWpBG4RoHGTKygpEGEpOYhEQxbfa9" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js" integrity="sha384-+pxiN6T7yvpryuJmE1gM9PX7yQit15auDb+ZwwvJOd/4be2Cie5/IuVXgQb/S9du" crossorigin="anonymous"></script>
 
-<!-- Sidebar source de vérité unique (DOIT être chargée avant data-loader.js + data.js qui la consomment) -->
-<script src="cockpit/nav.js?v=4"></script>
-
-<!-- Themes loaded EARLY so auth.js can apply the right tokens before mount -->
-<script src="cockpit/themes.js?v=2"></script>
+<!-- Liste des onglets, source unique : avant data-loader.js, qui la lit. -->
+<script src="cockpit/nav.js?v=343279ec"></script>
 
 <!-- Cockpit lib: supabase wrapper → auth → telemetry → data loader -->
-<script src="cockpit/lib/mobile-view.js?v=1"></script>
-<script src="cockpit/lib/supabase.js?v=2"></script>
-<script src="cockpit/lib/telemetry.js?v=2"></script>
-<script src="cockpit/lib/auth.js?v=3"></script>
-<script src="cockpit/lib/dialog.js?v=2"></script>
-<script src="cockpit/lib/data-loader.js?v=47"></script>
-<script src="cockpit/lib/wiki-tooltip.js?v=3"></script>
-<script src="cockpit/lib/anilist.js?v=3"></script>
-<script src="cockpit/lib/tmdb.js?v=2"></script>
-<script src="cockpit/lib/mediatheque-view.js?v=4"></script>
-<script src="cockpit/lib/games-view.js?v=4"></script>
-<script src="cockpit/lib/sante-view.js?v=2"></script>
-<script src="cockpit/lib/jobs-view.js?v=2"></script>
-<script src="cockpit/lib/creator-view.js?v=3"></script>
+<script src="cockpit/lib/mobile-view.js?v=b64a7470"></script>
+<script src="cockpit/lib/supabase.js?v=575d0161"></script>
+<script src="cockpit/lib/telemetry.js?v=d50fef34"></script>
+<script src="cockpit/lib/auth.js?v=c32ad0c1"></script>
+<script src="cockpit/lib/dialog.js?v=18e6a998"></script>
+<script src="cockpit/lib/data-loader.js?v=7709c426"></script>
+<script src="cockpit/lib/wiki-tooltip.js?v=52c1bc1f"></script>
+<script src="cockpit/lib/anilist.js?v=27bf6387"></script>
+<script src="cockpit/lib/tmdb.js?v=fc7549ef"></script>
+<script src="cockpit/lib/mediatheque-view.js?v=803fd35e"></script>
+<script src="cockpit/lib/games-view.js?v=705d6346"></script>
+<script src="cockpit/lib/sante-view.js?v=64d24322"></script>
+<script src="cockpit/lib/brief-view.js?v=7745a8fc"></script>
+<script src="cockpit/lib/article-view.js?v=a08c4128"></script>
+<script src="cockpit/lib/search-words.js?v=04b70288"></script>
+<script src="cockpit/lib/veille-view.js?v=5cfeb56f"></script>
+<script src="cockpit/lib/signals-view.js?v=508a030e"></script>
+<script src="cockpit/lib/jobs-view.js?v=7ccee1a9"></script>
+<script src="cockpit/lib/creator-view.js?v=dae8ca47"></script>
 
-<!-- Fallback fake data (remains in place as shape reference; tier 1 overrides these) -->
-<script src="cockpit/data.js?v=2"></script>
-<script src="cockpit/data-veille.js?v=2"></script>
-<script src="cockpit/data-claude.js?v=1"></script>
-<script src="cockpit/data-sport.js?v=2"></script>
-<script src="cockpit/data-gaming.js?v=2"></script>
-<script src="cockpit/data-anime.js?v=2"></script>
-<script src="cockpit/data-mediatheque.js?v=1"></script>
-<script src="cockpit/data-news.js?v=3"></script>
-<script src="cockpit/data-apprentissage.js?v=2"></script>
-<script src="cockpit/data-wiki.js?v=2"></script>
-<script src="cockpit/data-signals.js?v=3"></script>
-<script src="cockpit/data-ideas.js?v=2"></script>
-<script src="cockpit/data-profile.js?v=4"></script>
-<script src="cockpit/data-forme.js?v=2"></script>
-<script src="cockpit/data-gaming-perso.js?v=4"></script>
-<script src="cockpit/data-stacks.js?v=2"></script>
-<script src="cockpit/data-history.js?v=4"></script>
-<script src="cockpit/data-creator.js?v=2"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/icons.jsx?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/components-mobile.jsx?v=3"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/sidebar.jsx?v=8"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/home.jsx?v=14"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-top.jsx?v=1"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-review.jsx?v=1"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-evening.jsx?v=2"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-signals.jsx?v=10"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-atlas.jsx?v=3"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-radar.jsx?v=6"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-week.jsx?v=2"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-search.jsx?v=6"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-veille.jsx?v=11"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-wiki.jsx?v=7"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/components-ticket.jsx?v=3"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-ideas.jsx?v=8"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-veille-outils.jsx?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-jarvis-lab.jsx?v=8"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-profile.jsx?v=5"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-forme.jsx?v=5"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-gaming.jsx?v=22"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-stacks.jsx?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-sante.jsx?v=2"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-history.jsx?v=6"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-jobs-radar.jsx?v=8"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-creator.jsx?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-mediatheque.jsx?v=14"></script>
-<!-- Bootstrap: sets __cockpitBootstrapPending so app.jsx defers mount until we say go -->
-<script src="cockpit/lib/bootstrap.js?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/command-palette.jsx?v=2"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/app.jsx?v=36"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/icons.jsx?v=1d297034"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/ui.jsx?v=4299bcad"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/shell.jsx?v=bbc49372"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/home.jsx?v=3e75c92d"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-top.jsx?v=ff46c7bf"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-review.jsx?v=c8b4feb0"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-evening.jsx?v=d3b371a6"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-signals.jsx?v=17d2e915"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-atlas.jsx?v=75541614"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-radar.jsx?v=1bd7d91c"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-week.jsx?v=7f1d5926"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-search.jsx?v=fbc12ba4"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-veille.jsx?v=1994846d"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-wiki.jsx?v=87af2708"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/components-ticket.jsx?v=62b53419"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-ideas.jsx?v=847450a5"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-veille-outils.jsx?v=b59e9ad0"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-jarvis-lab.jsx?v=57e3e720"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-profile.jsx?v=52dc3fac"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-forme.jsx?v=b82d64b6"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-gaming.jsx?v=45048334"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-stacks.jsx?v=25bdaa27"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-sante.jsx?v=f2938d8d"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-history.jsx?v=875af44c"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-jobs-radar.jsx?v=cd1bae14"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-creator.jsx?v=c9c36a57"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-mediatheque.jsx?v=468ffa39"></script>
+<!-- Démarrage : session, premières données, puis montage -->
+<script src="cockpit/lib/bootstrap.js?v=0a805efc"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/command-palette.jsx?v=fae83037"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/app.jsx?v=15c3e066"></script>
 
-<!-- PWA service worker (best-effort: no-op if unsupported or file:// protocol) -->
-<script>
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    });
-  }
-</script>
+<!-- Service worker et nouvelles versions -->
+<script src="cockpit/lib/version.js?v=d0c76839"></script>
 </body>
 </html>

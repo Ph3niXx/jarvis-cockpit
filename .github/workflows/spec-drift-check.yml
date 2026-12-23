@@ -43,7 +43,7 @@ jobs:
           # Code d'onglet touché ?
           # On watche : les panels, les styles par panel, le shell index.html,
           # et les pipelines qui alimentent les specs back.
-          SRC_PATTERN='^(cockpit/(home\.jsx|panel-.*\.jsx|styles-.*\.css)|index\.html|main\.py|pipelines/.*\.py)$'
+          SRC_PATTERN='^(cockpit/((home|components-ticket|command-palette)\.jsx|panel-.*\.jsx|styles-.*\.css|lib/.*-view\.js)|index\.html|main\.py|pipelines/.*\.py)$'
           SRC_TOUCHED=$(echo "$CHANGED" | grep -E "$SRC_PATTERN" || true)
 
           # Spec touchée ?
@@ -66,7 +66,7 @@ jobs:
           echo ""
           echo "$SRC_TOUCHED" | while IFS= read -r f; do
             if [ -n "$f" ]; then
-              echo "::warning file=$f::Pense à bumper docs/specs/tab-<slug>.md + last_updated dans docs/specs/index.json (règle CLAUDE.md §Maintenance des specs)."
+              echo "::warning file=$f::Pense à bumper docs/specs/tab-<slug>.md + last_updated dans docs/specs/index.json (docs/specs/MAINTENANCE.md)."
             fi
           done
 
@@ -79,7 +79,7 @@ jobs:
             3. Bumper 'last_updated' dans docs/specs/index.json
             4. Cocher 'Specs mises à jour:' dans le message de commit
 
-          Mapping panel ↔ spec : voir CLAUDE.md §Maintenance des specs Jarvis Lab.
+          Mapping panel ↔ spec : voir docs/specs/MAINTENANCE.md.
           EOF
 
           # Exit 1 pour que le step apparaisse en rouge dans l'UI GitHub.

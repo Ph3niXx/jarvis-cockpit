@@ -13,7 +13,7 @@ Trois pannes réelles derrière ces checks.
    échoué, et le message d'erreur partait dans le prompt du brief.
 
 Aucun accès réseau : google.genai et feedparser sont neutralisés, le client
-Gemini et la journalisation sont remplacés par des faux.
+Gemini et l'envoi à la base sont remplacés par des faux.
 
 Run: python tests/test_main_gemini.py
 """
@@ -104,8 +104,14 @@ class FakeClient:
 
 
 logged = []
-main._log_gemini_call = lambda *a, **k: logged.append(
-    "error" if k.get("error") is not None else "ok")
+
+
+def fake_post(url, json=None, **kw):
+    logged.append((json["pipeline"], json["step"], json["status"]))
+    return types.SimpleNamespace(raise_for_status=lambda: None)
+
+
+main.requests.post = fake_post
 
 
 def run_call(script, **kw):
@@ -157,7 +163,12 @@ print("-- nouvelles tentatives")
 out, waits, client = run_call([E503(), "ok"])
 check("503 puis succes => la reponse", getattr(out, "text", out), "ok")
 check("... apres une attente de 5 s", waits, [5])
-check("... et chaque tentative est journalisee", logged, ["error", "ok"])
+check("... et chaque tentative laisse sa ligne", logged, [("test", "test", "error"), ("test", "test", "ok")])
+
+saved_config, main._gemini_config = main._gemini_config, lambda *asked: asked
+_, _, client = run_call(["ok"], use_grounding=True)
+check("la recherche Google demandee part avec l'appel", client.models.calls[0]["config"], (True, False))
+main._gemini_config = saved_config
 
 out, waits, client = run_call([E503(), E503(), E503(), E503()])
 check("503 quatre fois => l'erreur remonte", isinstance(out, FakeAPIError), True)
@@ -168,9 +179,13 @@ out, waits, client = run_call([E400(), "jamais"])
 check("400 => pas de nouvelle tentative", (isinstance(out, FakeAPIError), waits,
                                            len(client.models.calls)), (True, [], 1))
 
+run_call([FakeAPIError(404, "NOT_FOUND", "models/x is not found, or is not supported for generateContent.")])
+check("404 : un modele refuse n'est pas un refus de quota", logged, [("test", "test", "error")])
+
 e429 = FakeAPIError(429, "RESOURCE_EXHAUSTED", "Quota exceeded.", extra=", 'retryDelay': '37s'")
 out, waits, _ = run_call([e429, "ok"])
 check("429 : l'attente demandee par Gemini est respectee", waits, [37.0])
+check("... et le refus est note comme un refus de quota", [status for _, _, status in logged], ["rate_limit", "ok"])
 
 e429_long = FakeAPIError(429, "RESOURCE_EXHAUSTED", "Quota exceeded.", extra=", 'retryDelay': '300s'")
 out, waits, _ = run_call([e429_long, "ok"])

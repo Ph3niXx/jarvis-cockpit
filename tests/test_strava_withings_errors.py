@@ -1,6 +1,6 @@
-"""Ce que disent strava_sync et withings_sync quand ça casse.
+"""Ce que disent strava_sync, withings_sync et steam_sync quand ça casse.
 
-Ces deux pipelines sont en panne côté fournisseur et aucun correctif de code ne
+Les deux premiers sont en panne côté fournisseur et aucun correctif de code ne
 les rallumera. Ce qui reste sous notre contrôle, c'est ce qu'ils racontent :
 
   - un message d'erreur qui contient une date en dur devient faux le jour où la
@@ -29,6 +29,7 @@ import requests  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
 
+import steam_sync  # noqa: E402
 import strava_sync  # noqa: E402
 import withings_sync  # noqa: E402
 
@@ -84,7 +85,7 @@ def run_with(module, thunk, **handlers):
     try:
         with redirect_stdout(buf):
             value = thunk()
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         error = exc
     finally:
         module.requests = saved
@@ -200,6 +201,36 @@ check("écriture refusée → exception (le token vient d'être consommé)",
       isinstance(err_save, RuntimeError), True)
 check("… avec le code HTTP", "500" in str(err_save), True)
 check("… et le remède", "withings_oauth_init.py" in str(err_save), True)
+
+# ── Refaire l'autorisation : la collecte lit la base avant le secret GitHub. Sans la
+# ligne qui efface l'ancien jeton, la relance échoue alors que le nouveau est bon.
+for source in ("withings", "strava"):
+    steps = (Path(__file__).resolve().parents[1] / "scripts" / f"{source}_oauth_init.py").read_text(encoding="utf-8")
+    shown, erase, restart = steps.find("_REFRESH_TOKEN={refresh_token}"), steps.find(f"delete from user_profile where key = '{source}_refresh_token';"), steps.find("gh workflow run")
+    check(f"{source} : après le nouveau jeton, le script fait effacer l'ancien avant de relancer", 0 < shown < erase and (restart < 0 or erase < restart), True)
+
+_, err_read, log_read = run_with(steam_sync,
+    lambda: steam_sync.sb_get("https://x", "key", "steam_games_snapshot"),
+    get=lambda *a, **k: FakeResponse(503, text="indisponible"))
+check("Steam : une lecture refusée arrête le passage, au lieu d'une journée sans jeu", isinstance(err_read, SystemExit), True)
+check("… avec la table et le code HTTP", "steam_games_snapshot" in log_read and "503" in log_read, True)
+
+# ── Steam : la table des succès reste vide sans que rien n'échoue. Le journal dit pourquoi.
+played = [{"appid": 1, "name": "Un"}, {"appid": 2, "name": "Deux"}, {"appid": 3, "name": "Trois"}]
+answers = {1: FakeResponse(403, payload={"playerstats": {"error": "Profile is not public", "success": False}}),
+           2: FakeResponse(403, payload={"playerstats": {"error": "Profile is not public", "success": False}}),
+           3: FakeResponse(400, payload={"playerstats": {"error": "Requested app has no stats", "success": False}})}
+saved_get, saved_pause = steam_sync.sb_get, steam_sync.DELAY_BETWEEN_REQUESTS
+steam_sync.sb_get, steam_sync.DELAY_BETWEEN_REQUESTS = lambda *a, **k: played, 0
+_, err_steam, log_steam = run_with(steam_sync,
+    lambda: steam_sync.sync_achievements("key", "id", "https://x", "key", False),
+    get=lambda url, params, timeout: answers[params["appid"]])
+steam_sync.sb_get, steam_sync.DELAY_BETWEEN_REQUESTS = saved_get, saved_pause
+check("succès refusés : le passage continue", err_steam, None)
+check("… chaque raison de Steam est comptée",
+      [line for line in log_steam.splitlines() if "without an answer" in line],
+      ["[achievements] 2 games without an answer: Profile is not public",
+       "[achievements] 1 games without an answer: Requested app has no stats"])
 
 print()
 if failures:

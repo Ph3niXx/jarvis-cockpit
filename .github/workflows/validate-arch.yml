@@ -4,18 +4,12 @@ name: validate-arch
 # Vérifie les schémas des YAML + que les fichiers référencés (workflow_file,
 # panel .jsx, script) existent vraiment dans le repo, et que les edges de
 # layers.yaml pointent vers des boxes existantes.
+# Sans filtre de chemins : renommer un onglet ou un script suffit à casser une
+# référence, sans toucher à docs/architecture/.
 
 on:
   push:
-    paths:
-      - 'docs/architecture/**'
-      - 'scripts/validate_architecture.py'
-      - '.github/workflows/validate-arch.yml'
   pull_request:
-    paths:
-      - 'docs/architecture/**'
-      - 'scripts/validate_architecture.py'
-      - '.github/workflows/validate-arch.yml'
 
 jobs:
   validate:

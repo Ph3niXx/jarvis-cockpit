@@ -1,4 +1,4 @@
-// Tests du module de présentation de l'onglet Once Upon a Nerd (JS pur, sans DOM).
+// Tests du module de présentation de l'onglet Chaîne (JS pur, sans DOM).
 // Run: node tests/test_creator_view.mjs
 process.env.TZ = "Europe/Paris";   // jours locaux déterministes
 import { createRequire } from "node:module";
@@ -73,8 +73,11 @@ check("gain sur 24 h : ecart avec le releve de la veille", V.gain24(eps, "all"),
 // relevé à 100 le 8 à 22:00 puis à 300 le 9 à 22:00. Le 8 garde ses 100 vues et
 // la part des deux heures avant minuit (200 × 2/24), le 9 reçoit le reste.
 const days = V.daily(eps, "all", 30, NOW);
-check("un jour par date depuis la premiere publication", days.map(d => d.total), [117, 233, 0]);
-check("repartition par reseau du 9 octobre", days[1].vals, { tiktok: 183, youtube: 50, instagram: 0 });
+// Le 10, aucun relevé n'est encore passé : pas de valeur, et non zéro vue. Même
+// chose pour un réseau jamais relevé.
+check("un jour par date depuis la premiere publication, sans valeur tant que rien n'est releve", days.map(d => d.total), [117, 233, null]);
+check("repartition par reseau du 9 octobre", days[1].vals, { tiktok: 183, youtube: 50, instagram: null });
+check("un jour releve seulement en partie est signale, par reseau", days.map(d => Object.keys(d.part)), [[], ["tiktok", "youtube"], []]);
 // La soirée de publication compte pour son jour, même quand le premier relevé
 // tombe après minuit (collecte en retard) : ici 707 vues relevées à 03:34, dont
 // 707 × 5 h 25 / 8 h 59 avant minuit.
@@ -100,6 +103,13 @@ check("alertes : file qui se termine, pas l'echec remplace",
       V.alerts(eps, "2026-10-10T06:40:00Z", NOW).map(a => a.sev), ["warn"]);
 check("alerte collecte arretee apres 36 h",
       V.alerts(eps, "2026-10-08T06:40:00Z", NOW).some(a => a.text.startsWith("Dernière collecte il y a 2")), true);
+{
+  // Mercredi 23 décembre, 9 h 30 à Paris : 37 h plus tôt, c'était lundi soir.
+  const matin = Date.parse("2026-12-23T08:30:00Z"), avant = h => matin - h * 3600000;
+  check("chiffres figes : des jours de calendrier, pas des tranches de 24 h", [avant(37), avant(47), avant(61), avant(35), 0, NaN].map(at => V.frozenDays(at, matin)), [2, 2, 3, 0, 0, 0]);
+  check("chiffres figes : la meme duree peut ne faire qu'un jour", V.frozenDays(Date.parse("2026-12-22T09:00:00Z"), Date.parse("2026-12-23T22:00:00Z")), 1);
+  check("alerte collecte arretee : la meme regle", V.alerts([], new Date(avant(37)).toISOString(), matin).map(a => a.text), ["Dernière collecte il y a 2\u00a0j : la collecte ne tourne plus"]);
+}
 // Un post supprimé de Buffer, jamais reprogrammé : l'alerte vit trois jours après
 // l'heure prévue, puis le post ne reste que dans la liste « à republier ».
 const gone = V.build({ episodes: [{ slug: "023-legende-perdue", number: 23 }],
@@ -119,11 +129,35 @@ check("a republier : horizon de 60 jours, reglable",
 check("abonnes : dernier releve et ecart sur 7 jours", V.audience(raw.audience, "tiktok"),
       { followers: 25, likes: null, day: "2026-10-09", change: 15 });
 check("fraicheur : dernier releve Buffer", V.freshness(raw).metricsAt, "2026-10-09T20:00:00.000Z");
+check("dernier releve d'un reseau", ["tiktok", "instagram", undefined].map(n => V.latestReading(eps, n)), [Date.parse("2026-10-09T20:00:00Z"), null, Date.parse("2026-10-09T20:00:00Z")]);
+// Buffer accepte un brouillon sans date : il ne programme rien et ne fait rien tomber.
+{
+  const draft = V.build({ episodes: [...raw.episodes, { slug: "003-brouillon", number: 3, title: "Essai" }],
+    posts: [...raw.posts.filter(p => p.status === "sent"), { post_id: "d", episode: "003-brouillon", network: "tiktok", status: "draft", due_at: null }], readings: raw.readings });
+  check("brouillon sans date : la file est vide, la phrase et les voyants tiennent",
+        [V.queueEnd(draft, NOW), V.programme(draft, NOW).map(o => V.label(o.ep)), V.lamps(draft, NOW).filter(l => l.key === "buffer").map(l => l.text), V.headline(draft, NOW)],
+        [null, [], ["rien de prévu"], "#1 n'est pas parti sur Instagram"]);
+  check("brouillon date : la file s'arrete au dernier episode date",
+        V.label(V.queueEnd(V.build({ episodes: [...raw.episodes, { slug: "003-brouillon", number: 3 }],
+          posts: [...raw.posts, { post_id: "d", episode: "003-brouillon", network: "tiktok", status: "draft", due_at: null }] }), NOW).ep), "#2");
+}
+// Instagram part après minuit : l'épisode du soir tient encore la file, son premier post déjà en ligne.
+{
+  const at = h => new Date(NOW + h * 3600000).toISOString();
+  const night = V.build({ episodes: [{ slug: "009-nuit", number: 9, title: "Nuit" }], readings: [], posts: [
+    { post_id: "t9", episode: "009-nuit", network: "tiktok", status: "sent", due_at: at(-2), sent_at: at(-2) },
+    { post_id: "i9", episode: "009-nuit", network: "instagram", status: "scheduled", due_at: at(4), sent_at: null }] });
+  const q = V.queueEnd(night, NOW), lamp = V.lamps(night, NOW).find(l => l.key === "buffer");
+  check("fin de file : l'heure du dernier post, pas celle du premier", [q.t < NOW, q.last - NOW, /dernier post/.test(lamp.long), /prévu/.test(lamp.long)], [true, 4 * 3600000, true, false]);
+}
 
 // ── Formats ───────────────────────────────────────────────────
 check("echelle ronde", V.niceScale(350), { max: 400, step: 100 });
 check("echelle vide", V.niceScale(0), { max: 10, step: 5 });
 check("libelle de jour", V.dayLabel(Date.parse("2026-10-11T16:30:00Z"), NOW), "demain");
+check("une date absente se dit, elle ne fait rien tomber",
+      [NaN, Infinity].flatMap(t => [V.dayLabel(t, NOW), V.whenAt(t, NOW), V.inDays(t, NOW)]), Array(6).fill("date inconnue"));
+check("engagement en colonne : toujours une decimale", [0.05, 0.0521, 0].map(v => V.pf1.format(v)), ["5,0", "5,2", "0,0"].map(s => s + "\u00a0%"));
 
 // ── Compteurs publics (ADR-55) ────────────────────────────────
 // Buffer relit une fois par jour ; le compteur public est plus frais, et un
@@ -243,7 +277,7 @@ check("v24 sans releve apres J+1 : derniere valeur connue, signalee", [ig5.v24, 
 const tt12 = vs.find(v => v.net === "tiktok" && v.ep.number === 12);
 check("post de 27 h : v24 connu, v48 pas encore, gain du 2e jour partiel", [tt12.v24, tt12.v48, tt12.partial2], [0, null, true]);
 const tt6 = vs.find(v => v.net === "tiktok" && v.ep.number === 6);
-check("decollage : gain du 2e jour hors norme", [tt6.v24, tt6.v48, tt6.gain2, Math.round(tt6.gain2Ratio * 100), tt6.takeoff],
+check("decollage : gain du 2e jour hors norme", [tt6.v24, tt6.v48, tt6.gain2, Math.round(tt6.gain2 / tt6.v24 * 100), tt6.takeoff],
       [800, 4444, 3644, 456, true]);
 check("decollages : seul #6 TikTok (YouTube #11 : +141 vues sur 32, pas assez)",
       V.takeoffs(feps, VNOW).map(v => `${v.net} ${v.ep.number}`), ["tiktok 6"]);
@@ -253,6 +287,26 @@ check("seuils recalibrables sans toucher au code",
       V.verdicts(feps, VNOW, { pushAt: { tiktok: 900, youtube: 600, instagram: 800 } }).filter(v => v.net === "tiktok" && v.verdict === "pousse").length, 0);
 check("aucun verdict avant 24 h ni sans releve",
       V.verdicts(feps, Date.parse("2026-11-08T20:00:00Z")).map(v => [v.net, v.verdict, v.v24]), [["tiktok", null, null], ["youtube", null, null]]);
+
+// ── Premier relevé trop tardif : aucune vue inventée à J+1 ──
+{
+  const at = (n, h) => new Date(Date.UTC(2026, 9, n, 16) + h * 3600000).toISOString();
+  const eps5 = [1, 2, 3, 4, 5].map(n => ({ slug: `00${n}-tard`, number: n, title: `Tard ${n}` }));
+  const lateRaw = { episodes: eps5, live: [],
+    posts: eps5.map(e => ({ post_id: `t${e.number}`, episode: e.slug, network: "tiktok", status: "sent", due_at: at(e.number, 0), sent_at: at(e.number, 0) })),
+    // #1 : lu dix jours après sa sortie ; #2 : au bout de 30 h ; les autres, chaque jour.
+    readings: [{ post_id: "t1", read_at: at(1, 240), views: 900 }, { post_id: "t1", read_at: at(1, 264), views: 910 },
+      { post_id: "t2", read_at: at(2, 30), views: 300 }, { post_id: "t2", read_at: at(2, 240), views: 320 },
+      ...[3, 4, 5].flatMap(n => [24, 48, 240].map(h => ({ post_id: `t${n}`, read_at: at(n, h), views: 100 * n + h })))] };
+  const late = V.build(lateRaw), t = Date.UTC(2026, 9, 20), lv = V.verdicts(late, t), cs5 = V.curves(late, "tiktok"), c1 = cs5.find(c => c.ep.number === 1);
+  check("releve dix jours apres : ni vues a J+1, ni verdict ; a 30 h, si", lv.slice(0, 2).map(v => [v.ep.number, v.v24, v.verdict, v.tooLate]), [[1, null, null, true], [2, 240, "test", false]]);
+  check("il n'entre pas dans la mediane des suivants", [lv[3].median, lv[4].median], [null, 324]);
+  check("sa courbe commence a son premier releve", [V.valueAt(c1, 1), V.valueAt(c1, 9.99), V.valueAt(c1, 10), c1.pts[0]], [null, null, 900, [10, 900]]);
+  check("ni son rang ni la bande ne le comptent avant", [V.rankAt(cs5, "001-tard", 1), V.rankAt(cs5, "005-tard", 1).of, V.startBand(cs5)[4].n], [null, 4, 3]);
+  const only = V.standing(cs5, { target: "001-tard", maxAge: 2 });
+  check("choisi pour cible, il se compare a l'age de son premier releve", [only.age, only.value, only.rank], [10, 900, 1]);
+  check("le prompt dit lequel n'a pas de verdict, et pourquoi", V.prompt(lateRaw, t).split("\n").filter(l => /trop tardif/.test(l)).map(l => l.slice(0, 13)), ["| #1 | TikTok"]);
+}
 
 // ── Taux d'épisodes poussés : 7 derniers contre 7 précédents ──
 const rates = V.pushRates(feps, VNOW);
@@ -290,6 +344,120 @@ check("a republier : un post republie et diffuse sort de la liste", V.toRepublis
                                 due_at: "2026-11-20T10:00:00+00:00", sent_at: "2026-11-20T10:01:00+00:00" }],
 }), VNOW, { updatedAt: UPDATED }).some(r => r.net === "instagram" && r.ep.number === 6), false);
 
+// ── Voyants et phrase d'en-tête ───────────────────────────────
+check("series sans diffusion : TikTok court encore, YouTube est repartie",
+      V.silentRuns(vs).map(r => [r.net, r.eps.map(V.label).join(" "), r.blank, r.current]),
+      [["tiktok", "#8 #9 #10 #11 #12", true, true], ["youtube", "#10 #11", false, false]]);
+check("series sans diffusion : rien sans verdict", V.silentRuns([]), []);
+const lampsOf = (eps, now, opts) => V.lamps(eps, now, opts).map(l => [l.key, l.tone, l.text, l.long].join(" | "));
+const nb = s => s.replace(/_/g, "\u00a0");   // espaces insécables, notées _ ici
+check("voyants : un par reseau concerne, le plus grave et le plus recent d'abord, puis Buffer",
+      lampsOf(feps, VNOW, { verdicts: vs, updatedAt: UPDATED }), [
+        "tiktok | bad | 0_vue, 5_posts | 5_posts d'affilée sans diffusion, du #8 au #12",
+        "youtube | bad | #10, 9_vues | #10 n'a fait que 9_vues en 24_h",   // #11 s'est rattrapé depuis : rien à republier
+        "instagram | bad | 2_pas partis | #12 et #11 pas encore partis. Chiffres du #5 figés depuis le 13 nov.",
+        "buffer | warn | #13, puis rien | Plus rien après #13, prévu demain à_18_h_30",
+      ].map(nb));
+check("en-tete : ce qui bloque, puis le prochain post", V.headline(feps, VNOW, { verdicts: vs, updatedAt: UPDATED }),
+      nb("TikTok ne diffuse plus depuis le 15 nov., prochain post demain à_18_h_30"));
+// Quand plus rien ne part, la série reste en cours : cinq jours après, le réseau est toujours muet.
+const later = d => { const t = VNOW + d * 864e5, o = { updatedAt: t - H }; return [V.headline(feps, t, o), V.lamps(feps, t, o).filter(l => l.net === "tiktok").map(l => l.text)]; };
+check("en-tete et voyant : une serie sans diffusion ne s'eteint pas toute seule", later(5), [nb("TikTok ne diffuse plus depuis le 15 nov."), [nb("0_vue, 5_posts")]]);
+check("en-tete et voyant : deux mois apres, plus rien a republier, la serie se tait", later(62), ["Dernier post le 19 nov.", []]);
+check("voyant : l'episode a ouvrir quand il n'y a rien a republier (il decolle), aucun sinon",
+      [V.lamps(feps, Date.parse("2026-11-15T20:00:00Z")).filter(l => l.net === "tiktok").map(l => [l.tone, l.text, V.label(l.ep)]),
+       V.lamps(feps, VNOW, { verdicts: vs, updatedAt: UPDATED }).map(l => l.ep || null)],
+      [[["good", "#6 décolle", "#6"]], [null, null, null, null]]);
+// Une chaîne en ordre : un épisode sorti il y a deux heures, quatre jours programmés.
+const fine = V.build({
+  episodes: [1, 2, 3, 4, 5].map(n => ({ slug: `00${n}-ep`, number: n, title: `Episode ${n}`, video_seconds: 60 })),
+  posts: [1, 2, 3, 4, 5].flatMap(n => ["tiktok", "youtube", "instagram"].map(net => ({
+    post_id: `${net}-${n}`, episode: `00${n}-ep`, network: net, status: n === 1 ? "sent" : "scheduled",
+    due_at: pg(VNOW - 2 * H + (n - 1) * 864e5), sent_at: n === 1 ? pg(VNOW - 2 * H) : null }))),
+});
+check("voyants : rien quand tout va bien", V.lamps(fine, VNOW, { updatedAt: VNOW - H }), []);
+check("en-tete : pas encore de verdict, la date du dernier post et rien d'affirme", V.headline(fine, VNOW, { updatedAt: VNOW - H }),
+      nb("Dernier post aujourd'hui, prochain post demain à_20_h_00"));
+// La même, mesurée : un épisode par jour, 900 vues à J+1 partout, le dernier sorti il y a 30 h.
+// `read` : les vues à J+1 d'un post (null : jamais relevé).
+const measured = (read = () => 900) => {
+  const sent = n => VNOW - 30 * H - (4 - n) * 864e5, posts = fine.flatMap(ep => ["tiktok", "youtube", "instagram"].map(network => ({
+    post_id: network + ep.number, episode: ep.slug, network, status: ep.number < 5 ? "sent" : "scheduled",
+    due_at: pg(ep.number < 5 ? sent(ep.number) : VNOW + 20 * H), sent_at: ep.number < 5 ? pg(sent(ep.number)) : null })));
+  return V.build({ episodes: fine.map(({ slug, number, title }) => ({ slug, number, title })), posts,
+    readings: posts.filter(p => p.sent_at).map(p => ({ post_id: p.post_id, read_at: pg(Date.parse(p.sent_at) + 24 * H), views: read(p) })).filter(r => r.views !== null) });
+};
+check("en-tete : tout va bien, preuve a l'appui", V.headline(measured(), VNOW, { updatedAt: VNOW - H }),
+      nb("Les derniers posts sont diffusés, prochain post demain à_18_h_00"));
+check("en-tete : rien n'est affirme sans collecte recente, ni pour un reseau que personne ne releve plus", [
+  V.headline(measured(), VNOW, { updatedAt: VNOW - 40 * H }),
+  V.headline(measured(p => (p.network === "instagram" && p.post_id !== "instagram1" ? null : 900)), VNOW, { updatedAt: VNOW - H }),
+].map(s => s.split(", ")[0]), ["Dernier post hier", "Dernier post hier"]);
+check("en-tete : un post non diffuse, meme ancien, interdit de dire que tout va bien",
+      V.headline(measured(p => (p.post_id === "youtube4" ? 0 : 900)), VNOW + 4 * 864e5, { updatedAt: VNOW + 4 * 864e5 }).split(", ")[0], "Dernier post le 19 nov.");
+check("voyants : une collecte arretee n'allume rien, le bandeau de l'en-tete la dit", V.lamps(fine, VNOW, { updatedAt: VNOW - 3 * 864e5 }), []);
+const refused = V.build({
+  episodes: [{ slug: "001-ep", number: 1, title: "Episode 1" }, { slug: "002-ep", number: 2, title: "Episode 2" }],
+  posts: [{ post_id: "t1", episode: "001-ep", network: "tiktok", status: "sent", due_at: pg(VNOW - 30 * H), sent_at: pg(VNOW - 30 * H) },
+          { post_id: "y1", episode: "001-ep", network: "youtube", status: "error", due_at: pg(VNOW - 29 * H), error: "This would go over the daily posting limit." },
+          { post_id: "i1", episode: "001-ep", network: "instagram", status: "missing", due_at: pg(VNOW - 5 * 864e5) }],
+});
+check("voyants : un echec dit pourquoi en francais, un post supprime il y a cinq jours se tait",
+      lampsOf(refused, VNOW, { updatedAt: VNOW - H }), [
+        "youtube | bad | échec du_#1 | #1 n'est pas parti_: limite quotidienne dépassée",
+        "buffer | warn | rien de prévu | Plus aucun post programmé"].map(nb));
+check("en-tete : un echec, plus rien de prevu", V.headline(refused, VNOW, { updatedAt: VNOW - H }),
+      "#1 n'est pas parti sur YouTube");
+check("voyants et en-tete : rien sans episode", [V.lamps([], VNOW), V.headline([], VNOW)], [[], ""]);
+check("refus de Buffer : les plus courants en francais, les autres tels quels",
+      ["Daily limit reached", "Please reconnect your channel", "Video too long", "Something odd", null].map(V.errorText),
+      ["limite quotidienne dépassée", "le compte est à reconnecter dans Buffer", "vidéo refusée par le réseau", "Something odd", ""]);
+check("refus de Buffer : chaque refus traduit dit quoi faire, un message inconnu n'invente rien",
+      ["Daily limit reached", "Please reconnect your channel", "Duplicate post", "Video too long", "Request timed out", "Something odd", null].map(m => /^[A-Z].+\.$/.test(V.errorAdvice(m))),
+      [true, true, true, true, true, false, false]);
+// Une vue le 1er décembre, deux le 2, trois le 3… : le compteur est lu à chaque
+// minuit, puis une dernière fois à 14 h le jour `until`.
+{
+  const midnight = d => Date.parse("2026-12-01T00:00:00+01:00") + (d - 1) * V.DAY, iso = t => new Date(t).toISOString();
+  const climb = until => {
+    const nets = Object.keys(until), marks = net => Array.from({ length: until[net] - 1 }, (_, i) => i + 2)
+      .map(d => ({ post_id: net, read_at: iso(midnight(d)), views: d * (d - 1) / 2 }))
+      .concat({ post_id: net, read_at: iso(midnight(until[net]) + 14 * 36e5), views: until[net] * (until[net] - 1) / 2 + 1 });
+    return V.build({ episodes: [{ slug: "001-x", number: 1, title: "X", video_seconds: 60 }],
+      posts: nets.map(net => ({ post_id: net, episode: "001-x", network: net, status: "sent", due_at: iso(midnight(1)), sent_at: iso(midnight(1)) })),
+      readings: nets.filter(net => net === "instagram").flatMap(marks), live: nets.filter(net => net !== "instagram").flatMap(marks) });
+  };
+  const week = until => { const w = V.weekly(climb(until), "all"); return w && [w.last, w.before, V.daySpan(w.from, w.to), w.without.map(n => n.id)]; };
+  check("d'une semaine a l'autre : jours pleins seulement, rien sous quatorze jours",
+        [week({ tiktok: 17 }), week({ tiktok: 15 }), week({ tiktok: 14 }), V.weekly([], "all")],
+        [[91, 42, nb("10 au_16_déc."), []], [77, 28, nb("8 au_14_déc."), []], null, null]);
+  check("d'une semaine a l'autre : elle s'arrete au dernier jour que tous les reseaux ont fini de lire",
+        week({ tiktok: 17, instagram: 16 }), [168, 70, nb("9 au_15_déc."), []]);
+  check("d'une semaine a l'autre : un reseau que plus rien ne releve n'y compte pas",
+        week({ tiktok: 17, instagram: 12 }), [91, 42, nb("10 au_16_déc."), ["instagram"]]);
+  check("une collecte arretee laisse des jours sans valeur, pas des jours a zero",
+        V.daily(climb({ tiktok: 17 }), "all", 4, midnight(19)).map(d => d.total), [16, 1, null, null]);
+  check("une periode a cheval sur deux mois garde ses deux mois", [V.daySpan(midnight(-2), midnight(4)), V.daySpan(midnight(1), midnight(7))],
+        ["28_nov. au_4_déc.", "1er au_7_déc."].map(nb));
+}
+check("tendance : baisse, hausse, stable, rien sans point de comparaison",
+      [[45, 100], [250, 100], [103, 100], [12, 0]].map(([last, before]) => V.trend({ last, before })).concat(V.trend(null)),
+      ["en_baisse_de_55_%", "en_hausse_de_150_%", "stables", "", ""].map(nb));
+check("ecart d'une semaine a l'autre", [{ last: 45, before: 100 }, { last: 12, before: 0 }, null].map(V.change), [-0.55, null, null]);
+check("demarrage : la conclusion en titre, au passe apres une semaine",
+      [[50, 100, 1, 1], [130, 100, 2, 9], [105, 100, 2, 2], [50, null, 1, 1], [0, 100, 0.01, 0.01]]
+        .map(([value, median, age, maxAge]) => V.standingText({ ep: { number: 12 }, value, median, age }, maxAge)).concat(V.standingText(null)),
+      ["#12 démarre sous la médiane", "#12 a démarré au\u2011dessus de la médiane", "#12 démarre dans la médiane", "Démarrage du #12", "Démarrage du #12", ""]);
+
+const sortie = (slug, network, status, day) => ({ post_id: slug + network, episode: slug, network, status, due_at: `2026-12-${day}T17:00:00Z`,
+  sent_at: status === "sent" ? `2026-12-${day}T17:00:00Z` : null });
+const trois = V.build({ episodes: ["001-a", "002-b", "003-c"].map((slug, i) => ({ slug, number: i + 1, title: slug })), readings: [],
+  posts: [sortie("001-a", "tiktok", "sent", 10), sortie("002-b", "youtube", "sent", 11), sortie("003-c", "tiktok", "scheduled", 12)] });
+const parNumero = n => trois.find(e => e.number === n);
+check("dernier episode : un plus recent compte s'il est parti, sur le reseau choisi",
+      [V.isNewest(trois, parNumero(2), "all"), V.isNewest(trois, parNumero(1), "all"), V.isNewest(trois, parNumero(1), "tiktok")],
+      [true, false, true]);
+
 // ── Démarrage : bande des épisodes précédents, plafond, rang ──
 const curve = (n, pub, v1) => ({ ep: { slug: `${String(n).padStart(3, "0")}-ep`, number: n }, pub, maxAge: 2,
                                  pts: [[0, 0], [1, v1], [2, 2 * v1]] });
@@ -311,6 +479,25 @@ check("plafond : sans fenetre, toute la courbe ; sans courbe, zero",
       [V.startCap(normal.slice(0, 3)).cap, V.startCap([], 7)], [600, { cap: 0, max: 0, over: [] }]);
 check("rang a un age donne", [V.rankAt(cs12, newest.ep, 1), V.rankAt(cs12, "011-ep", 1).rank, V.rankAt(cs12, newest.ep, 3)],
       [{ rank: 9, of: 12, value: 350 }, 1, null]);
+const place = (cs, opts) => { const s = V.standing(cs, opts); return s && { ...s, ep: V.label(s.ep) }; };
+check("depart du dernier episode : vues, rang et mediane des precedents au meme age",
+      [place(cs12), place(cs12, { maxAge: 1 })],
+      [{ ep: "#12", age: 2, value: 700, rank: 9, of: 12, median: 1200, n: 11, span: 2 },
+       { ep: "#12", age: 1, value: 350, rank: 9, of: 12, median: 600, n: 11, span: 1 }]);
+{
+  // Quatre anciens suivis 30 jours, quatre récents partis dix fois plus haut mais jeunes :
+  // la médiane d'une fenêtre ne porte que sur ceux qui l'ont vécue en entier.
+  const age = (n, pub, v, maxAge) => ({ ep: { slug: `${String(n).padStart(3, "0")}-ep`, number: n }, pub, maxAge, pts: Array.from({ length: maxAge + 1 }, (_, j) => [j, j ? v + j : 0]) });
+  const all = [1, 2, 3, 4].map(n => age(n, n, 100, 30)).concat([5, 6, 7, 8].map(n => age(n, n, 1000, 14)), age(9, 9, 400, 3));
+  const mids = maxAge => V.startBand(all, { maxAge }).filter(b => Number.isInteger(b.j)).map(b => b.p50), month = mids(30);
+  check("norme d'une fenetre : les memes episodes a chaque age, la mediane ne baisse jamais",
+        [month[1], month[30], month.every((v, i) => !i || v >= month[i - 1]), mids(7)[1]], [101, 130, true, 551]);
+  check("depart : la mediane du titre est celle du graphique",
+        [30, 7].map(maxAge => { const s = place(all, { maxAge }); return [s.median, s.n, s.span]; }), [[103, 4, 30], [553, 8, 7]]);
+  check("depart : sous trois episodes suivis assez longtemps, tous les precedents, et c'est dit",
+        (s => [s.median, s.n, s.span])(place(all.slice(4), { maxAge: 30 })), [1003, 4, null]);
+}
+check("depart : pas de mediane sous trois precedents, rien sans courbe", [place(cs12.slice(0, 2)).median, place([])], [null, null]);
 check("fenetre par defaut selon l'age du dernier episode", [0.99, 2, 3.5, 12, 80].map(a => V.startWindow(a)), [2, 2, 7, 30, 30]);
 
 // ── Franchises ────────────────────────────────────────────────
@@ -322,11 +509,24 @@ check("nom de l'oeuvre dans le titre, jusqu'au possessif",
        V.nameInTitle({ slug: "017-pokemon-bronzong", title: "Pokémon's Bronzong Is a Real Bell" }),
        V.nameInTitle({ slug: "002-jjk-sukuna", title: "Jujutsu Kaisen's Sukuna Shares a Name" })],
       ["Dragon Ball", "KPop Demon Hunters", "Pokémon", null]);
-const fr = V.franchises(feps, VNOW, { verdicts: vs });
+check("sujet d'un episode : l'oeuvre du slug, sinon le debut du titre, sinon le titre",
+      [{ slug: "003-dragon-ball-beerus", title: "Dragon Ball's Beerus Is Based on a Cat" }, { slug: "070-marvel-talokan", title: "Namor's Talokan Echoes Tlalocan" },
+       { slug: "001-nine-lives", title: "Kishimoto Didn't Invent It" }, { slug: "002-mystere", title: "A Title Without Any Cut" }, null,
+       { slug: "003-enigme", title: "A Very Long Title That Nobody Ever Thought of Cutting" }].map(V.subject),
+      ["Dragon Ball", "Namor", "Kishimoto", "A Title Without Any Cut", "", "A Very Long Title That…"]);
+check("sujets d'une liste : precises quand plusieurs episodes partagent la meme oeuvre, par le titre, sinon par le slug",
+      [...V.subjects([...EPISODES, { slug: "014-gta-6-lost-swamp", title: "GTA 6 Has a Real Neighbour" }, { slug: "015-halo-0-x", title: "Halo's X" }]).values()],
+      ["Zelda, Ocarina", "Goku", "Dragon Ball", "GTA 6, Vice", "Zelda, Epona", "Jujutsu Kaisen", "Demon Slayer", "Apothecary Diaries", "Halo, Cortana",
+       "Zelda, Guardians", "One Piece", "GTA 6, Grassrivers", "Zelda, Master Sword", "GTA 6, Lost Swamp", "Halo, X"]);
+check("sujets : un mot de liaison ne precise rien, un sujet coupe laisse sa place a la precision",
+      [...V.subjects([{ slug: "001-halo-isle-of-ra", title: "Halo's Drama of an Isle of Ra" }, { slug: "002-halo-cortana", title: "Halo's Cortana Has a Name" },
+        { slug: "003-kraken-norway", title: "The Real and Very Old Story Behind Norway" }, { slug: "004-hydra-lerna", title: "The Real and Very Old Story Behind Lerna" }]).values()],
+      ["Halo, Isle of Ra", "Halo, Cortana", "Norway", "Lerna"]);
+const fr =V.franchises(feps, VNOW, { verdicts: vs });
 check("classement des franchises : part poussee lissee, une franchise jugee sur peu de posts ne passe pas devant",
       fr.slice(0, 3).map(f => f.key).concat(fr[fr.length - 1].key), ["demon", "dragon", "jjk", "one"]);
 check("libelles des franchises", Object.fromEntries(fr.map(f => [f.key, f.label])),
-      { demon: "Demon Slayer", dragon: "Dragon Ball", jjk: "JJK", apothecary: "Apothecary", halo: "Halo",
+      { demon: "Demon Slayer", dragon: "Dragon Ball", jjk: "JJK", apothecary: "Apothecary Diaries", halo: "Halo",
         zelda: "Zelda", gta: "GTA 6", one: "One Piece" });
 const zelda = fr.find(f => f.key === "zelda");
 check("franchise : effectif, a venir, posts pousses, mediane a J+1 par reseau",
@@ -419,6 +619,47 @@ check("relance automatique : decisions", [
 check("relance automatique : prochaine relance possible 30 min apres la derniere",
       V.autoRefresh(feps, UPDATED, AT1940, AT1940 - 10 * 60000).next, AT1940 + 20 * 60000);
 
+// ── Un post reprogrammé dans Buffer ───────────────────────────
+// #8 a fait 0 vue sur TikTok, #10 n'en a fait que 9 sur YouTube, et le post Instagram
+// de #6 a été supprimé. Le même épisode repart, en un nouveau post ; plus rien d'autre
+// n'est programmé.
+{
+  const redo = (id, episode, network, more) => ({ post_id: id, episode, network, status: "scheduled", due_at: "2026-11-21T17:30:00+00:00", sent_at: null, updated_at: UPDATED, ...more });
+  const tt8 = more => redo("tiktok-8b", "008-apothecary-powder", "tiktok", more), yt10b = redo("youtube-10b", "010-zelda-guardians", "youtube", { due_at: "2026-11-22T19:00:00+00:00" });
+  // Le nouveau post arrive avant ou après l'ancien : l'ordre des lignes ne change rien.
+  const withPosts = (...posts) => V.build({ ...fx, posts: [...posts, ...fx.posts.filter(p => p.status !== "scheduled")] });
+  const o = { updatedAt: UPDATED }, listed = (eps, now = VNOW, opts = o) => V.toRepublish(eps, now, opts).map(r => `${V.label(r.ep)} ${r.net} ${r.reason}`);
+  const lamp = (eps, key, now = VNOW, opts = o) => V.lamps(eps, now, opts).filter(l => l.key === key).map(l => l.text);
+  const bare = withPosts(), both = withPosts(tt8(), yt10b), end = V.queueEnd(both, VNOW);
+  check("reprogramme : la file s'arrete a lui, le voyant ne dit plus que rien n'est prevu",
+        [V.queueEnd(bare, VNOW), V.label(end.ep), end.days, lamp(bare, "buffer"), lamp(both, "buffer")], [null, "#10", 2, ["rien de prévu"], ["#10, puis rien"]]);
+  check("reprogramme : une ligne a son jour, avec ce seul post",
+        V.programme(both, VNOW).map(({ ep, due }) => [V.label(ep), new Date(due).toISOString().slice(0, 16), V.NETWORKS.filter(n => V.slot(ep, n.id)).map(n => n.id).join()]),
+        [["#8", "2026-11-21T17:30", "tiktok"], ["#10", "2026-11-22T19:00", "youtube"]]);
+  check("reprogramme : le meme episode sur deux lignes ne double pas son sujet", [...V.subjects([bare[0], { ...bare[0] }])], [...V.subjects([bare[0]])]);
+  const twice = [tt8(), tt8({ post_id: "tiktok-8c", due_at: "2026-11-24T17:30:00+00:00" })];
+  check("reprogramme deux fois sur le meme reseau : le plus tardif, dans l'ordre des lignes de l'onglet comme du Brief",
+        [twice, [...twice].reverse()].map(rows => V.queueEnd(withPosts(...rows), VNOW).days), [4, 4]);
+  check("reprogramme : la phrase l'annonce", V.headline(both, VNOW, o).split(", ")[1], nb("prochain post demain à_18_h_30"));
+  check("reprogramme : a son heure, une collecte part seule", V.autoRefresh(both, UPDATED, AT1940, null).due.map(d => `${V.label(d.ep)} ${d.net}`), ["#8 tiktok"]);
+  check("reprogramme : jusqu'a sa sortie, la grille garde le post parti", [V.slot(both.find(e => e.number === 8), "tiktok").postId, V.verdicts(both, VNOW).filter(v => v.net === "tiktok" && v.ep.number === 8).map(v => v.verdict)], ["tiktok-8", ["zero"]]);
+  check("reprogramme : il n'est plus a republier, ni son reseau a verifier", [listed(bare).filter(r => !listed(both).includes(r)), lamp(bare, "youtube").length, lamp(both, "youtube").length], [["#10 youtube zero", "#8 tiktok zero"], 1, 0]);
+  check("reprogramme : le prompt le donne parmi les posts programmes",
+        V.prompt({ ...fx, posts: [...fx.posts.filter(p => p.status !== "scheduled"), tt8()] }, VNOW).split("## Programmés, pas encore en ligne\n")[1].trim(), "- #8 « The Apothecary Diaries' Poison Powder » (format 1) : TikTok sam. 21 nov. à 18:30");
+  const night = Date.parse("2026-11-21T21:00:00Z"), after = { updatedAt: night };
+  check("reprogramme : toujours pas parti deux heures apres l'heure prevue, il se signale", [listed(withPosts(tt8()), night, after)[0], V.lamps(withPosts(tt8()), night, after).find(l => l.key === "tiktok").long.split(". ")[1]],
+        ["#8 tiktok unsent", nb("#8 devait partir aujourd'hui à_18_h_30")]);
+  const out = withPosts(tt8({ status: "sent", sent_at: "2026-11-21T17:31:00+00:00" })), ep8 = out.find(e => e.number === 8);
+  check("reprogramme : une fois sorti, il remplace l'ancien", [V.slot(ep8, "tiktok").postId, ep8.again, listed(out, night, after).includes("#8 tiktok zero")], ["tiktok-8b", undefined, false]);
+  const ig6 = redo("instagram-6b", "006-jjk-sukuna", "instagram", { due_at: "2026-11-22T20:00:00+00:00" }), lost = withPosts(ig6), late = Date.parse("2026-11-23T09:00:00Z");
+  check("reprogramme apres une suppression : une ligne a son nouveau jour, pas a celui des posts deja partis",
+        [V.programme(lost, VNOW).map(({ ep, due }) => [V.label(ep), V.dayLabel(due, VNOW), Object.keys(ep.posts).join()]), V.queueEnd(lost, VNOW).days], [[["#6", "dim. 22 nov.", "instagram"]], 2]);
+  check("reprogramme apres une suppression : compte une fois, a son heure comme en retard",
+        [listed(lost), V.dueSince(lost, UPDATED, late).map(d => `${V.label(d.ep)} ${d.net}`), listed(lost, late, { updatedAt: late })].map(list => list.filter(r => r.startsWith("#6 "))), [[], ["#6 instagram"], ["#6 instagram unsent"]]);
+  check("reprogramme : un echec ou un brouillon sans date ne comptent pas, le post reste a republier",
+        [{ status: "error" }, { status: "draft", due_at: null }].map(more => withPosts(tt8(more))).map(eps => [V.queueEnd(eps, VNOW), listed(eps).includes("#8 tiktok zero")]), [[null, true], [null, true]]);
+}
+
 // ── Jours de la semaine (jour local de mise en ligne) ─────────
 // Les dimanches 8 et 15 novembre : TikTok #1 test et #8 zéro, YouTube #1 et #8 poussés.
 const week = V.byWeekday(vs);
@@ -439,6 +680,7 @@ check("prompt : verdict et decollage dans le detail des posts",
       (mdF.split("\n").find(l => l.startsWith("| #6 | TikTok |")) || "").includes("| poussé, décolle |"), true);
 check("prompt : taux pousses par reseau", (mdF.split("\n").find(l => l.startsWith("| TikTok | 2 sur 7")) || "").length > 0, true);
 check("prompt : posts a republier", mdF.includes("- #11 « One Piece's Loki Is Bound » sur Instagram : jamais programmé sur ce réseau"), true);
+check("prompt : Buffer relit une quarantaine de jours, pas 31", [/31 (derniers )?jours/.test(mdF), mdF.includes("d'une quarantaine de jours")], [false, true]);
 check("prompt : section des idees, titres annonces comme des donnees",
       [V.ideasPrompt(ideas).split("\n")[2], V.ideasPrompt(ideas).includes("contenu tiers"), V.ideasPrompt([])],
       [`- The Legend of Zelda : ${V.plural(2, "article", "articles")}, déjà traitée (#1, #5, #10, #13). Exemples : « The Legend of Zelda: Ocarina of Time on Switch 2 is a best-seller » (IGN) ; « Zelda : un remake d'Ocarina of Time » (Gamekult)`,
@@ -477,18 +719,23 @@ check("idees : titres des deux flux, pages suivies, colonnes renommees remises e
       [1007, { title: "Titre 0", url: "https://example.com/0", source: "IGN", date_published: "2026-11-20T08:00:00+00:00" }, "Titre 5001"]);
 check("idees : noms des licences seulement", loaded.licences.length, 2);
 const qsOf = t => asked.filter(([table]) => table === t).map(([, qs]) => qs);
-check("idees : requetes legeres (quatre colonnes, 14 jours, plus recents d'abord, pas de select *)", [
+check("idees : requetes legeres (quatre colonnes, 14 jours, plus recents d'abord, licences suivies seulement)", [
   qsOf("gaming_articles")[1].startsWith("select=t:title,u:url,s:source,d:date_published&date_published=gte."),
   qsOf("gaming_articles")[1].includes("&order=date_published.desc&limit=1000&offset=0"),
   qsOf("gaming_articles").some(q => q.includes("offset=1000")),
   qsOf("game_franchises")[1], qsOf("media_franchises")[1],
-], [true, true, true, "select=name&limit=2000", "select=title_english,title_romaji&limit=1000"]);
+], [true, true, true, "select=name&watched=is.true&limit=2000", "select=title_english,title_romaji&limit=1000"]);
 check("idees : fenetre de 14 jours", Math.round((Date.now() - Date.parse(loaded.since)) / 864e5), 14);
-// L'onglet réel remplace la démo, idées comprises (elles se chargent après le montage).
-window.CREATOR_DATA = { _demo: true, ideas: { articles: [1], licences: [1] } };
+check("dates : le premier du mois en ordinal", [V.dLong, V.dShort].flatMap(f => [1, 11, 21].map(d => f.format(new Date(2026, 11, d).getTime()))),
+      ["mar. 1er déc.", "ven. 11 déc.", "lun. 21 déc.", "1er déc.", "11 déc.", "21 déc."]);
+check("noms d'episodes : trois au plus, puis le compte", [1, 3, 5].map(n => V.labels(Array.from({ length: n }, (_, i) => ({ number: i + 1 })))),
+      ["#1", "#1, #2 et #3", "#1, #2 et 3\u00a0autres"]);
+
+// Les idées se chargent après le montage : l'onglet s'ouvre sans les attendre.
 await DL.loadPanel("creator");
-check("chargement de l'onglet : les idees de demo ne restent pas en production",
-      [window.CREATOR_DATA._demo, window.CREATOR_DATA.ideas, Array.isArray(window.CREATOR_DATA.posts)], [false, null, true]);
+check("chargement de l'onglet : cinq listes, sans attendre les idees",
+      Object.keys(window.CREATOR_DATA).sort().map(k => [k, Array.isArray(window.CREATOR_DATA[k])]),
+      ["audience", "episodes", "live", "posts", "readings"].map(k => [k, true]));
 
 if (failures) { console.log(`\n${failures} echec(s)`); process.exit(1); }
 console.log("\nTous les tests passent.");

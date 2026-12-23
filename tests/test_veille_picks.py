@@ -32,6 +32,17 @@ if "google" not in sys.modules:
 import veille_picks  # noqa: E402
 from veille_picks import clean_picks, safe_json_parse, build_pick_prompt  # noqa: E402
 
+# Chaque appel à Gemini laisse une ligne en base : retenue ici, jamais envoyée.
+logged = []
+
+
+def fake_post(url, json=None, **kw):
+    logged.append((url.rsplit("/", 1)[1], json["pipeline"], json["step"], json["status"]))
+    return types.SimpleNamespace(raise_for_status=lambda: None)
+
+
+veille_picks.requests.post = fake_post
+
 failures = 0
 
 
@@ -150,7 +161,7 @@ def run_main(articles, gemini_text):
     sys.argv = ["veille_picks.py", "--dry-run"]
     veille_picks.sb_env = lambda: ("https://fake.supabase.co", {})
     veille_picks.sb_get = fake_sb_get
-    veille_picks.genai.Client = lambda api_key=None: _FakeClient(gemini_text)
+    veille_picks.genai.Client = lambda api_key=None, **_: _FakeClient(gemini_text)
     os.environ["GEMINI_API_KEY"] = "fake-key"
     buf = io.StringIO()
     try:
@@ -176,8 +187,9 @@ check("articles présents mais aucun pick → code 1 (sélection stérile)", cod
 check("… sans accuser daily_digest, qui a bien livré",
       "daily_digest" in out_sterile, False)
 
-code_ok, _ = run_main(ARTICLES, '[{"id":"aaa","why":"tu suis ce modèle","confidence":"high"}]')
+code_ok, out_ok = run_main(ARTICLES, '[{"id":"aaa","why":"tu suis ce modèle","confidence":"high"}]')
 check("journée nominale → code 0", code_ok, 0)
+check("le journal, public, ne dit ni la raison ni le titre", "tu suis ce modèle" in out_ok, False)
 
 
 # ── Nouvelles tentatives sur 503 / 429 ──────────────────────────
@@ -208,7 +220,7 @@ def run_retry(script):
     out = None
     try:
         with redirect_stdout(io.StringIO()):
-            out = veille_picks.generate_with_retry(client, "prompt").text
+            out = veille_picks.generate_with_retry(client, "https://fake.supabase.co", {}, "essai", "prompt").text
     except Exception as exc:  # noqa: BLE001
         out = exc
     finally:
@@ -231,24 +243,35 @@ check("quota du jour épuisé → aucune nouvelle tentative", (waits, calls), ([
 # relance aussi. L'upsert seul sur (pick_date, rank) laissait un rang 3 périmé
 # et levait sur la contrainte unique (pick_date, article_id) quand deux
 # articles échangeaient leur rang.
-def run_main_write(articles, gemini_script):
+def run_main_write(articles, gemini_script, old=(), refuse=0, votes=()):
     saved = (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete,
              veille_picks.sb_upsert, veille_picks.genai.Client, veille_picks._sleep)
     saved_key = os.environ.get("GEMINI_API_KEY")
     writes = []
     sys.argv = ["veille_picks.py", "--date", "2026-11-24"]
     veille_picks.sb_env = lambda: ("https://fake.supabase.co", {})
-    veille_picks.sb_get = lambda url, headers, table, qs: articles if table == "articles" else []
+    veille_picks.sb_get = lambda url, headers, table, qs: {
+        "articles": articles, "daily_picks": list(old), "article_feedback": list(votes)}.get(table, [])
     veille_picks.sb_delete = lambda url, headers, table, qs: writes.append(("delete", table, qs))
-    veille_picks.sb_upsert = lambda url, headers, table, rows, oc: writes.append(
-        ("upsert", table, [(r["pick_date"], r["rank"], r["article_id"]) for r in rows]))
-    veille_picks.genai.Client = lambda api_key=None: types.SimpleNamespace(
+
+    def fake_upsert(url, headers, table, rows, oc):
+        nonlocal refuse
+        if refuse:
+            refuse -= 1
+            raise veille_picks.requests.ConnectionError("coupure")
+        writes.append(("upsert", table, [(r["pick_date"], r["rank"], r["article_id"]) for r in rows]))
+
+    veille_picks.sb_upsert = fake_upsert
+    veille_picks.genai.Client = lambda api_key=None, **_: types.SimpleNamespace(
         models=_ScriptedModels(gemini_script))
     veille_picks._sleep = lambda s: None
     os.environ["GEMINI_API_KEY"] = "fake-key"
     try:
         with redirect_stdout(io.StringIO()):
-            code = veille_picks.main()
+            try:
+                code = veille_picks.main()
+            except veille_picks.requests.RequestException:
+                code = "levée"
     finally:
         (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete,
          veille_picks.sb_upsert, veille_picks.genai.Client, veille_picks._sleep) = saved
@@ -265,6 +288,19 @@ check("un 503 isolé ne fait plus perdre la journée → code 0", code_w, 0)
 check("la sélection du jour est effacée PUIS réécrite",
       writes, [("delete", "daily_picks", "pick_date=eq.2026-11-24"),
                ("upsert", "daily_picks", [("2026-11-24", 1, "bbb"), ("2026-11-24", 2, "aaa")])])
+OLD = [{"pick_date": "2026-11-24", "rank": 1, "article_id": "zzz", "why": "avant"}]
+code_w, writes = run_main_write(ARTICLES, [PICK_TWO], old=OLD, refuse=1)
+check("une coupure à l'écriture est rattrapée", (code_w, writes[-1][2][0][2]), (0, "bbb"))
+code_w, writes = run_main_write(ARTICLES, [PICK_TWO], old=OLD, refuse=3)
+check("trois coupures : l'ancienne sélection revient, et le passage rougit",
+      (code_w, writes[-1]), ("levée", ("upsert", "daily_picks", [("2026-11-24", 1, "zzz")])))
+VOTES = [{"article_id": "aaa", "verdict": "up", "reason": None}] * veille_picks.MIN_VOTES_TO_RECALIBRATE
+logged.clear()
+code_w, writes = run_main_write(ARTICLES, [_Err(503), _Err(503), _Err(503), PICK_TWO], votes=VOTES)
+check("un recalibrage en échec n'empêche pas la sélection", (code_w, len(writes)), (0, 2))
+CALL = ("gemini_api_calls", "veille_picks.py")
+check("chaque appel à Gemini est noté, essais compris",
+      logged, [(*CALL, "recalibrage", "error")] * 3 + [(*CALL, "selection", "ok")])
 
 print()
 if failures:

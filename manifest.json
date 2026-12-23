@@ -1,16 +1,92 @@
 {
-  "name": "AI Cockpit",
-  "short_name": "AI Cockpit",
-  "description": "Cockpit IA personnel : veille quotidienne, suivi de la chaîne, offres d'emploi et médiathèque",
+  "id": "/jarvis-cockpit/",
+  "name": "Jarvis",
+  "short_name": "Jarvis",
+  "description": "Cockpit personnel : veille quotidienne, suivi de la chaîne, offres d'emploi et médiathèque",
+  "lang": "fr",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#F5EFE4",
-  "theme_color": "#C2410C",
+  "background_color": "#7db6ac",
+  "theme_color": "#7db6ac",
+  "color_scheme_dark": {
+    "background_color": "#1b4740",
+    "theme_color": "#1b4740"
+  },
   "icons": [
     {
-      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C2410C' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><circle cx='12' cy='12' r='4'/></svg>",
+      "src": "assets/icon-cockpit.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "assets/icon-cockpit-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-cockpit-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-cockpit-maskable-1024.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Chaîne",
+      "url": "./#creator",
+      "description": "Les vues et les publications",
+      "icons": [
+        {
+          "src": "assets/icon-cockpit-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Jobs",
+      "url": "./#jobs",
+      "description": "Les offres à trancher",
+      "icons": [
+        {
+          "src": "assets/icon-cockpit-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Médiathèque",
+      "url": "./#mediatheque",
+      "description": "Quoi regarder ce soir",
+      "icons": [
+        {
+          "src": "assets/icon-cockpit-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Santé",
+      "url": "./#sante",
+      "description": "L'état des collectes",
+      "icons": [
+        {
+          "src": "assets/icon-cockpit-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }

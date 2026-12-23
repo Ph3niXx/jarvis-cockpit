@@ -146,7 +146,7 @@ check("le verdict est imprime en dernier", log.rstrip().splitlines()[-1], "Verdi
 print("-- Gemini en panne : le run reste vert, rien de faux n'est ecrit")
 
 code, log, order, calls = run(
-    web_search_ai_news=([], [("q1", "400 INVALID_ARGUMENT"), ("q2", "sautée (même cause)")]),
+    web_search_ai_news=([], [("q1", "503 UNAVAILABLE : high demand"), ("q2", "réponse vide")]),
     generate_brief=Boom(), search_rte_articles=Boom(), write_wiki_fiches=Boom())
 check("vert malgre quatre etapes Gemini en echec", code, 0)
 check("le brief en echec n'est jamais enregistre", "save_brief" in order, False)
@@ -155,6 +155,20 @@ check("le journal dit que le dernier brief valide reste affiche",
 check("les etapes degradees sont nommees dans le verdict",
       all(s in log for s in ("Recherche web", "Brief du jour", "Articles RTE", "Fiches du wiki")), True)
 check("aucun « Erreur de generation » n'est produit", "Erreur de génération" in log, False)
+
+print("-- refus definitif de Gemini (version d'API, cle, modele) : rouge, sans rien empecher")
+
+code, log, order, calls = run(web_search_ai_news=(
+    [], [("q1", "400 INVALID_ARGUMENT : Search as tool is not enabled"), ("q2", "sautée (même cause)")]))
+check("recherches toutes refusees => rouge", (code, "Recherche web" in log), (1, True))
+check("... et le brief est ecrit quand meme", "save_brief" in order, True)
+code, log, order, calls = run(web_search_ai_news=(
+    [{"query": "q", "result": "r"}], [("q2", "400 INVALID_ARGUMENT : trop long")]))
+check("une seule recherche refusee => vert", code, 0)
+code, log, order, calls = run(search_rte_articles=Boom("403 PERMISSION_DENIED"))
+check("une etape refusee => rouge, nommee", (code, "Articles RTE" in log), (1, True))
+code, log, order, calls = run(search_rte_articles=Boom("503 UNAVAILABLE"))
+check("... mais un 503 reste un avertissement", code, 0)
 
 print("-- mail")
 

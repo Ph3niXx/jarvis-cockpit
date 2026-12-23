@@ -12,7 +12,7 @@ Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelin
 | `SUPABASE_URL` | `https://mrmgptqpflzyavdfqwwv.supabase.co` |
 | `SUPABASE_KEY` | Publishable key (`sb_publishable_...`), injectée par le seul `daily_digest.yml` : repli de `main.py` si `SUPABASE_SERVICE_KEY` manque. Le front ne lit pas ce secret, il a sa propre copie en dur dans `cockpit/lib/supabase.js` |
 | `SUPABASE_SERVICE_KEY` | Service role key : bypass RLS pour les pipelines backend ; aussi utilisée par `pipelines/backup_supabase.py` (sauvegarde hebdo, ADR-37) |
-| `GITHUB_TOKEN` | Jeton fourni automatiquement par Actions, rien à créer : `pipelines/pipeline_health.py` (conclusions et état des workflows, issue d'alerte) et l'étape d'échec de `backup-supabase.yml` (issue de sauvegarde ratée) |
+| `GITHUB_TOKEN` | Jeton fourni automatiquement par Actions, rien à créer : `pipelines/pipeline_health.py` (conclusions et état des workflows, issue d'alerte), l'étape d'échec de `backup-supabase.yml` (issue de sauvegarde ratée) et `sw-sync.yml` (pousse les empreintes oubliées, puis redemande la publication du site) |
 
 ## Sauvegarde chiffrée (workflow `backup-supabase.yml`)
 
@@ -71,11 +71,11 @@ Clé gratuite à demander sur https://developer.themoviedb.org/ (compte + formul
 
 | Secret | Usage |
 |---|---|
-| `TMDB_API_KEY` | TMDB REST v3 — `pipelines/tmdb_tracker_sync.py` (sync quotidien des films et séries de la médiathèque) et `pipelines/tmdb_sync.py` (calendrier de l'onglet Veille, dormant) |
+| `TMDB_API_KEY` | TMDB REST v3 : `pipelines/tmdb_tracker_sync.py` (sync quotidien des films et séries de la médiathèque) et `pipelines/tmdb_sync.py` (sorties de l'onglet Anime et séries, dormant) |
 
-⚠️ **Doublon assumé côté front** : la recherche de la médiathèque interroge TMDB depuis le navigateur et ne peut pas lire un secret GitHub. La même clé est donc **aussi** stockée dans `user_profile.tmdb_api_key`, lue via `window.PROFILE_DATA._values`. Elle est masquée de l'éditeur de profil via `window.PROFILE_HIDDEN_KEYS` ([cockpit/data-profile.js](../cockpit/data-profile.js)). **Rotation : penser aux deux endroits.**
+⚠️ **Doublon assumé côté front** : la recherche de la médiathèque interroge TMDB depuis le navigateur et ne peut pas lire un secret GitHub. La même clé est donc **aussi** stockée dans `user_profile.tmdb_api_key`, lue via `window.PROFILE_DATA._values`. Elle est masquée de l'éditeur de profil par la liste `HIDDEN` de [cockpit/panel-profile.jsx](../cockpit/panel-profile.jsx). **Rotation : penser aux deux endroits.**
 
-Sans le secret, `tmdb_tracker_sync.py` sort en `[skip]` avec le code 0 — le workflow reste vert. Sans la clé en base, la recherche n'interroge qu'AniList et le signale en pied de liste.
+Sans le secret, `tmdb_tracker_sync.py` sort en `[skip]` avec le code 0, le workflow reste vert. Sans la clé en base, la recherche n'interroge qu'AniList et le dit au-dessus des titres à ajouter : « Sans clé TMDB, les films et les séries ne sont pas cherchés. »
 
 ## Twitch / IGDB (pipeline `pipelines/igdb_tracker_sync.py`)
 
@@ -86,13 +86,13 @@ IGDB v4 s'authentifie via OAuth `client_credentials` Twitch (IGDB appartient à 
 | `TWITCH_CLIENT_ID` | Twitch Developer Console — `pipelines/igdb_tracker_sync.py` (OAuth `client_credentials` vers IGDB v4) |
 | `TWITCH_CLIENT_SECRET` | Twitch Developer Console — idem |
 
-**Posés le 2026-08-13 (12:35 UTC)** : les deux secrets ont été ajoutés à GitHub Actions et le pipeline a tourné en écriture pour de bon — au 2026-08-13, la base porte 451 titres, dont 86 rattachés à un jeu Steam, et 24 licences surveillées. Sans ces secrets, `igdb_tracker_sync.py` sort en `[skip]` avec le code 0 dès la première ligne (avant tout appel réseau) : le workflow reste vert, zéro écriture, comportement nominal documenté dans `docs/architecture/pipelines.yaml::igdb_tracker_sync.health`.
+**Posés le 2026-08-13.** Sans ces secrets, `igdb_tracker_sync.py` sort en `[skip]` avec le code 0 dès la première ligne (avant tout appel réseau) : le workflow reste vert, zéro écriture, comportement nominal noté dans `docs/architecture/pipelines.yaml::igdb_tracker_sync.notes`.
 
-**Deux endroits distincts depuis le lot 2 (2026-08-13)** : ces mêmes deux secrets vivent désormais à la fois dans GitHub Actions (pipeline `igdb_tracker_sync.py`, ci-dessus) **et** dans les secrets Supabase du projet (`mrmgptqpflzyavdfqwwv`), posés via `supabase secrets set` pour l'Edge Function `igdb-proxy` (recherche IGDB depuis le front — voir section dédiée ci-dessous). Une Edge Function ne lit pas les secrets GitHub Actions : la rotation de `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` doit donc se faire **aux deux endroits**, sous peine de casser silencieusement l'un des deux consommateurs.
+**Deux endroits distincts depuis le 2026-08-13** : ces mêmes deux secrets vivent à la fois dans GitHub Actions (pipeline `igdb_tracker_sync.py`, ci-dessus) **et** dans les secrets Supabase du projet (`mrmgptqpflzyavdfqwwv`), posés via `supabase secrets set` pour l'Edge Function `igdb-proxy` (recherche IGDB depuis le front, voir la section dédiée ci-dessous). Une Edge Function ne lit pas les secrets GitHub Actions : la rotation de `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` doit donc se faire **aux deux endroits**, sous peine de casser silencieusement l'un des deux consommateurs.
 
 ### Edge Function `igdb-proxy`
 
-Proxy IGDB pour l'onglet Mes jeux, id `gaming` ([supabase/functions/igdb-proxy/index.ts](../supabase/functions/igdb-proxy/index.ts)) : IGDB refuse les requêtes navigateur (CORS) et exige un client secret, le front ne peut donc pas l'appeler directement. Deux modes : `?q=<texte>` (recherche, ajout d'un jeu console) et `?collection=<id>` (les titres pas encore sortis d'une licence, pour le rattrapage immédiat du rail « À venir » — ADR-36).
+Proxy IGDB pour l'onglet Mes jeux, id `gaming` ([supabase/functions/igdb-proxy/index.ts](../supabase/functions/igdb-proxy/index.ts)) : IGDB refuse les requêtes navigateur (CORS) et exige un client secret, le front ne peut donc pas l'appeler directement. Deux modes : `?q=<texte>` (recherche, ajout d'un jeu console) et `?collection=<id>` (les titres pas encore sortis d'une licence, pour le rattrapage immédiat de la liste « À venir », ADR-36).
 
 - Secrets lus via `Deno.env.get("TWITCH_CLIENT_ID")` / `Deno.env.get("TWITCH_CLIENT_SECRET")` — jamais en dur dans le source (ce dépôt est public).
 - `verify_jwt: true` au déploiement — obligatoire, voir la leçon `jsearch-proxy` ci-dessous. ⚠️ **`verify_jwt` ne suffit pas** : il garantit que la *signature* du jeton a été validée par la passerelle, pas que l'appelant est un utilisateur connecté. La publishable key du projet — publique, en dur dans [cockpit/lib/supabase.js](../cockpit/lib/supabase.js), dans un dépôt public — passe ce filtre. Vérifié en live le 2026-08-14 : elle seule suffisait à obtenir une réponse complète. La fonction contrôle donc elle-même le rôle porté par le jeton (`isAuthenticatedUser()`, refus en 403 si ≠ `authenticated`). Décoder la charge utile sans revalider la signature est sûr **à cet endroit précis** parce que la passerelle l'a déjà fait en amont — un jeton forgé prétendant `role: authenticated` est rejeté en 401 avant d'atteindre le code (vérifié). **Toute future Edge Function doit reprendre ce contrôle** : `verify_jwt` seul laisse la porte ouverte à quiconque lit le dépôt.
@@ -102,14 +102,14 @@ Proxy IGDB pour l'onglet Mes jeux, id `gaming` ([supabase/functions/igdb-proxy/i
 
 ### Edge Function `creator-refresh`
 
-Bouton « Rafraîchir » de l'onglet Once Upon a Nerd ([supabase/functions/creator-refresh/index.ts](../supabase/functions/creator-refresh/index.ts)) : déclenche le workflow `creator-sync.yml` par `workflow_dispatch` (ADR-56).
+Bouton « Rafraîchir les chiffres » de l'onglet Chaîne ([supabase/functions/creator-refresh/index.ts](../supabase/functions/creator-refresh/index.ts)) : déclenche le workflow `creator-sync.yml` par `workflow_dispatch` (ADR-56). L'onglet l'appelle aussi de lui-même à son ouverture, quand un post est devenu dû depuis la dernière collecte (ADR-64).
 
 | Secret Supabase | Usage |
 |---|---|
 | `GITHUB_DISPATCH_TOKEN` | Jeton GitHub à grain fin, **dépôt `jarvis-cockpit` seul**, permission **Actions : Read and write** (rien d'autre). Posé via `supabase secrets set GITHUB_DISPATCH_TOKEN=…` — ce n'est **pas** un secret GitHub Actions. |
 
 - Mêmes garde-fous que `igdb-proxy` : `verify_jwt: true`, contrôle du rôle `authenticated`, CORS borné à `https://ph3nixx.github.io`, aucune écriture en base.
-- Le jeton expire (durée choisie à sa création) : le bouton répond alors « github 401 ». Le régénérer et le reposer dans les secrets Supabase.
+- Le jeton expire (durée choisie à sa création) : l'onglet écrit alors « Le relevé n'a pas pu partir : la demande a été refusée. », et la console du navigateur en donne la cause, `github 401`. Le régénérer et le reposer dans les secrets Supabase.
 
 ## Once Upon a Nerd (pipeline `pipelines/creator_sync.py`)
 
@@ -135,11 +135,11 @@ La routine Jobs Radar ([cowork-routines/jobs-radar.md](cowork-routines/jobs-rada
 
 Une Edge Function Supabase `jsearch-proxy` (déployée le 2026-05-28, vestige de la migration JSearch) portait une **seconde copie de la clé RapidAPI en clair dans son source**, en contradiction avec la règle ci-dessus, et tournait en `verify_jwt: false` — donc appelable sans authentification par quiconque devinait son slug, l'URL de base du projet étant publique ([cockpit/lib/supabase.js](../cockpit/lib/supabase.js)). Chaque appel aurait puisé dans le quota de **200 requêtes/mois** qui a déjà mis le radar en panne deux fois (juin 2026, puis 10-27 juillet 2026).
 
-Aucun appelant : rien dans le repo, zéro `functions/v1` côté front, 0 invocation sur 24 h — la routine interroge JSearch en `curl` direct. Fonction supprimée plutôt que verrouillée, la clé RapidAPI ne devant vivre qu'à **un** endroit.
+Elle n'avait aucun appelant : rien dans le repo, 0 invocation sur 24 h ; la routine interroge JSearch en `curl` direct. Fonction supprimée plutôt que verrouillée, la clé RapidAPI ne devant vivre qu'à **un** endroit.
 
 **Leçon** : une clé peut avoir des copies hors du repo. `git grep` ne les voit pas — vérifier aussi les Edge Functions (`supabase functions list`) et les prompts de routines distantes.
 
-Si un proxy redevient nécessaire (IGDB l'exige, cf. [spec tracker jeux](superpowers/specs/2026-08-12-gaming-tracker-igdb-design.md)) : secret via `Deno.env.get()`, jamais en dur, et `verify_jwt: true`.
+Une fonction qui porte un secret suit donc toujours la même règle, comme `igdb-proxy` et `creator-refresh` plus haut : secret via `Deno.env.get()`, jamais en dur, `verify_jwt: true`, et le rôle du jeton contrôlé dans le code.
 
 ## Secrets sans consommateur, à supprimer dans GitHub
 

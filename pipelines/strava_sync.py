@@ -263,12 +263,9 @@ def sync(dry_run=False):
     refresh_token = load_refresh_token_from_supabase(supabase_url, service_key) or env_refresh_token
     access_token, new_refresh_token = refresh_access_token(client_id, client_secret, refresh_token)
 
-    # Persist rotated token so the next run uses the fresh one
+    # Enregistré même en essai à blanc : Strava vient d'invalider l'ancien.
     if new_refresh_token != refresh_token:
-        if not dry_run:
-            save_refresh_token_to_supabase(supabase_url, service_key, new_refresh_token)
-        else:
-            print(f"[dry-run] Would save new refresh_token to Supabase")
+        save_refresh_token_to_supabase(supabase_url, service_key, new_refresh_token)
 
     # Step 2: Fetch recent activity list
     after_ts = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).timestamp()
@@ -287,8 +284,7 @@ def sync(dry_run=False):
 
     for i, summary in enumerate(activity_list, 1):
         activity_id = summary["id"]
-        activity_name = summary.get("name", "?")
-        print(f"[strava] ({i}/{len(activity_list)}) Fetching detail for #{activity_id}: {activity_name}")
+        print(f"[strava] ({i}/{len(activity_list)}) Fetching detail for #{activity_id}")
 
         try:
             detail = fetch_activity_detail(access_token, activity_id)

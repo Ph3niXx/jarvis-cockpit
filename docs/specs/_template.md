@@ -1,6 +1,6 @@
-# <Nom de l'onglet>
+# <Nom de l'onglet, le même que dans la navigation>
 
-> <Phrase-résumé de la finalité — 1 ligne>
+> <Phrase-résumé de la finalité, 1 ligne>
 
 ## Scope
 pro | perso | mixte
@@ -13,8 +13,8 @@ pro | perso | mixte
 RÈGLE : cette section raconte CE QUE L'UTILISATEUR FAIT pas à pas, pas le code qui tourne en dessous.
 BANNI : chemins de fichier (home.jsx:127), noms de composants (<SignalCard>), props/variables (gap=true, data.signals),
 noms de colonnes DB (brief_html), formules (body.length / 280), endpoints (/rest/v1/…), bootTier1/loadPanel/localStorage.xxx.
-Les détails techniques vont dans "Front — structure UI" et "Back — sources de données".
-Format : liste numérotée d'étapes, verbe d'action à l'utilisateur en tête ("Clic sidebar…", "Scan des signaux…", "Lit le brief…").
+Les détails techniques vont dans "Front : structure UI" et "Back : sources de données".
+Format : liste numérotée d'étapes, verbe d'action à l'utilisateur en tête ("Ouvre l'onglet depuis la navigation…", "Parcourt les signaux…", "Lit le brief…").
 -->
 <Liste numérotée de ce que fait l'utilisateur, étape par étape, en vocabulaire produit>
 
@@ -23,24 +23,28 @@ Format : liste numérotée d'étapes, verbe d'action à l'utilisateur en tête (
 RÈGLE : cette section décrit CE QUE L'UTILISATEUR VOIT ET FAIT, pas comment c'est implémenté.
 BANNI : chemins de fichier (home.jsx:127), noms de composants (<SignalCard>), props/variables (gap=true, data.signals),
 noms de colonnes DB (brief_html), formules (body.length / 280), endpoints (/rest/v1/…).
-Les détails techniques vont dans "Front — structure UI" et "Back — sources de données".
+Les détails techniques vont dans "Front : structure UI" et "Back : sources de données".
 Format bullet : **[Nom]** : [ce que l'utilisateur voit] + [ce qu'il peut faire] + [quel besoin ça couvre]. 1-2 phrases max.
 -->
 - **<Nom feature 1>** : <ce que l'utilisateur voit et peut faire, 1-2 phrases max, vocabulaire produit>
 - **<Nom feature 2>** : <idem>
 
-## Front — structure UI
+## Front : structure UI
 <HTML principal, composants, interactions JS, IDs/classes clés>
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `renderXxx()` | ... | `index.html:L123` |
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelX({ data, onNavigate })` | L'onglet | panel-x.jsx |
 
-## Back — sources de données
-<Tables Supabase concernées, colonnes clés, volumétrie>
+## Back : sources de données
+<Une ligne par table ; son nom, entre accents graves, est recopié dans le catalogue>
 
-## Back — pipelines qui alimentent
+| Table | Colonnes lues | Volumétrie |
+|-------|---------------|------------|
+| `nom_de_table` | <colonnes clés> | <nombre de lignes, période> |
+
+## Back : pipelines qui alimentent
 - Daily pipeline (main.py) → <étapes/modules concernés>
 - Pipelines dédiés (pipelines/*.py, GitHub Actions) → <idem>
 - Routines distantes / Edge Functions → <idem>
@@ -60,4 +64,4 @@ Format bullet : **[Nom]** : [ce que l'utilisateur voit] + [ce qu'il peut faire] 
 - [ ] ...
 
 ## Dernière MAJ
-<date ISO> — <commit SHA court>
+<date ISO> : <une ligne sur ce qui change>

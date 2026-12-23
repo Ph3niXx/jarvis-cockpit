@@ -1,0 +1,245 @@
+/* cockpit/styles-veille.css
+   Six onglets d'actualités (cockpit/panel-veille.jsx). Les pièces viennent de
+   cockpit/ui.css ; ici, seulement ce qui est propre à la veille. */
+
+/* ── Tête de liste : la période, les rubriques, ce qui reste à lire ─────── */
+/* Les articles gardés se posent sur la ligne du titre : la phrase, dessous, garde
+   sa largeur et la liste sa place. Un titre long ne leur laisse que le signet. */
+.vl .u-head { position: relative; }
+.vl .u-head > .u-actions { position: absolute; inset: calc((1.15 * var(--t-title) - var(--tap-sm)) / 2) 0 auto auto; }
+.vl-saved.is-tight > span:not(.u-count) { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.vl-bar { --pad: 14px; display: flex; align-items: center; gap: var(--s-2); }
+.vl-bar:has(.u-seg-btn:nth-child(3)) { --pad: 11px; }
+.vl-bar .u-seg-btn { padding-inline: var(--pad); }
+.vl-bar > .u-btn { flex: none; margin-inline: auto -10px; }
+/* À la souris, les rubriques sont toutes là, et ce qui reste à lire finit leur
+   dernière rangée. Au doigt, elles glissent sur une seule : la liste d'abord. */
+.vl-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 8px 0; }
+.vl-filters > .u-chips { display: contents; }
+.vl-state { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-block-size: var(--tap-sm); }
+.vl-state > .u-btn, .vl-undo > .u-btn { margin-inline: -10px; }
+@media (pointer: coarse) {
+  .vl-filters { display: block; margin-block: 2px 0; }
+  .vl-filters > .u-chips { display: flex; }
+  .vl-state { min-block-size: var(--tap); }
+}
+.vl-undo { display: flex; align-items: center; justify-content: space-between; gap: 0 var(--s-3); color: var(--tx2); font-size: var(--t-small); }
+.vl-dash { padding-block: 2px; }
+/* Seule, « En hausse » se lit sur la pastille de sa rubrique dès que la page est large. */
+@container main (min-width: 800px) { .vl-dash.is-echo { display: none; } }
+.vl-go-mark { display: inline-block; vertical-align: -3px; margin-inline: 3px -3px; }
+
+/* ── Liste ──────────────────────────────────────────────────────────────── */
+/* Le nom du jour reste en vue. Il couvre les bandes qui passent dessous, jusqu'aux
+   bords ; son air est dans sa marge intérieure, pour l'angle arrondi du Duo. */
+.vl-day > .u-h3 { position: sticky; inset-block-start: var(--safe-t); z-index: 2; margin-inline: calc(-1 * var(--gutter)) 0; padding: var(--s-3) 0 7px var(--gutter); background: var(--bg); }
+.vl-day + .vl-day { margin-block-start: var(--s-1); }
+/* Il ne coupe pas l'anneau de focus des boutons posés juste au-dessus. */
+.vl-filters, .vl-shelf { position: relative; z-index: 3; }
+/* Au clavier, la bande choisie ne colle pas au bord. */
+.vl-all .u-strip { scroll-margin-block: var(--s-7); }
+/* Un titre va jusqu'au bout : cinq lignes suffisent aux plus longs. */
+.vl .u-strip-title { -webkit-line-clamp: 5; }
+.vl .u-strip.is-dim .u-strip-title { color: var(--tx2); }
+.vl .u-strip.is-on .u-strip-title { color: var(--tx); font-weight: var(--w-strong); }
+/* La source passe à la ligne plutôt que d'être coupée ; une version montre ses
+   nouveautés, un article choisi sa raison, jusqu'au bout là aussi, sans ouvrir. */
+.vl .u-strip-meta > :first-child { white-space: normal; }
+.vl-version .u-strip-meta > :first-child, .vl-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.vl-id { white-space: nowrap; }
+.vl-head { display: block; text-wrap: balance; }
+.vl-kept > .icon { display: inline-block; vertical-align: -2px; margin-inline-end: 5px; }
+.vl-pick .u-strip-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 1px; }
+.vl-pick .u-strip-meta > :first-child { display: contents; }
+.vl-why { grid-column: 1 / -1; color: var(--tx); }
+.is-dim .vl-why { color: var(--tx2); }
+.vl-gone { padding-inline: var(--gutter) 12px; }
+.vl :is(.vl-stories, .u-list) > .vl-gone { padding-inline: 0; }
+.vl-stories > .vl-gone { border-block-start: 1px solid var(--line-2); }
+.vl-stories > .vl-gone:first-child { grid-column: 1 / -1; }
+.vl-more { margin-block-start: var(--s-3); inline-size: 100%; }
+.vl-end { margin-block-start: var(--s-4); }
+.vl-archived { margin: var(--s-2) -10px 0; }
+.vl-shelf { justify-content: space-between; margin-block-end: 0; }
+/* « Voir 6 autres » n'écarte pas le titre de ce qu'il annonce. */
+.vl-first > .u-section-head .u-btn { margin-block: -5px; }
+/* Au téléphone, le premier de « À lire d'abord » domine, comme sur la fiche. */
+.vl-first li:first-child .u-strip-title { font: var(--w-title) 18px/1.27 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-title); text-wrap: balance; padding-block: 3px 2px; }
+/* « Chez les labos » : quand il y a la place mais pas encore de volet. À côté de
+   la liste, la fiche dit déjà quoi lire. */
+.vl-mid, .vl-first .is-wide { display: none; }
+.vl-rest { display: none; margin-block-start: var(--s-2); }
+@container main (max-width: 799px) {
+  .vl :is(li:has(> .is-told), .vl-day.is-told) { display: none; }
+  .vl-rest.is-told { display: block; }
+}
+/* Duo ouvert en portrait : le premier sur toute la largeur, les suivants par
+   deux, les sources alignées en bas. L'étagère passe sous l'heure. */
+@container main (min-width: 620px) and (max-width: 799px) {
+  .vl :is(.vl-mid, .vl-rest) { display: block; }
+  .vl-first .is-narrow, .vl :is(li:has(> .is-told-wide), .vl-day:is(.is-told, .is-told-wide)) { display: none; }
+  .vl-first .is-wide { display: inline; }
+  .vl-first > .u-strips, .vl-mid > .vl-brief { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vl-first > .u-strips > :is(:first-child, :last-child:nth-child(even)) { grid-column: 1 / -1; }
+  .vl-first > .u-strips > li { display: grid; }
+  .vl-first > .u-strips > li:nth-child(odd):not(:first-child) > .u-strip { border-radius: var(--r-1); padding-inline-start: 12px; }
+  .vl-first .u-strip { align-items: stretch; }
+  .vl-first .u-strip-text { display: grid; grid-template-rows: 1fr auto; }
+  .vl-first .u-strip-title { align-self: start; }
+  .vl-first .vl-pick > .u-strip-text { grid-template-rows: auto 1fr; }
+  .vl-first .vl-pick .u-strip-meta { grid-template-rows: 1fr auto; }
+  .vl-first .vl-why { align-self: start; }
+  .vl .u-head > .u-actions { position: static; min-inline-size: 0; margin-block-start: max(0px, calc(var(--safe-t) - var(--top))); }
+  .vl .u-head:has(> .u-actions) > .u-head-text { padding-inline-end: min(var(--safe-t), 30px); }
+}
+/* Téléphone fermé : la période, le mot « Sources » et le retour des étagères
+   tiennent chacun sur une rangée. */
+@container main (max-width: 619px) {
+  .vl-first .is-some > :nth-child(n + 4), .vl-shelf .is-wide { display: none; }
+  .vl-bar { --pad: 10px; }
+  .vl-bar:has(.u-seg-btn:nth-child(3)) { --pad: 7px; }
+  .vl-bar > .u-btn > .icon { display: none; }
+}
+@container main (max-width: 379px) {
+  .vl-bar { --pad: 5px; }
+  .vl-bar:has(.u-seg-btn:nth-child(3)) > .u-btn { margin-inline-end: 0; inline-size: var(--tap); padding: 0; }
+  .vl-bar:has(.u-seg-btn:nth-child(3)) > .u-btn > .icon { display: block; }
+  .vl-bar:has(.u-seg-btn:nth-child(3)) > .u-btn > .u-btn-text { display: none; }
+}
+@container main (max-width: 349px) {
+  .vl-bar, .vl-bar:has(.u-seg-btn:nth-child(3)) { --pad: 4px; gap: 0; }
+  .vl-bar > .u-btn { margin-inline-end: 0; inline-size: 40px; padding: 0; }
+  .vl-bar > .u-btn > .icon { display: block; }
+  .vl-bar > .u-btn > .u-btn-text { display: none; }
+}
+/* À côté de la liste, la fiche dit déjà quoi lire et montre l'agenda. */
+@container main (min-width: 800px) {
+  .vl :is(.vl-first, .vl-dash.is-agenda, .vl-dash li + li) { display: none; }
+  .vl :is(.vl-dash, .vl-all) { margin-block-start: 0; }
+  .vl :is(.u-notice, .vl-dash:not(.is-agenda)) ~ :is(.vl-dash, .vl-all) { margin-block-start: var(--s-4); }
+  .vl-day > .u-h3 { margin-inline-end: calc(-1 * var(--gutter)); }
+}
+/* À la souris, c'est la bande de la liste qui défile, marge comprise. */
+@media (hover: hover) and (pointer: fine) {
+  @container main (min-width: 800px) { .vl-day > .u-h3 { inset-block-start: calc(-1 * var(--top)); } }
+}
+
+/* ── Fiche ──────────────────────────────────────────────────────────────── */
+.vl-title { font: var(--w-title) var(--t-article)/1.2 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-title); }
+.vl-title:focus { outline: none; }
+.vl .u-pane-scroll > .vl-back { margin-inline-start: -10px; }
+.vl .u-pane-scroll > .vl-back + * { margin-block-start: var(--s-2); }
+/* La source, un bouton au fil de la ligne, se touche du pouce. */
+.vl-from { color: var(--tx2); line-height: 1.45; }
+.vl-from > .u-link { display: inline-block; padding-block: 11px; margin-block: -11px; }
+.vl .u-pane-scroll > .vl-from { margin-block-start: var(--s-2); }
+.vl .u-pane-scroll > .vl-from + * { margin-block-start: var(--s-4); }
+.vl-text { font-size: var(--t-read); line-height: 1.6; }
+.vl :is(.vl-text, .vl-story-text, .vl-points) { text-wrap: pretty; }
+/* Dans la fenêtre du téléphone, le titre est déjà dans l'en-tête. */
+.vl .u-sheet :is(.vl-title, .vl-back) { display: none; }
+.vl .u-sheet.is-full .u-sheet-head .u-h2 { font-size: 19px; line-height: 1.25; }
+.vl .u-sheet-body > * + * { margin-block-start: var(--s-5); }
+.vl .u-sheet-body > :is(.vl-from, .vl-agenda) { margin-block-start: 0; }
+.vl .u-sheet-body > .vl-from + * { margin-block-start: var(--s-3); }
+/* Une rangée d'actions : lire, puis quatre gestes en pictogrammes. Un état
+   se voit au pictogramme : signet plein, enveloppe ouverte. */
+.vl :is(.u-pane-foot, .u-sheet-foot) { flex-wrap: nowrap; }
+.vl :is(.u-pane-foot, .u-sheet-foot) > .vl-go { flex: 1 1 auto; }
+.vl :is(.u-pane-foot, .u-sheet-foot) > .vl-act { flex: none; inline-size: var(--tap); padding: 0; }
+.vl-act:has(> .icon) > .u-btn-text, .vl-act .vl-word { display: none; }
+.vl-act .vl-word { margin-inline-start: 8px; }
+.vl-act > .u-btn-text > .icon { display: inline-block; vertical-align: -4px; }
+/* Petit téléphone : le bouton se resserre, puis prend sa propre rangée. */
+@container main (max-width: 379px) {
+  .vl .u-sheet-foot { gap: 6px; }
+  .vl .u-sheet-foot > .vl-go { padding-inline: 10px; }
+}
+@container main (max-width: 349px) {
+  .vl .u-sheet.is-full .u-sheet-head .u-h2 { font-size: 17px; }
+  .vl .u-sheet-foot { flex-wrap: wrap; }
+  .vl .u-sheet-foot > .vl-go { flex-basis: 100%; }
+  .vl .u-sheet-foot > .vl-act { flex: 1 1 0; }
+}
+.vl .u-sheet-foot > .vl-go > .icon { display: none; }
+/* Les quatre mots tiennent à côté de « Lire l'article » à partir d'ici. */
+@container main (min-width: 1180px) {
+  .vl .u-pane-foot > .vl-act { inline-size: auto; padding: 6px 14px; }
+  .vl-act:has(> .icon) > .u-btn-text, .vl-act .vl-word { display: inline; }
+}
+
+/* ── À lire d'abord : une première page, pas des cartes ─────────────────── */
+.vl-fronts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-6) var(--s-6); }
+.vl .vl-fronts > .u-section { margin: 0; }
+.vl-stories, .vl-brief { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: var(--s-6); }
+.vl-stories { row-gap: var(--s-4); }
+.vl-story { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; padding-block-start: var(--s-3); border-block-start: 1px solid var(--line-2); overflow-wrap: anywhere; }
+/* Le grand caractère reste au premier sujet : en colonne étroite, il criait. */
+.vl-story h3 { font: var(--w-strong) 17px/1.32 var(--font-text); }
+.vl-story h3 > button::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+.vl-story-text { line-height: 1.5; }
+.vl-story-text.is-short { display: none; }
+.vl-story.is-big h3 { font: var(--w-title) var(--t-h2)/1.28 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-title); }
+.vl-story.is-dim :is(h3, .vl-story-text, .vl-points) { color: var(--tx2); }
+.vl-points { display: grid; gap: 6px; max-inline-size: var(--measure); line-height: 1.5; }
+.vl-points > li { position: relative; padding-inline-start: 18px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.vl-points > li::before { content: ""; position: absolute; inset: .62em auto auto 3px; inline-size: 5px; block-size: 5px; border-radius: 50%; background: currentColor; }
+.vl-stories + .vl-foot { margin-block-start: var(--s-4); }
+.vl-brief { border-block-start: 1px solid var(--line-2); }
+.vl-brief .u-row, .vl-brief .u-row-main { align-items: start; }
+@media (hover: hover) { .vl-story:hover h3 { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; } }
+/* Duo ouvert : une page de titres. Un seul extrait, celui du premier sujet, fini à
+   la phrase ; deux nouveautés entières par version ; les raisons d'un choix. */
+@container main (min-width: 800px) and (max-width: 1079px) {
+  .vl-story:not(.is-big) > .vl-story-text:not(.is-why), .vl-story-text.is-long { display: none; }
+  .vl-story-text.is-short { display: block; }
+  .vl-story.is-big h3 { font-size: 23px; line-height: 1.22; }
+  .vl-points > li { display: block; }
+  .vl-points > :nth-child(n + 3) { display: none; }
+}
+@container main (min-width: 1080px) {
+  .vl-stories, .vl-brief { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vl-story.is-big { grid-column: 1 / -1; }
+  .vl-story.is-big h3 { font-size: 28px; }
+}
+/* Deux colonnes : le dernier sujet, s'il est seul sur sa rangée, la prend
+   entière ; pas de filet sous la dernière rangée de lignes. */
+@container main (min-width: 620px) and (max-width: 799px) { .vl-brief > :nth-last-child(2):nth-child(odd) { border-block-end: 0; } }
+@container main (min-width: 1080px) and (max-width: 1499px) {
+  .vl-stories:has(> .is-big) > :last-child:nth-child(even), .vl-stories:not(:has(> .is-big)) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .vl-brief > :nth-last-child(2):nth-child(odd) { border-block-end: 0; }
+}
+/* Grand écran : le premier sujet tient deux colonnes, avec les titres des autres
+   sources (ou le résumé de l'article), et les suivants à côté. */
+.vl-story > .u-list { position: relative; z-index: 2; }
+@container main (max-width: 1499px) { .vl .vl-wide { display: none; } }
+@container main (min-width: 1500px) {
+  .vl-stories, .vl-brief { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .vl-story.is-big { grid-column: span 2; }
+  .vl-story.is-big:is(:has(> .u-list > :nth-child(3)), :nth-last-child(3)) { grid-row: span 2; }
+  .vl-stories:not(:has(> .is-big > .u-list > :nth-child(3))) > :nth-child(9) { display: none; }
+  .vl-brief > :is(:nth-last-child(2):not(:nth-child(3n)), :nth-last-child(3):nth-child(3n + 1)) { border-block-end: 0; }
+}
+/* Ce qui se parcourt en lignes, « Chez les labos » ou les prochaines sorties,
+   prend la troisième colonne, à côté des sujets. */
+@container main (min-width: 1500px) {
+  .vl-fronts:has(> * + .is-side) { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .vl-fronts:has(> * + .is-side) > * { grid-column: 1 / -1; }
+  .vl-fronts > :has(+ .is-side) { grid-column: span 2; }
+  .vl-fronts > * + .is-side { grid-column: 3; }
+  .vl-fronts > :has(+ .is-side) > .vl-stories { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vl-fronts > :has(+ .is-side) .is-big { grid-column: 1 / -1; grid-row: auto; }
+  .vl-fronts > :has(+ .is-side) > .vl-stories > :last-child:nth-child(even) { grid-column: 1 / -1; }
+  .vl-fronts > * + .is-side > .vl-brief { grid-template-columns: minmax(0, 1fr); }
+  .vl-fronts > * + .is-side > .vl-brief > .u-row:not(:last-child) { border-block-end: 1px solid var(--line); }
+}
+
+/* ── Prochaines sorties ─────────────────────────────────────────────────── */
+.vl-agenda { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--s-4) var(--s-6); align-items: start; }
+.vl-agenda > .u-btn { justify-self: start; }
+.vl-release { border-block-end: 1px solid var(--line); }
+.vl-release > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s-3); align-content: center; min-block-size: var(--tap); padding-block: 8px; }
+.vl-release > summary > .u-fold-mark { grid-area: 1 / 2 / span 2; align-self: center; }
+.vl-release-title { font-size: var(--t-control); font-weight: var(--w-strong); line-height: 1.35; text-wrap: pretty; }
+.vl-release-body { padding-block-end: var(--s-3); }
+.vl-release-body > .u-link { display: inline-flex; align-items: center; min-block-size: var(--tap); }

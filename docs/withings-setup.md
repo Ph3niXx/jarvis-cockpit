@@ -1,146 +1,78 @@
-# Withings Integration — Setup Guide
+# Relier Withings
 
-## Prerequisites
+La balance envoie tes pesées à Withings. Une collecte les recopie chaque jour dans l'onglet Forme. Il faut le PC pour refaire l'autorisation ; le reste se fait dans un navigateur, sur le PC ou le téléphone.
 
-1. A Withings account with at least one measurement synced (weight, composition…)
-2. A Withings Developer app (create at https://developer.withings.com/dashboard/)
-   - Callback URL: `http://localhost:8000/callback`
-   - Note your **Client ID** and **Consumer Secret** (= Client Secret)
+## Remettre en marche
 
-## Step 1 — Get your refresh token (one-time)
+### L'autorisation a expiré
 
-Run the OAuth script locally:
+C'est la panne habituelle. La collecte est à l'arrêt après plusieurs échecs d'affilée, et le journal de son dernier passage (dans Santé, fiche Withings) contient `invalid refresh_token`.
 
-```bash
-cd jarvis-cockpit
-python scripts/withings_oauth_init.py
-```
+1. **Refais l'autorisation, sur le PC.** Dans un terminal ouvert sur le dossier du cockpit :
 
-The script:
-- Reads your Client ID and Client Secret from `Config.txt` (if present) or prompts for them
-- Opens your browser on the Withings consent screen
-- Captures the callback code and exchanges it for a refresh token
-- Prints your `WITHINGS_REFRESH_TOKEN` (et un `WITHINGS_USER_ID` purement informatif : **aucun pipeline ne le lit**, n'en faites pas un secret)
+   ```bash
+   python scripts/withings_oauth_init.py
+   ```
 
-If you want to automate, create `Config.txt` at the repo root:
-```
-WITHINGS_CLIENT_ID=your_id
-WITHINGS_CLIENT_SECRET=your_secret
-```
+   Le navigateur s'ouvre sur Withings : accepte dans les trois minutes. Le terminal affiche ensuite `WITHINGS_REFRESH_TOKEN=` suivi du nouveau jeton. S'il te demande d'abord un Client ID et un secret, ils sont sur le [portail développeur de Withings](https://developer.withings.com/dashboard/).
 
-## Step 2 — Add GitHub Secrets
+2. **Efface l'ancien jeton.** La collecte lit la base avant GitHub : un vieux jeton resté là passerait devant le nouveau. Dans l'[éditeur SQL de Supabase](https://supabase.com/dashboard/project/mrmgptqpflzyavdfqwwv/sql/new) :
 
-Repo settings → Secrets and variables → Actions → New repository secret.
+   ```sql
+   delete from user_profile where key = 'withings_refresh_token';
+   ```
 
-Add these 3 secrets:
+   Aucune ligne effacée ? C'est bon aussi : il n'y en avait pas.
 
-| Secret | Value |
-|---|---|
-| `WITHINGS_CLIENT_ID` | Your Withings app Client ID |
-| `WITHINGS_CLIENT_SECRET` | Your Withings app Consumer Secret |
-| `WITHINGS_REFRESH_TOKEN` | The token printed in Step 1 |
+3. **Pose le nouveau.** Sur GitHub, dans [Settings > Secrets and variables > Actions](https://github.com/Ph3niXx/jarvis-cockpit/settings/secrets/actions), remplace la valeur de `WITHINGS_REFRESH_TOKEN`.
 
-The workflow also uses the existing `SUPABASE_URL` + `SUPABASE_SERVICE_KEY`.
+4. **Relance avec tout l'historique.** Ouvre la [page de la collecte](https://github.com/Ph3niXx/jarvis-cockpit/actions/workflows/withings-sync.yml), clique sur **Run workflow**, remplace `false` par `true` sous « Backfill full history », puis valide. Ou, depuis le terminal :
 
-⚠️ `WITHINGS_REFRESH_TOKEN` est à **usage unique** : le premier run le consomme
-et bascule la chaîne sur `user_profile.withings_refresh_token`. Voir
-[Token refresh](#token-refresh).
+   ```bash
+   gh workflow run withings-sync.yml -f backfill=true
+   ```
 
-## Step 3 — Initial backfill
+   Ne saute pas le `true` : un passage normal ne relit que les sept derniers jours, et les pesées d'avant ne reviendraient pas.
 
-**Obligatoire, et pas seulement à la première installation** : un run normal
-n'interroge que les `INCREMENTAL_DAYS = 7` derniers jours. Après une coupure,
-tout ce qui précède cette fenêtre serait sauté définitivement — alors que
-Withings conserve l'historique côté serveur. Attendre le cron ne suffit pas.
+5. **Vérifie.** Le passage est vert en une minute environ, et ta dernière pesée est dans Forme. Dans le journal, `nouveau refresh_token enregistré dans user_profile` veut dire que les passages suivants se feront seuls. Santé ne change qu'à son prochain contrôle, une fois par jour.
 
-Trigger a full history sync:
+### La collecte ne part plus
 
-1. Actions tab → **"Withings — Measurements Sync"**
-2. Run workflow → Set `backfill` to `true` → Run workflow
-3. Wait ~30 seconds
+GitHub coupe une collecte planifiée quand le dépôt est resté 60 jours sans activité. Santé ne donne pas l'alerte : elle dit « Au repos », car une semaine sans pesée n'est pas une panne. Un signe ne trompe pas : sur la fiche de Withings, « Dernier passage » date de plusieurs jours.
 
-## Step 4 — Verify
+Ouvre la [page de la collecte](https://github.com/Ph3niXx/jarvis-cockpit/actions/workflows/withings-sync.yml), clique sur **Enable workflow**, puis fais l'étape 4 ci-dessus.
 
-```sql
-SELECT measure_date, weight_kg, fat_pct, muscle_mass_kg, hydration_kg
-FROM withings_measurements ORDER BY measure_date DESC LIMIT 10;
-```
+## Première installation
 
-The cockpit's Forme panel will automatically show the Composition section
-and the trend charts once at least one row is present.
+1. Crée une application sur le [portail développeur de Withings](https://developer.withings.com/dashboard/). Comme adresse de rappel (Callback URL), donne exactement `http://localhost:8000/callback`. Note le Client ID et le Consumer Secret.
+2. Sur le PC, crée un fichier `Config.txt` à la racine du dossier du cockpit. Git l'ignore, il ne part pas en ligne. Sans lui, le script te demandera les deux valeurs.
 
-## Automatic schedule
+   ```
+   WITHINGS_CLIENT_ID=ton_client_id
+   WITHINGS_CLIENT_SECRET=ton_consumer_secret
+   ```
 
-The workflow runs daily at **4:45 UTC** (6:45 Paris). It pulls the last
-7 days incrementally.
+3. Sur GitHub, dans [Settings > Secrets and variables > Actions](https://github.com/Ph3niXx/jarvis-cockpit/settings/secrets/actions), crée deux secrets avec les mêmes noms et les mêmes valeurs : `WITHINGS_CLIENT_ID` et `WITHINGS_CLIENT_SECRET`. `SUPABASE_URL` et `SUPABASE_SERVICE_KEY` y sont déjà.
+4. Suis « L'autorisation a expiré », de l'étape 1 à l'étape 5. `WITHINGS_REFRESH_TOKEN` est le troisième secret, à créer en route.
 
-## Measure types synced
+Tous les secrets du cockpit sont dans [Clés et secrets](secrets.md).
 
-| Withings type | Column | Unit |
-|---|---|---|
-| 1 | `weight_kg` | kg |
-| 6 | `fat_pct` | % |
-| 8 | `fat_mass_kg` | kg |
-| 76 | `muscle_mass_kg` | kg |
-| 77 | `hydration_kg` | kg |
-| 88 | `bone_mass_kg` | kg |
+## Si ça ne marche pas
 
-Multiple pesées the same day are collapsed to one row — the column-level
-latest value wins (not an average).
+Le message est dans le journal : fiche de Withings dans Santé, puis « Ouvrir le dernier passage ».
 
-## Dry-run mode
+- **`invalid refresh_token`, alors que l'autorisation vient d'être refaite** : l'ancien jeton était encore en base. Fais l'étape 2, puis la 4. Le nouveau n'a pas servi, il est toujours bon.
+- **`lecture du refresh_token refusée` ou `impossible`** : Supabase n'a pas répondu, et la collecte s'est rabattue sur le secret GitHub, déjà périmé. L'autorisation n'y est pour rien. Relance plus tard ; si ça dure, vérifie le secret `SUPABASE_SERVICE_KEY`.
+- **`Persistance du refresh_token Withings échouée`** : le nouveau jeton n'a pas pu être gardé. Relance dans les huit heures, l'ancien peut encore servir. Sinon, refais l'autorisation.
+- **`invalid client id/secret`** : `WITHINGS_CLIENT_ID` ou `WITHINGS_CLIENT_SECRET` n'est pas celui du portail développeur.
+- **`Missing required environment variable`** : le secret nommé juste après manque sur GitHub.
+- **`No authorization code received`, dans le terminal** : les trois minutes sont passées, ou l'adresse de rappel du portail n'est pas la bonne. Relance le script.
+- **Passage vert, mais il manque des pesées** : relance avec `true` sous « Backfill full history ». C'est sans risque : chaque jour a une seule ligne, réécrite.
 
-```bash
-export WITHINGS_CLIENT_ID=...
-export WITHINGS_CLIENT_SECRET=...
-export WITHINGS_REFRESH_TOKEN=...
-export SUPABASE_URL=...
-export SUPABASE_SERVICE_KEY=...
+## Bon à savoir
 
-python pipelines/withings_sync.py --dry-run
-```
-
-## Token refresh
-
-Withings fait tourner le refresh_token à **chaque** appel et invalide
-l'ancien **immédiatement**. Il n'existe **aucune période de grâce**.
-
-> ⚠️ Cette page a affirmé le contraire — « Withings keeps the previous token
-> valid for a grace period (usually days) » — et c'est cette phrase qui a tué
-> le pipeline. `withings_sync.py` jetait le token tourné en s'appuyant dessus :
-> un seul run réussi le 2026-04-23, puis `invalid refresh_token` tous les jours
-> jusqu'au 2026-08-25. Corrigé dans le code le 2026-07-26 ; corrigé ici le
-> 2026-08-25. Voir ADR-45 et [ADR-49](architecture/decisions.md).
-
-Fonctionnement réel :
-
-1. Le pipeline lit `user_profile.withings_refresh_token` (Supabase) et se
-   rabat sur le secret `WITHINGS_REFRESH_TOKEN` seulement s'il n'y a rien.
-2. Il échange le token, puis **écrit immédiatement** le nouveau en base —
-   *avant* d'aller chercher les mesures, pour qu'un échec de récupération
-   n'emporte pas le token avec lui.
-3. Si cette écriture échoue, le run **lève** au lieu d'avertir : le token
-   venant d'être consommé, un échec silencieux reproduirait la panne.
-
-**Le secret GitHub ne vaut donc que pour le premier run** suivant une
-(ré)autorisation. Ensuite, la source de vérité est Supabase — il est normal
-et attendu que le secret devienne périmé.
-
-**Ne rejouez pas `withings_oauth_init.py` tant que la chaîne tourne** : cela
-invaliderait le token en base et rouvrirait la panne.
-
-Symptôme d'un token mort — noter le **503**, pas un 401 :
-
-```
-RuntimeError: Withings token refresh failed (status=503):
-{"status": 503, "body": {}, "error": "Invalid Params: invalid refresh_token"}
-```
-
-Remède : rejouer `python scripts/withings_oauth_init.py`, remettre le secret,
-puis **relancer le workflow avec `backfill=true`** (étape 3) — un run normal
-ne regarde que les 7 derniers jours et sauterait tout le trou.
-
-## Rate limits
-
-Withings allows 120 requests per minute per IP. One cron run = 2 requests
-(1 token refresh + 1 getmeas). Comfortable margin.
+- La collecte est prévue à 4 h 45 UTC, soit 6 h 45 à Paris l'été et 5 h 45 l'hiver. GitHub la lance souvent des heures plus tard.
+- Withings donne un nouveau jeton à chaque passage, et la collecte le garde en base (`user_profile`, clé `withings_refresh_token`). Le secret GitHub ne sert donc qu'une fois, juste après une autorisation. Ensuite, il est normal qu'il soit périmé.
+- Tant que la collecte marche, ne relance pas le script d'autorisation : tu risquerais de couper le jeton en service.
+- L'ancien jeton meurt dès que le nouveau sert, et au plus tard huit heures après. Ce guide a longtemps affirmé qu'il restait valable plusieurs jours : c'est faux. La collecte, écrite sur cette idée, jetait le nouveau jeton, et tous ses passages ont échoué à partir du 24 avril 2026 (ADR-49).
+- Sont gardés le poids, le taux de graisse, la masse grasse, le muscle, l'eau et les os. Si tu te pèses plusieurs fois le même jour, la dernière valeur compte.

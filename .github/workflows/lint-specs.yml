@@ -27,7 +27,7 @@ jobs:
         # La règle éditoriale "vocabulaire produit" doit rester dure sur
         # les deux sections : zéro chemin code, composant JSX, prop, colonne
         # DB, endpoint, jargon infra (Tier 1/2, bootTier, loadPanel,
-        # localStorage technique, hooks React). Voir CLAUDE.md §§ "Règle
+        # localStorage technique, hooks React). Voir docs/specs/MAINTENANCE.md §§ "Règle
         # éditoriale section Fonctionnalités" et "Règle éditoriale section
         # Parcours utilisateur". Si cette étape fail, réécris la section
         # concernée avant de merger.

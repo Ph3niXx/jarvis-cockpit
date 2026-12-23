@@ -2,7 +2,7 @@
 """
 Sport RSS -> Supabase sync pipeline.
 
-Fetches ~10 French sport RSS feeds (L'Equipe, RMC, Eurosport, Cyclism'Actu)
+Fetches a dozen French sport RSS feeds (L'Equipe, RMC, Cyclism'Actu...)
 grouped by discipline, de-duplicates by URL, and upserts into sport_articles.
 
 Usage:
@@ -25,7 +25,7 @@ import requests
 # ---------------------------------------------------------------------------
 
 # (source_name, url, category)
-# category values must match cockpit/app.jsx sport panel: foot / rugby / cyclisme / tennis / natation / esport
+# category values must match SPORT_DATA in cockpit/lib/data-loader.js: foot / rugby / cyclisme / tennis / natation / esport
 LEQUIPE_BASE = "https://dwh.lequipe.fr/api/edito/rss?path="
 RSS_FEEDS = [
     # Football

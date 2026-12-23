@@ -1,0 +1,282 @@
+/* cockpit/shell.css
+   La coque : cockpit/shell.jsx, l'écran d'attente, les messages et la palette.
+
+   Géométrie. Chaque bord a sa marge : la zone prise par le système
+   (--safe-*, 0 sur PC) et la place de la navigation (--nav-*, posée par le
+   mode ci-dessous). .main prend le plus grand des deux, bord par bord. Aucune
+   mesure d'appareil n'est écrite en dur : le Duo donne sa colonne de l'heure
+   par env(safe-area-inset-right), et selon la version d'iOS elle vaut 84 ou 0. */
+
+@layer shell {
+:root {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --nav-l: 0px;
+  --nav-r: 0px;
+  --nav-b: 0px;
+  /* Ce qui recouvre le bas de la page : la barre, ou l'indicateur d'accueil. */
+  --foot: max(var(--nav-b), var(--safe-b));
+}
+
+  /* La fenêtre ne défile jamais, seul .main défile. Dans l'application
+     installée, iOS décale les barres fixes d'une page qui défile dès qu'on plie
+     ou qu'on tourne le téléphone. `inset: 0` et non 100dvh : en 27.2, cette
+     unité dépasse parfois de 82 px la zone vraiment affichée. */
+  .app { position: fixed; inset: 0; }
+  .main {
+    container: main / size;
+    position: absolute; inset-block: 0;
+    inset-inline: max(var(--safe-l), var(--nav-l)) max(var(--safe-r), var(--nav-r));
+    overflow: hidden auto; overscroll-behavior-y: contain;
+    /* Une barre de défilement qui apparaît ne décale pas la page. */
+    scrollbar-gutter: stable;
+    scroll-padding-block: calc(var(--safe-t) + 12px) calc(var(--foot) + 12px);
+    --gutter: 16px;
+  }
+  .main:focus { outline: none; }
+  /* À la souris, une page « liste et fiche » a déjà ses deux barres (ui.css). */
+  @media (hover: hover) and (pointer: fine) {
+    .main:has(.u-page.is-list > .u-pane) { scrollbar-gutter: auto; }
+  }
+  /* Deux bandes côte à côte : la place gardée pour la barre prend la couleur de
+     celle de droite. */
+  @media (hover: hover) and (pointer: fine) and (min-width: 900px) {
+    .main:has(.u-page.is-split:not(.is-list) > .on-paper:last-child) { background: var(--paper); }
+  }
+  .is-locked .main { overflow: hidden; }
+  /* Duo ouvert en portrait : l'heure est posée sur la page. Dès qu'on défile,
+     une bande de tôle la garde lisible. */
+  .main-cap { position: sticky; inset-block-start: 0; z-index: 10; block-size: 0; pointer-events: none; }
+  .main-cap::before { content: ""; position: absolute; inset: 0 0 auto; block-size: var(--safe-t); background: var(--panel); opacity: 0; }
+  @supports (animation-timeline: scroll()) {
+    .main-cap::before { animation: main-cap linear both; animation-timeline: scroll(); animation-range: 0 40px; }
+    @keyframes main-cap { from { opacity: 0; } to { opacity: 1; } }
+  }
+  .skip-link { position: fixed; inset: 8px auto auto 8px; z-index: 60; padding: 10px 16px; border-radius: var(--r-2); background: var(--solid); color: var(--on-solid); font-weight: var(--w-strong); translate: 0 -80px; }
+  .skip-link:focus { translate: 0; }
+
+  /* ═══ Navigation : des fenêtres éteintes, sauf celle qui demande un geste */
+  .nav { position: fixed; z-index: 20; background: var(--panel-nav); color: var(--panel-tx); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .nav-item {
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    inline-size: 100%; min-inline-size: 0;
+    border-radius: var(--r-1); background: var(--panel-fill-2); color: var(--panel-tx);
+    font-size: 13px; line-height: 1.2; touch-action: manipulation;
+    transition: background-color .28s var(--ease), color .28s var(--ease);
+  }
+  .nav-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-item.is-active { background: var(--glass); color: var(--glass-tx); font-weight: var(--w-strong); }
+  @media (hover: hover) { .nav-item:not(.is-active):hover { background: var(--panel-line); } }
+  .nav-lamp { flex: none; font: var(--w-num) 15px/1 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-num); }
+
+  /* Dans la liste entière, seul le chiffre s'allume : la page garde la parole. */
+  .nav-group .nav-item { padding-inline: 8px; }
+  .nav-group .nav-item > .icon { display: none; }
+  .nav-group .nav-label { order: -1; }
+  .nav-group .nav-item:is(.is-warn, .is-bad) { font-weight: var(--w-strong); }
+  .nav-group .nav-lamp { min-inline-size: 26px; padding: 4px 6px; margin-inline-end: -4px; border-radius: 4px; text-align: center; }
+  .nav-item.is-warn .nav-lamp { background: var(--lamp-warn); color: var(--on-lamp-warn); }
+  .nav-item.is-bad .nav-lamp { background: var(--lamp-bad); color: var(--on-lamp-bad); }
+
+  /* Barre, colonne et rail : allumé, le chiffre prend la place du pictogramme. */
+  .nav-favs { display: grid; gap: 4px; }
+  .nav-favs .nav-item { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 2px; min-block-size: 58px; font-size: 13px; text-align: center; border-radius: 7px; }
+  .nav-favs .nav-label { max-inline-size: 100%; text-overflow: clip; letter-spacing: -.01em; }
+  .nav-favs .nav-lamp { min-inline-size: 44px; block-size: 26px; padding-inline: 5px; border-radius: 6px; display: grid; place-items: center; font-size: 18px; outline: 2.5px solid var(--glass); }
+  .nav-call { display: none; }
+  .nav-more > .nav-item:is(.has-bad, .has-warn)::after { content: ""; position: absolute; inset-block-start: 5px; inset-inline-end: calc(50% - 20px); inline-size: 11px; block-size: 11px; border-radius: 3px; outline: 2px solid var(--glass); }
+  .nav-more > .has-bad::after { background: var(--lamp-bad); }
+  .nav-more > .has-warn::after { background: var(--lamp-warn); }
+
+  /* L'essai des voyants, au démarrage : tout s'allume, puis ne reste que ce
+     qui compte. Le seul moment animé de l'application. */
+  .is-lamp-test .nav-item { background: var(--lamp-warn); color: var(--on-lamp-warn); transition: none; }
+  .is-lamp-test .nav-favs .nav-lamp { background: var(--lamp-warn); color: var(--on-lamp-warn); }
+
+  /* ── 1. Barre en bas : téléphones ordinaires, Duo ouvert en portrait ──── */
+  @media (max-width: 1099px) {
+    :root:not([data-sys]) { --bar-h: 60px; --nav-b: calc(var(--bar-h) + max(var(--safe-b) - 10px, 0px)); }
+    :root:not([data-sys]) .nav { inset: auto 0 0; block-size: var(--nav-b); padding: 4px max(6px, var(--safe-r)) 0 max(6px, var(--safe-l)); }
+    /* Largeurs selon le nom : à parts égales, « Médiathèque » était coupé. */
+    :root:not([data-sys]) .nav-favs { grid-auto-flow: column; grid-auto-columns: minmax(52px, auto); }
+    :root:not([data-sys]) .nav-favs .nav-item { min-block-size: 52px; }
+    .nav-brand, .nav-search, .nav-tree, .nav-foot { display: none; }
+  }
+
+  /* ── 2. Colonne système du Duo : sous l'heure, ancrée en bas ──────────── */
+  @media (max-width: 1099px) {
+    :root[data-sys] .nav {
+      inset-block: 0; inset-inline: auto 0; inline-size: var(--safe-r);
+      display: flex; flex-direction: column; justify-content: flex-end;
+      padding: 0 4px max(8px, calc(var(--safe-b) - 6px));
+    }
+    :root[data-sys="left"] .nav { inset-inline: 0 auto; inline-size: var(--safe-l); }
+    :root[data-sys] .nav-call { display: block; }
+    :root[data-sys] .nav-call ~ .nav-more > .nav-item::after { display: none; }
+    /* L'onglet rare qui s'est allumé est là, et ouvert : « Tout » ne l'est pas aussi. */
+    :root[data-sys] .nav-call:has(.is-active) ~ .nav-more > .nav-item { background: var(--panel-fill-2); color: var(--panel-tx); font-weight: inherit; }
+  }
+  /* Duo fermé et couché : 466 px de haut, l'heure et la caméra prennent la
+     colonne. La barre reste en bas, sur une seule ligne. Au doigt seulement : une
+     fenêtre de PC étroite et basse y coupait les noms. */
+  @media (max-width: 1099px) and (max-height: 520px) and (pointer: coarse) {
+    :root:not([data-sys]) { --bar-h: 52px; }
+    :root:not([data-sys]) .nav-favs { grid-auto-columns: minmax(0, 1fr); }
+    :root:not([data-sys]) .nav-favs .nav-item { flex-direction: row; min-block-size: 44px; gap: 7px; }
+    :root:not([data-sys]) .nav-favs .nav-lamp { min-inline-size: 34px; block-size: 24px; }
+    :root:not([data-sys]) .nav-more > .nav-item:is(.has-bad, .has-warn)::after { inset-inline-end: 8px; }
+  }
+
+  /* ── 3. Rail à gauche : petite fenêtre de PC, ou navigation réduite ────── */
+  @media (min-width: 700px) and (max-width: 1099px) and (hover: hover) and (pointer: fine) {
+    :root:not([data-sys]) { --nav-b: 0px; --nav-l: 84px; }
+    :root:not([data-sys]) .nav { inset: 0 auto 0 0; inline-size: var(--nav-l); block-size: auto; padding: 14px 6px; }
+    :root:not([data-sys]) .nav-favs { grid-auto-flow: row; grid-auto-columns: auto; }
+    :root:not([data-sys]) .nav-call { display: block; }
+    :root:not([data-sys]) .nav-call ~ .nav-more > .nav-item::after { display: none; }
+    :root:not([data-sys]) .nav-call:has(.is-active) ~ .nav-more > .nav-item { background: var(--panel-fill-2); color: var(--panel-tx); font-weight: inherit; }
+    :root:not([data-sys]) .nav-favs .nav-item { min-block-size: 58px; }
+  }
+
+  /* ── 4. Panneau entier à gauche : PC ──────────────────────────────────── */
+  @media (min-width: 1100px) {
+    :root { --nav-l: 248px; }
+    .nav { inset: 0 auto 0 0; inline-size: var(--nav-l); display: flex; flex-direction: column; padding: 18px 12px 14px; }
+    .nav-favs { display: none; }
+    .nav-brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block-end: 10px; }
+    .nav-logo { flex: none; inline-size: 28px; block-size: 28px; border-radius: 7px; }
+    .nav-logo > .is-sky { fill: var(--logo-sky); }
+    .nav-logo > .is-ground { fill: var(--logo-ground); }
+    .nav-logo > .is-wings { stroke: var(--logo-wings); }
+    .nav-mark { display: flex; align-items: center; gap: 10px; padding: 4px; border-radius: var(--r-1); font: var(--w-title) 20px/1.2 var(--font-title); font-stretch: var(--wd-title); letter-spacing: var(--ls-title); }
+    .nav-search { min-block-size: 36px; padding-inline: 8px 10px; margin-block-end: 14px; justify-content: flex-start; }
+    .nav-search .icon { inline-size: 18px; block-size: 18px; }
+    .nav-search kbd { margin-inline-start: auto; font: 12px/1 var(--font-text); }
+    .nav-tree { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; scrollbar-width: thin; margin: 0 -6px 10px; padding: 0 6px; }
+    .nav-tree .nav-item { min-block-size: 31px; }
+    .nav-tree .nav-group:first-child { margin-block-start: 0; }
+    .nav-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .nav-foot .nav-theme .icon { display: none; }
+    .nav-foot .nav-theme .u-seg-btn { padding-inline: 13px; }
+  }
+  /* Écran d'ordinateur portable : l'arbre se resserre pour tenir entier. */
+  @media (min-width: 1100px) and (max-height: 871px) and (pointer: fine) {
+    .nav-tree .nav-item { min-block-size: 26px; padding-block: 2px; }
+    .nav-tree .nav-group:not(:first-child) { margin-block-start: 8px; }
+    .nav-tree .nav-group ul { gap: 3px 4px; }
+    .nav-tree .nav-group-title { margin-block-end: 3px; }
+  }
+  @media (min-width: 1100px) and (pointer: coarse) { :is(.nav-tree .nav-item, .nav-search, .nav-mark, .nav-foot .u-seg-btn) { min-block-size: 44px; } }
+  /* Page sans navigation (mediatheque.html). */
+  :root.is-bare { --nav-l: 0px; --nav-r: 0px; --nav-b: 0px; }
+  .nav-group { margin-block-start: 14px; }
+  .nav-group-title { font-weight: var(--w-strong); font-size: 13px; line-height: 1.3; margin-block-end: 5px; }
+  .nav-group ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+
+  @media (min-width: 1100px) {
+    :root.is-nav-rail { --nav-l: 84px; }
+    .is-nav-rail .nav { padding-inline: 6px; }
+    .is-nav-rail :is(.nav-tree, .nav-foot, .nav-search kbd, .nav-mark .nav-label) { display: none; }
+    .is-nav-rail .nav-favs { display: grid; margin-block-start: 8px; }
+    .is-nav-rail .nav-call { display: block; }
+    .is-nav-rail .nav-call ~ .nav-more > .nav-item::after { display: none; }
+    .is-nav-rail .nav-call:has(.is-active) ~ .nav-more > .nav-item { background: var(--panel-fill-2); color: var(--panel-tx); font-weight: inherit; }
+    .is-nav-rail .nav-brand { flex-direction: column; }
+    .is-nav-rail .nav-search { flex-direction: column; justify-content: center; min-block-size: 58px; font-size: 13px; letter-spacing: -.02em; gap: 3px; padding: 4px 2px; border-radius: 7px; }
+  }
+
+  /* Tous les onglets, dans la fenêtre « Tout ». */
+  .nav-sheet .nav-group ul { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .nav-sheet .nav-item { min-block-size: var(--tap); padding-inline: 8px; font-size: var(--t-control); }
+  .nav-sheet .is-long > .nav-label { letter-spacing: -.045em; }
+  /* À gauche : à droite, « Nuit » tombait sous un double appui sur « Tout ». */
+  .nav-sheet .u-sheet-foot { justify-content: flex-start; }
+  .nav-sheet .nav-group:first-child { margin-block-start: 0; }
+  .nav-sheet .nav-group { margin-block-start: 18px; }
+  .nav-sheet .nav-group-title { font-size: var(--t-small); margin-block-end: 8px; }
+  /* Écran ouvert et PC : les six groupes en trois colonnes, sans défiler. */
+  @media (min-width: 720px) {
+    .nav-sheet .u-sheet-body { columns: 3; column-gap: 24px; }
+    .nav-sheet .nav-group { break-inside: avoid; margin-block: 0 18px; }
+    .nav-sheet .nav-group ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .nav-sheet .nav-end { margin-block-start: 18px; }
+  @media (min-width: 900px) and (max-width: 1099px) and (pointer: coarse) and (orientation: landscape) {
+    .nav-sheet .u-sheet-body { columns: auto; display: grid; grid-template: repeat(3, auto) / 411px minmax(0, 1fr); grid-auto-flow: column; gap: 18px 32px; align-items: start; }
+    .nav-sheet .nav-group { margin: 0; }
+    .nav-sheet .nav-group ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (min-width: 600px) and (max-width: 719px) { .nav-sheet .nav-group ul { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 359px) { .nav-sheet .nav-group ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  /* ═══ Sources en panne, sous l'en-tête de l'onglet ════════════════════ */
+  .health { flex: 1 1 100%; margin-block-start: var(--s-1); border-radius: var(--r-2); font-size: var(--t-control); min-inline-size: 0; }
+  /* Une ligne : ce qui ne tient pas en entier passe à la suivante, cachée. La
+     case reste éteinte : l'alarme qui demande un geste est sur Santé. */
+  .health > summary { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; block-size: var(--tap); overflow: hidden; padding-inline: 12px 38px; border-radius: inherit; line-height: var(--tap); }
+  .health > summary > .u-fold-mark { position: absolute; inset-inline-end: 12px; inset-block-start: calc(50% - 8px); }
+  .health > summary > span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .health-title { font-weight: var(--w-strong); }
+  .health.is-alarm .health-title { color: var(--bad); }
+  .health-names { color: var(--tx2); }
+  .health-body { padding: 4px 12px 12px; }
+  .health-body ul { margin-block: 10px; }
+  .health-body li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto 44px; align-items: center; gap: 12px; min-block-size: 44px; border-block-start: 1px solid var(--line); }
+  .health-cause { color: var(--tx2); }
+  .health-body li.is-recent .health-age { color: var(--bad); font-weight: var(--w-strong); }
+  .health-run { display: grid; place-items: center; block-size: 44px; }
+
+  /* ═══ Aide clavier ════════════════════════════════════════════════════ */
+  .keys section + section { margin-block-start: 20px; }
+  .keys dl { margin-block-start: 6px; }
+  .keys dl > div { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 12px; padding-block: 6px; border-block-start: 1px solid var(--line); font-size: var(--t-control); }
+  kbd { font: 13px/1.4 var(--font-text); }
+  .keys kbd { display: inline-block; min-inline-size: 26px; padding: 2px 7px; margin-inline-end: 4px; border-radius: var(--r-1); background: var(--fill); text-align: center; }
+
+  /* ═══ Attente et connexion (dans la page, avant tout script) ══════════ */
+  .boot { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--bg); color: var(--tx); padding: 24px max(24px, var(--safe-r)) max(24px, var(--safe-b)) max(24px, var(--safe-l)); }
+  .boot-box { display: grid; justify-items: center; gap: 14px; text-align: center; max-inline-size: 360px; }
+  .boot-box > .u-btn { margin-block-start: 8px; }
+  .boot-logo { margin-block-end: 12px; border-radius: 15px; outline: 5px solid var(--glass); }
+  /* Un panneau de voyants qui s'allument un à un pendant le chargement. */
+  .boot-mark { display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; padding: 6px; border-radius: 10px; background: var(--glass); }
+  .boot-mark > i { block-size: 20px; border-radius: 3px; background: var(--lamp-warn); animation: boot-lamp 1.6s steps(1) infinite both; animation-delay: calc(var(--n) * .16s); }
+  @keyframes boot-lamp { 0% { background: var(--glass-fill); } 12% { background: var(--lamp-warn); } 88% { background: var(--glass-fill); } }
+
+  /* ═══ Messages brefs et questions (cockpit/lib/dialog.js) ═════════════ */
+  .ck-toast-root {
+    position: fixed; z-index: 70; inset-block-end: calc(max(var(--foot), var(--lift, 0px)) + 12px);
+    inset-inline: max(var(--safe-l), var(--nav-l)) max(var(--safe-r), var(--nav-r));
+    display: grid; justify-items: center; gap: 8px; padding-inline: 12px; pointer-events: none;
+  }
+  .ck-toast {
+    display: flex; align-items: center; gap: 14px; max-inline-size: min(100%, 520px); min-block-size: 48px; padding: 8px 16px;
+    border-radius: var(--r-2); background: var(--glass); color: var(--glass-tx); outline: 1px solid var(--glass-line-2); box-shadow: var(--shadow-2); font-size: var(--t-control); line-height: 1.35;
+    pointer-events: auto; opacity: 0; translate: 0 10px; transition: opacity .2s var(--ease), translate .2s var(--ease);
+  }
+  .ck-toast.is-in { opacity: 1; translate: 0; }
+  .ck-toast-text { min-inline-size: 0; }
+  .ck-toast-action { flex: none; min-block-size: var(--tap-sm); margin-inline-end: -8px; padding-inline: 12px; border-radius: var(--r-1); background: var(--glass-fill-2); color: var(--glass-tx); font-weight: var(--w-strong); }
+  /* Au doigt : à côté du bouton, on ferme le message et l'annulation est perdue. */
+  @media (pointer: coarse) { .ck-toast-action { min-block-size: 44px; margin-block: -4px; padding-inline: 16px; } }
+  /* Centrée dans la zone utile, colonne système du Duo exclue. */
+  .ck-dialog { inset-inline: var(--safe-l) var(--safe-r); inline-size: min(100% - 40px - var(--safe-l) - var(--safe-r), 420px); max-block-size: calc(100% - 24px); overflow-y: auto; margin: auto; padding: 0; border: 0; border-radius: var(--r-3); background: none; color: inherit; box-shadow: var(--shadow-2); }
+  @media (min-width: 900px) and (max-width: 1099px) and (pointer: coarse) and (orientation: landscape) { .ck-dialog { inset-inline-start: calc(env(safe-area-inset-left, 0px) + (100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) * .5485); inline-size: auto; margin-inline: 12px; } }
+  .ck-dialog::backdrop { background: var(--scrim); }
+  .ck-dialog-box { padding: 22px 20px 16px; }
+  .ck-dialog-msg { line-height: 1.5; white-space: pre-line; }
+  .ck-dialog-input { inline-size: 100%; min-block-size: 44px; margin-block-start: 14px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: var(--r-2); background: var(--field); font-size: 16px; }
+  .ck-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; }
+  .ck-dialog-btn { min-block-size: var(--tap); padding-inline: 18px; border-radius: var(--r-2); background: var(--fill); font-weight: var(--w-strong); font-size: var(--t-control); }
+  .ck-dialog-btn--ok { background: var(--act); color: var(--act-tx); }
+  .ck-dialog-btn--ok.is-danger { background: var(--lamp-bad); color: var(--on-lamp-bad); }
+
+  /* ═══ Impression : la page entière, sans la navigation ════════════════ */
+  @media print {
+    .app, .main { position: static; block-size: auto; overflow: visible; print-color-adjust: exact; }
+    .main { container-type: inline-size; }
+    .nav, .main-cap, .skip-link, .ck-toast-root { display: none; }
+  }
+}

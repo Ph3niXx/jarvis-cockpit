@@ -23,32 +23,6 @@ check("released: saison annoncee", V.released({ airing_status: "NOT_YET_RELEASED
 check("released: annulee compte ses episodes sortis",
   V.released({ airing_status: "CANCELLED", episodes_total: 6 }), 6);
 
-// ── nextEpLabel() ─────────────────────────────────────────────
-check("nextEpLabel: null si pas de saison courante", V.nextEpLabel(null, 0), null);
-check("nextEpLabel: saison terminee, prochain = vus + 1",
-  V.nextEpLabel({ kind: "season", season_number: 2, airing_status: "FINISHED", episodes_total: 24 }, 15),
-  "S2 · ép. 16 sur 24");
-check("nextEpLabel: saison en diffusion sans total => episodes sortis au denominateur",
-  V.nextEpLabel({ kind: "season", season_number: 3, airing_status: "RELEASING", next_episode_number: 4, episodes_total: null }, 0),
-  "S3 · ép. 1 sur 3");
-check("nextEpLabel: film non vu",
-  V.nextEpLabel({ kind: "movie", airing_status: "FINISHED", episodes_total: 1 }, 0), "Film · non vu");
-check("nextEpLabel: bonus ova",
-  V.nextEpLabel({ kind: "ova", airing_status: "FINISHED", episodes_total: 3 }, 1), "OVA · ép. 2 sur 3");
-
-// ── curLabel() ────────────────────────────────────────────────
-const PROG = new Map([["s2", 12], ["film", 1], ["ova", 0]]);
-check("curLabel: null si pas de saison courante", V.curLabel(null, PROG), null);
-check("curLabel: saison en cours de rattrapage",
-  V.curLabel({ id: "s2", kind: "season", season_number: 2, airing_status: "FINISHED", episodes_total: 28 }, PROG),
-  "S2 · 12/28");
-check("curLabel: film",
-  V.curLabel({ id: "film", kind: "movie", airing_status: "FINISHED", episodes_total: 1 }, PROG), "Film · 1/1");
-check("curLabel: kind manquant durci (pas de .toUpperCase() sur undefined)",
-  V.curLabel({ id: "ova", kind: null, airing_status: "FINISHED", episodes_total: 3 }, PROG), "? · 0/3");
-check("curLabel: denominateur inconnu quand rien n'est sorti",
-  V.curLabel({ id: "ova", kind: "ova", airing_status: "NOT_YET_RELEASED", episodes_total: 12 }, PROG), "OVA · 0/?");
-
 // ── status() ──────────────────────────────────────────────────
 // « à jour » vs « vu » se joue sur la présence d'une saison RELEASING,
 // pas sur le fait que tout soit FINISHED.
@@ -68,12 +42,6 @@ check("status: compteurs vus/sortis agreges sur la chaine",
   (({ watched, released }) => [watched, released])(
     V.status([S("a", "FINISHED", 12), S("b", "RELEASING", null, 4)], P([["a", 12], ["b", 1]]))),
   [13, 15]);
-check("status: libelles",
-  [V.status([S("a", "FINISHED", 12)], P([])).label,
-   V.status([S("a", "FINISHED", 12)], P([["a", 5]])).label,
-   V.status([S("a", "RELEASING", null, 4)], P([["a", 3]])).label,
-   V.status([S("a", "FINISHED", 12)], P([["a", 12]])).label],
-  ["À voir", "En cours", "En cours · à jour", "Vu"]);
 
 // ── currentEntryOf() ──────────────────────────────────────────
 const CHAIN = [
@@ -93,6 +61,8 @@ check("currentEntryOf: tout rattrape => null",
 // ── normalize() / matchesQuery() ──────────────────────────────
 check("normalize: accents et casse", V.normalize("Frieren: Au-delà"), "frieren: au-dela");
 check("normalize: null tolere", V.normalize(null), "");
+check("matchesQuery: apostrophe droite ou courbe, des deux cotes",
+  [["Hell\u2019s Kitchen", "hell's"], ["Hell's Kitchen", "hell\u2019s"]].map(([title_english, q]) => V.matchesQuery({ title_english }, q)), [true, true]);
 
 const FR = { title_english: "The Apothecary Diaries", title_romaji: "Kusuriya no Hitorigoto", title_native: "薬屋のひとりごと" };
 check("matchesQuery: titre anglais partiel", V.matchesQuery(FR, "apoth"), true);
@@ -102,6 +72,51 @@ check("matchesQuery: insensible aux accents", V.matchesQuery({ title_english: "C
 check("matchesQuery: aucune correspondance", V.matchesQuery(FR, "naruto"), false);
 check("matchesQuery: requete vide = faux", V.matchesQuery(FR, "   "), false);
 check("matchesQuery: titres manquants toleres", V.matchesQuery({ title_english: null, title_romaji: null }, "x"), false);
+
+{
+  const f = { id: "brume", source: "anilist", source_root_id: 10, title_english: "La Brume" };
+  const list = [
+    { id: "b1", franchise_id: "brume", source_id: 10, kind: "season", season_number: 1, title_english: "La Brume" },
+    { id: "b2", franchise_id: "brume", source_id: 11, kind: "season", season_number: 2, title_english: "La Brume Season 2" },
+    { id: "b3", franchise_id: "brume", source_id: 12, kind: "movie", title_english: "La Brume: Le Phare", title_romaji: "Kiri: Toudai" },
+  ];
+  const found = (q) => (V.matchingEntry(f, list, q) || {}).id || null;
+  check("matchingEntry: un film se retrouve par son propre nom, anglais ou romaji", [found("le phare"), found("toudai")], ["b3", "b3"]);
+  check("matchingEntry: ni le nom de la licence, ni « season », ni deux lettres", [found("la brume"), found("season"), found("le")], [null, null, null]);
+
+  const serie = { id: "serie", source: "tmdb_tv", source_root_id: 10 }, film = { id: "film", source: "tmdb_movie", source_root_id: 10 };
+  const keys = V.ownedKeys([f, serie, film], [...list, { source: "tmdb_season", source_id: 12, franchise_id: "serie" }]);
+  check("ownedKeys: une saison retrouve sa franchise, et le meme nombre ne se confond pas d'une source a l'autre",
+    [["anilist", 12], ["anilist", 10], ["tmdb_tv", 10], ["tmdb_movie", 10], ["tmdb_tv", 12], [null, 10]].map(([src, id]) => keys.get(V.sourceKey(src, id)) || null),
+    ["brume", "brume", "serie", "film", null, "brume"]);
+
+  // Recherche en ligne : lignes telles que le panel les prepare.
+  const lib = {
+    franchises: [Object.assign({ title_native: "\u9727" }, f), Object.assign({ media_type: "tv", title_english: "Les Quais" }, serie)],
+    entries: [Object.assign({ in_main_chain: true, start_date: "2019-04-01" }, list[0]), Object.assign({ in_main_chain: true, start_date: "2022-10-01" }, list[1]),
+      Object.assign({ start_date: "2021-07-01" }, list[2]), { franchise_id: "serie", source: "tmdb_season", source_id: 90, kind: "season", start_date: "2020-01-01", title_english: "Les Quais" }],
+  };
+  lib.owned = V.ownedKeys(lib.franchises, lib.entries);
+  const ani = (id, title, year, o) => Object.assign({ src: "anilist", id, type: "anime", movie: false, titles: [title], year }, o);
+  const tmdb = (id, title, year, kind) => ({ src: "tmdb", id, kind: kind || "tv", type: kind || "tv", movie: kind === "movie", titles: [title], year });
+  const sorted = (rows, q) => { const out = V.sortFound(rows, q, lib); return [out.mine, out.fresh.map((r) => `${r.src} ${r.id}`)]; };
+  check("sortFound: l'anime de TMDB est celui d'AniList, meme ecrit autrement, a un an pres",
+    sorted([ani(1, "MARE\u0301E: Haute", 2020), tmdb(2, "Maree - Haute", "2021"), tmdb(3, "Mar\u00e9e Haute", "2024")], "maree"), [[], ["anilist 1", "tmdb 3"]]);
+  check("sortFound: un film n'est pas une serie, une annee inconnue ne prouve rien",
+    sorted([ani(1, "Maree", 2020), tmdb(2, "Maree", "2020", "movie"), tmdb(3, "Maree", null)], "maree"), [[], ["anilist 1", "tmdb 2", "tmdb 3"]]);
+  check("sortFound: un film d'animation n'est pas propose deux fois",
+    sorted([ani(1, "Maree, le film", 2020, { movie: true }), tmdb(2, "Mar\u00e9e : le film", "2020", "movie")], "maree"), [[], ["anilist 1"]]);
+  check("sortFound: deja chez soi, par son numero ou par son double chez TMDB, une fois",
+    sorted([ani(10, "La Brume", 2019), ani(11, "La Brume Season 2", 2022), tmdb(5, "La Brume", "2019"), tmdb(6, "La Brume: Le Phare", "2021", "movie"), tmdb(7, "La Brume", "2023")], "brume"),
+    [["brume"], ["tmdb 7"]]);
+  check("sortFound: une serie suivie chez TMDB se retrouve par son numero, jamais par son titre",
+    sorted([tmdb(10, "Les Quais", "2020"), tmdb(12, "Les Quais", "2020")], "quais"), [["serie"], ["tmdb 12"]]);
+  check("sortFound: le titre tape d'abord, puis ce qui commence par lui, ce qui le contient, le reste ; une ligne de chaque source a son tour",
+    sorted([ani(1, "Haute Maree", 2001), ani(2, "Autre chose", 2002), ani(3, "Marees noires", 2003), ani(4, "Maree basse", 2004),
+      ani(5, "Maree", 2005, { type: "manga" }), ani(6, "Maree rouge", 2006, { type: "manga" }), tmdb(7, "Maree blanche", "2007"), tmdb(8, "MAREE", "2008", "movie")], "mar\u00e9e")[1],
+    ["anilist 5", "tmdb 8", "anilist 3", "anilist 6", "tmdb 7", "anilist 4", "anilist 1", "anilist 2"]);
+  check("sortFound: rien a trier", V.sortFound([], "maree", lib), { mine: [], fresh: [] });
+}
 
 // ── pickRail() ────────────────────────────────────────────────
 const card = (id, stId, touch, shelved) => ({
@@ -160,7 +175,7 @@ check("pickHero: en dernier recours, un titre deja vu",
 // INVARIANT CENTRAL : hero et rail ne montrent jamais la même franchise.
 // pickRail retire la franchise du hero, ce qui ne suffit QUE parce que pickHero
 // choisit une franchise « en cours » en règle 1. Réordonner ses règles casserait
-// la déduplication en silence — c'est cette assertion qui tient le contrat.
+// la déduplication en silence : c'est cette assertion qui tient le contrat.
 const HERO_PICK = V.pickHero(CARDS);
 check("hero ∉ rail : la franchise du hero n'apparait jamais dans le rail",
   V.pickRail(CARDS, [HERO_PICK.card.f.id]).some((c) => c.f.id === HERO_PICK.card.f.id), false);
@@ -236,7 +251,7 @@ check("buildWeek: premiere proche placee dans la grille",
   W2.days.map((d) => d.items.length), [0, 0, 0, 1, 0, 0, 0]);
 check("buildWeek: premiere sans numero d'episode", W2.days[3].items[0].ep, null);
 check("buildWeek: semaine vide et rien apres => tout a zero",
-  V.buildWeek([], FRANCHISES, NOW), { days: W.days.map((d) => ({ ts: d.ts, items: [] })), later: [], laterTotal: 0, count: 0 });
+  V.buildWeek([], FRANCHISES, NOW), { days: W.days.map((d) => ({ ts: d.ts, items: [] })), later: [], count: 0 });
 
 // ── Dates périmées (sync quotidien 07:30 UTC : entre la diffusion et le sync
 // du lendemain, next_episode_airing_at pointe dans le passé) ──
@@ -261,7 +276,7 @@ check("buildWeek: diffuse plus tot aujourd'hui => reste dans la colonne 0",
 check("buildWeek: premiere annoncee dans le passe reste ecartee (pas de repli 'undated')",
   V.buildWeek([{ id: "e-old-prem", franchise_id: "f-slime", kind: "season", in_main_chain: true,
     title_english: "Slime S0", airing_status: "NOT_YET_RELEASED", start_date: "2026-07-02" }], FRANCHISES, NOW),
-  { days: W.days.map((d) => ({ ts: d.ts, items: [] })), later: [], laterTotal: 0, count: 0 });
+  { days: W.days.map((d) => ({ ts: d.ts, items: [] })), later: [], count: 0 });
 
 // ── daysAhead (Finding 1 : plus de division ms/86400000 dans la vue) ──
 check("buildWeek: daysAhead d'un item de grille = index de colonne",
@@ -271,7 +286,7 @@ check("buildWeek: daysAhead d'un item 'plus tard' date = ecart calendaire (jamai
 check("buildWeek: daysAhead null pour un item 'plus tard' sans date",
   W.later.find((i) => i.entryId === "e-main-undated").daysAhead, null);
 
-// « plus tard » plafonne a LATER_CAP (6) mais laterTotal garde le vrai compte.
+// « plus tard » plafonne a LATER_CAP (6).
 const LATER_OVERFLOW = Array.from({ length: 9 }, (_, i) => ({
   id: `later-${i}`, franchise_id: "f-slime", kind: "season", in_main_chain: true,
   title_english: `Slime E${i}`, airing_status: "RELEASING", next_episode_number: i + 1,
@@ -279,7 +294,6 @@ const LATER_OVERFLOW = Array.from({ length: 9 }, (_, i) => ({
 }));
 const W3 = V.buildWeek(LATER_OVERFLOW, FRANCHISES, NOW);
 check("buildWeek: 'plus tard' plafonne a 6 items malgre 9 candidats", W3.later.length, 6);
-check("buildWeek: laterTotal garde le vrai compte avant plafonnage", W3.laterTotal, 9);
 
 // ── isEvening() / pickTonight() ────────────────────────────────
 const at = (h, m = 0) => new Date(2026, 6, 25, h, m, 0).getTime();
@@ -296,7 +310,7 @@ function mkCard(id, stId, entries, opts) {
   return {
     f: { id, source_root_id: id, title_english: id, shelved: !!o.shelved, added_at: o.added_at || "2026-01-01" },
     entries,
-    st: { id: stId, label: stId },
+    st: { id: stId },
     lastTouch: o.lastTouch || 0,
   };
 }
@@ -384,7 +398,7 @@ check("pickTonight: trois roles servis dans l'ordre fresh, resume, discover",
 check("tonightHeadline: rien a proposer => null",
   V.tonightHeadline([], at(21)), null);
 check("tonightHeadline: apres 23 h",
-  V.tonightHeadline(THREE, at(23, 30)), "Il est tard — plutôt un format court");
+  V.tonightHeadline(THREE, at(23, 30)), "Il est tard, plutôt un format court");
 check("tonightHeadline: avant 23 h",
   V.tonightHeadline(THREE, at(21)), "Ce soir");
 
@@ -458,13 +472,13 @@ check("countBySection: un type hors sections declarees n'invente pas de cle",
 
 // Invariant de partition : chaque carte tombe dans exactement une section
 // declaree (ou aucune, si son type n'est pas encore une section). Sans ca, une
-// franchise deviendrait invisible partout — le mode d'echec le plus couteux ici,
+// franchise deviendrait invisible partout : le mode d'echec le plus couteux ici,
 // puisqu'elle reste en base et parait perdue.
 check("invariant: les sections partitionnent la bibliotheque, aucune carte perdue",
   SECTION_IDS.reduce((n, s) => n + V.cardsOfSection(SEC_CARDS, s).length, 0),
   SEC_CARDS.length);
 
-// ── Manga : released() / unitOf() / libelles ──────────────────
+// ── Manga : released() / libelles ──────────────────
 // Le piege central : un manga RELEASING n'a pas de nextAiringEpisode, donc
 // next_episode_number est null, donc la branche RELEASING de released()
 // renverrait 0 -> max=0 dans MdtStepper -> stepper DESACTIVE. Un manga en
@@ -486,64 +500,42 @@ check("released: manga RELEASING => ses tomes, PAS 0 (sinon stepper mort)",
   V.released(mangaOngoing), 37);
 check("released: manga FINISHED => ses tomes", V.released(mangaDone), 29);
 // Jamais null : status() fait `s + released(e)` (que null traverse) mais
-// currentEntryOf() fait `watched < released(e)`, et `5 < null` est FAUX —
+// currentEntryOf() fait `watched < released(e)`, et `5 < null` est FAUX :
 // le manga ne serait alors jamais l'entree courante, sans aucune erreur.
 check("released: manga sans volumes => 0, jamais null", V.released(mangaUnknown), 0);
 check("released: le type de retour reste un nombre",
   typeof V.released(mangaUnknown), "number");
 
-// unitOf rend la forme EMPLOYEE DANS LES LIBELLES (« ep. » abrege, « tome »
-// non), pas un nom canonique : c'est nextEpLabel qui la consomme telle quelle.
-check("unitOf: manga => tome", V.unitOf(mangaOngoing), "tome");
-check("unitOf: saison => ep.", V.unitOf({ kind: "season" }), "ép.");
-check("unitOf: film => ep.", V.unitOf({ kind: "movie" }), "ép.");
-check("unitOf: entree sans kind => ep. (defaut historique)",
-  V.unitOf({}), "ép.");
-
 // unitLongOf rend la forme LONGUE, pour les libelles qui ecrivent le mot en
-// entier (boutons "+1 ...", aria-labels, titres) -- pas interchangeable avec
-// unitOf, qui reste la forme abregee des libelles de progression.
+// entier (boutons "+1 ...", aria-labels, titres).
 check("unitLongOf: manga => tome", V.unitLongOf(mangaOngoing), "tome");
 check("unitLongOf: saison => episode", V.unitLongOf({ kind: "season" }), "épisode");
 check("unitLongOf: film => episode", V.unitLongOf({ kind: "movie" }), "épisode");
 check("unitLongOf: entree sans kind => episode (defaut historique)",
   V.unitLongOf({}), "épisode");
 
-check("nextEpLabel: manga => « tome N sur M », pas « ep. »",
-  V.nextEpLabel(mangaOngoing, 11), "tome 12 sur 37");
-check("nextEpLabel: manga sans volumes => denominateur inconnu",
-  V.nextEpLabel(mangaUnknown, 4), "tome 5");
-check("curLabel: manga => « 11/37 » sans etiquette de saison",
-  V.curLabel(mangaOngoing, new Map([["mg1", 11]])), "11/37");
-check("curLabel: manga jamais lu", V.curLabel(mangaDone, new Map()), "0/29");
-
-// Non-regression : les libelles anime ne bougent pas d'un caractere.
-check("nextEpLabel: anime inchange",
-  V.nextEpLabel({ kind: "season", season_number: 2, airing_status: "FINISHED", episodes_total: 24 }, 15),
-  "S2 · ép. 16 sur 24");
-
 // status() et currentEntryOf() doivent continuer de fonctionner sur un manga.
 check("status: manga entame => En cours",
   V.status([mangaOngoing], new Map([["mg1", 11]])).id, "watching");
+check("status: manga entame sans total connu => En cours, jamais « a jour »",
+  V.status([mangaUnknown], new Map([["mg3", 5]])).id, "watching");
+check("status: manga sans total connu, pas entame => A lire",
+  V.status([mangaUnknown], new Map()).id, "to_watch");
 check("status: manga tout lu et termine => Vu",
   V.status([mangaDone], new Map([["mg2", 29]])).id, "seen");
 
-// Meme forme que "status: libelles" plus haut, sur des fixtures manga :
-// seuls les deux poles (rien lu / tout lu et non-diffuse) changent de mot ;
-// "En cours" et "En cours · a jour" restent identiques aux deux mediums.
-check("status: libelles manga",
-  [V.status([mangaOngoing], new Map()).label,
-   V.status([mangaOngoing], new Map([["mg1", 11]])).label,
-   V.status([mangaOngoing], new Map([["mg1", 37]])).label,
-   V.status([mangaDone], new Map([["mg2", 29]])).label],
-  ["À lire", "En cours", "En cours · à jour", "Lu"]);
 check("currentEntryOf: le manga entame est bien l'entree courante",
   (V.currentEntryOf([mangaOngoing], new Map([["mg1", 11]])) || {}).id, "mg1");
+
+check("currentEntryOf: un manga sans total connu reste l'entree courante, commence ou non",
+  [0, 11].map((w) => (V.currentEntryOf([mangaUnknown], new Map([["mg3", w]])) || {}).id), ["mg3", "mg3"]);
+check("currentEntryOf: sauf s'il n'est pas encore paru",
+  V.currentEntryOf([Object.assign({}, mangaUnknown, { airing_status: "NOT_YET_RELEASED" })], new Map()), null);
 
 // ── « Ce soir » ignore ce qui ne se regarde pas ───────────────
 // La bande lit TOUTES les cartes par design (ADR-42) : sans garde, elle
 // proposerait de « regarder » un tome. Le test le plus important est le
-// dernier — manga SEUL candidat : c'est la ou un filtre absent se voit.
+// dernier, manga SEUL candidat : c'est la ou un filtre absent se voit.
 const mgEntry = { id: "mgt1", kind: "manga", airing_status: "RELEASING",
   episodes_total: 37, next_episode_number: null, in_main_chain: true,
   sort_order: 0, runtime_minutes: null };
@@ -575,7 +567,7 @@ check("pickTonight: une carte sans media_type reste traitee comme un anime",
 // sans elle, la branche de repli `RELEASING && in_main_chain` (ajoutee pour
 // qu'une saison anime a la date perimee ne s'evapore pas entre deux syncs)
 // fabriquerait une ligne « date inconnue » pour CHAQUE manga en cours de
-// publication — soit l'etat normal d'un manga suivi, pas un cas rare.
+// publication, soit l'etat normal d'un manga suivi, pas un cas rare.
 const mgFrById = new Map([["fmg", mgCard.f]]);
 const wk = V.buildWeek([mgEntry].map((e) => ({ ...e, franchise_id: "fmg" })),
   mgFrById, nightAt(14));
@@ -585,7 +577,7 @@ check("buildWeek: ni aucune ligne « plus tard »", wk.later.length, 0);
 // la section manga" : dans le MEME appel, un anime RELEASING avec une vraie
 // date doit occuper l'agenda pendant qu'un manga RELEASING sans date reste
 // invisible. Sans la garde, le manga ajouterait une ligne « plus tard »
-// fantome a cote de l'anime legitime — c'est justement ce que ce test
+// fantome a cote de l'anime legitime : c'est justement ce que ce test
 // detecte.
 const animeAiringEntry = { id: "ant2", kind: "season", season_number: 1,
   airing_status: "RELEASING", episodes_total: null, next_episode_number: 5,
@@ -641,9 +633,9 @@ check("released: RELEASING sans prochain episode ni total => 0 (toujours un nomb
 
 // lastAired()
 check("lastAired: diffusion passee => date exacte",
-  V.lastAired(BEFORE_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30), estimated: false });
+  V.lastAired(BEFORE_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30) });
 check("lastAired: date stockee sur l'episode suivant => precedent estime une semaine plus tot",
-  V.lastAired(AFTER_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30), estimated: true });
+  V.lastAired(AFTER_SYNC, D_AT(22, 21)), { ep: 9, at: D_AT(22, 15, 30) });
 check("lastAired: prochaine diffusion a plus de 7 jours (pause) => rien d'estime",
   V.lastAired(airing("w5", 10, D_AT(30, 15)), D_AT(22, 21)), null);
 check("lastAired: premier episode a venir => aucun precedent",
@@ -664,15 +656,24 @@ check("pickTonight: plus de 48 h apres la diffusion => plus fresh (repli sur rep
   ["resume"]);
 check("pickTonight: episode frais deja vu => pas de fresh",
   V.pickTonight([freshCard(AFTER_SYNC, "up_to_date")], new Map([["w1", 9]]), EMPTY_CTX, D_AT(22, 21)), []);
+{
+  // La saison 2 passe a la tele, on n'a pas fini la premiere : l'episode du jour
+  // n'est pas pour ce soir. Celui de la saison 1, si.
+  const s1 = mkEntry("f1", { total: 12, sort: 1 }), s2 = Object.assign({}, BEFORE_SYNC, { id: "f2", season_number: 2, sort_order: 2 });
+  const picks = (w1, w2) => V.pickTonight([mkCard("serie", "watching", [s1, s2], { lastTouch: 1 })], new Map([["f1", w1], ["f2", w2]]), EMPTY_CTX, D_AT(22, 21)).map((p) => [p.role, p.entry.id]);
+  check("pickTonight: pas d'episode « tout frais » d'une saison qu'on n'a pas atteinte", [picks(4, 0), picks(12, 8)], [[["resume", "f1"]], [["fresh", "f2"]]]);
+  const last = BEFORE_SYNC.next_episode_number;
+  check("airedInfo: l'episode qu'on va voir, un autre quand on est en retard, rien s'il est vu ou si rien n'est date",
+    [V.airedInfo(BEFORE_SYNC, last - 1, D_AT(22, 21)), V.airedInfo(BEFORE_SYNC, 3, D_AT(22, 21)), V.airedInfo(BEFORE_SYNC, last, D_AT(22, 21)), V.airedInfo(s1, 3, D_AT(22, 21))],
+    [{ next: true, text: "sorti aujourd'hui" }, { next: false, text: `épisode ${last} sorti aujourd'hui` }, { next: false, text: null }, { next: false, text: null }]);
+}
 check("freshEpisode: bonus hors chaine jamais frais",
   V.freshEpisode(Object.assign({}, BEFORE_SYNC, { in_main_chain: false }), 0, D_AT(22, 21)), null);
 
 // La soirée court jusqu'à 2 h : une diffusion de 23 h est encore « aujourd'hui » à 1 h 30.
 const LATE_AIR = airing("w7", 5, D_AT(22, 23));
-check("airedToday: diffuse a 23 h, il est 1 h 30 le lendemain => encore aujourd'hui",
-  V.airedToday(LATE_AIR, D_AT(23, 1, 30)), true);
-check("airedToday: le meme episode le soir suivant => non",
-  V.airedToday(LATE_AIR, D_AT(23, 21)), false);
+check("airedLabel: diffuse a 23 h, il est 1 h 30 le lendemain => encore aujourd'hui",
+  V.airedLabel(LATE_AIR, D_AT(23, 1, 30)), "aujourd'hui");
 check("airedLabel: le soir suivant => hier", V.airedLabel(LATE_AIR, D_AT(23, 21)), "hier");
 check("airedLabel: diffusion estimee de l'apres-midi, le soir meme => aujourd'hui",
   V.airedLabel(AFTER_SYNC, D_AT(22, 21)), "aujourd'hui");
@@ -684,9 +685,19 @@ check("status: episode sorti a l'heure et non vu => en cours (sans nowMs : a jou
   ["watching", "up_to_date"]);
 check("currentEntryOf: la saison redevient courante des la diffusion",
   (V.currentEntryOf([BEFORE_SYNC], new Map([["w2", 8]]), D_AT(22, 21)) || {}).id, "w2");
-check("nextEpLabel: le denominateur suit l'heure (total inconnu)",
-  V.nextEpLabel(airing("w8", 9, D_AT(22, 15, 30), { episodes_total: null }), 8, D_AT(22, 21)),
-  "S2 · ép. 9 sur 9");
+
+// watchWord() : le meme mot partout pour un meme episode.
+{
+  const s1 = mkEntry("m1", { total: 12, sort: 1 }), s2 = Object.assign({}, BEFORE_SYNC, { id: "m2", sort_order: 2 }), film = mkEntry("m3", { kind: "movie", total: 1, sort: 3 });
+  const word = (e, seen) => {
+    const prog = new Map(Object.entries(seen));
+    return V.watchWord({ st: V.status([s1, s2, film], prog, D_AT(22, 21)) }, e, prog.get(e.id) || 0, D_AT(22, 21));
+  };
+  check("watchWord: une oeuvre neuve se commence ; entamee, elle se reprend, a la saison suivante aussi",
+    [word(s1, {}), word(s1, { m1: 3 }), word(s2, { m1: 12 })], ["Commencer", "Reprendre", "Reprendre"]);
+  check("watchWord: l'episode tout juste sorti et le film se regardent ; en retard sur la saison, on la reprend",
+    [word(s2, { m1: 12, m2: 8 }), word(film, { m1: 12, m2: 9 }), word(film, {}), word(s2, { m1: 12, m2: 3 })], ["Regarder", "Regarder", "Regarder", "Reprendre"]);
+}
 
 // entryFinished() : terminer n'est pas rattraper.
 check("entryFinished: saison terminee entierement vue => oui",
@@ -701,6 +712,14 @@ check("entryFinished: total inconnu => non (on ne demande pas de note a l'aveugl
 check("QUICK_RATINGS: cinq choix croissants sur l'echelle 0-100",
   [V.QUICK_RATINGS.length, V.QUICK_RATINGS.every((r, i, a) => r.value >= 0 && r.value <= 100
     && (i === 0 || r.value > a[i - 1].value))], [5, true]);
+check("quickOf: chaque choix rapide allume son propre mot", V.QUICK_RATINGS.every((r) => V.quickOf(r.value) === r), true);
+check("quickOf: une note exacte allume le mot de sa tranche",
+  [49, 50, 67, 68, 79, 80, 89, 90, 100].map((n) => V.quickOf(n).label),
+  ["Bof", "Correct", "Correct", "Bien", "Bien", "Très bien", "Très bien", "Excellent", "Excellent"]);
+check("quickOf: de 0 a 10, la note a ete saisie sur 10", [0, 4, 7, 8, 9.5, 10].map((n) => V.quickOf(n).label), ["Bof", "Bof", "Bien", "Très bien", "Excellent", "Excellent"]);
+check("quickOf: pas de note, pas de mot", [V.quickOf(null), V.quickOf(undefined)], [null, null]);
+check("ratingText: l'echelle ne se dit que si elle n'est pas de 100", [V.ratingText(97), V.ratingText(11), V.ratingText(10), V.ratingText(7), V.ratingScale(7), V.ratingScale(70)],
+  ["97", "11", "10 sur 10", "7 sur 10", 10, 100]);
 
 // ══ Précision des dates ═══════════════════════════════════════
 // AniList annonce « 2027 » ou « avril 2027 » ; la base stocke 2027-01-01 ou
@@ -717,11 +736,11 @@ check("datePrecisionOf: un autre jour => jour", V.datePrecisionOf({ start_date: 
 check("datePrecisionOf: pas de date => null", V.datePrecisionOf({ start_date: null }), null);
 
 const NOV = D_AT(24, 10);
-check("fuzzyDateLabel: annee seule", V.fuzzyDateLabel("2027-01-01", "year", NOV), "2027");
-check("fuzzyDateLabel: mois seul, toujours avec l'annee", V.fuzzyDateLabel("2027-04-01", "month", NOV), "avr. 2027");
-check("fuzzyDateLabel: jour de l'annee en cours", V.fuzzyDateLabel("2026-12-09", "day", NOV), "9 déc.");
-check("fuzzyDateLabel: jour d'une autre annee", V.fuzzyDateLabel("2027-01-09", "day", NOV), "9 janv. 2027");
-check("fuzzyDateLabel: date illisible => null", V.fuzzyDateLabel("bientot", "day", NOV), null);
+check("dateWords: annee seule", V.dateWords("2027-01-01", "year", NOV), "en 2027");
+check("dateWords: mois seul, toujours avec l'annee", V.dateWords("2027-04-01", "month", NOV), "en avril 2027");
+check("dateWords: jour de l'annee en cours", V.dateWords("2026-12-09", "day", NOV), "le 9 décembre");
+check("dateWords: jour d'une autre annee", V.dateWords("2027-01-09", "day", NOV), "le 9 janvier 2027");
+check("dateWords: date illisible => null", V.dateWords("bientot", "day", NOV), null);
 
 const PREM = (id, start, o = {}) => Object.assign({ id, franchise_id: "f-slime", kind: "season",
   in_main_chain: true, title_english: id, airing_status: "NOT_YET_RELEASED", start_date: start, source: "anilist" }, o);
@@ -815,6 +834,336 @@ check("jpReview: horodatage = l'instant de la reponse", V.jpReview(null, "known"
 check("jpNextLabel: annonce le retour sans parler de retard",
   [V.jpNextLabel(seenAt("new", 0, 0)), V.jpNextLabel(seenAt("known", 2, 0))],
   ["Il revient à la prochaine soirée", "Il revient dans 4 jours"]);
+
+// ── pickPage() : aucun titre deux fois ────────────────────────
+// Le verre, les autres propositions et « Continuer » se partagent les memes
+// titres. Le panel n'a plus a faire la soustraction lui-meme.
+{
+  const st = (id, stId, o, opts) => mkCard(id, stId, [mkEntry(id + "1", o)], opts);
+  const manga = { ...mkCard("tomes", "watching", [{ id: "tomes1", kind: "manga", in_main_chain: true, airing_status: "FINISHED", episodes_total: 20, sort_order: 0 }], { lastTouch: 9 }) };
+  manga.f.media_type = "manga";
+  const page = (cards, budgetMin, prog) => {
+    const p = V.pickPage(cards, new Map(prog || []), { budgetMin }, at(21));
+    return [p.tonight.map((x) => x.card.f.id), p.wider, p.hero && p.hero.card.f.id, p.rail.map((c) => c.f.id)];
+  };
+  const a = st("a", "watching", {}, { lastTouch: 3 }), b = st("b", "watching", {}, { lastTouch: 2 }), long = st("long", "watching", { runtime: 50 }, { lastTouch: 1 });
+  check("pickPage: ce que le verre propose quitte « Continuer »", page([a, b, long, manga], 60), [["a"], false, null, ["tomes", "b", "long"]]);
+  check("pickPage: seul un manga est en cours => il prend le verre, une seule fois", page([manga], 60), [[], false, "tomes", []]);
+  check("pickPage: rien dans le temps choisi => aucun titre dans le verre, tout reste dessous", page([long, manga], 30), [[], true, null, ["tomes", "long"]]);
+  check("pickPage: bibliotheque vide", page([], 60), [[], false, null, []]);
+  // Un titre annonce, ajoute apres : il n'y a rien a en voir ce soir.
+  const annonce = st("annonce", "to_watch", { status: "NOT_YET_RELEASED" }, { added_at: "2026-12-20" });
+  const tomes = { ...manga, f: { ...manga.f, id: "a-lire", added_at: "2026-11-02T10:00:00Z" }, st: { id: "to_watch" } };
+  check("pickPage: un manga a commencer passe devant un titre pas encore sorti", page([annonce, tomes], 60), [[], false, "a-lire", []]);
+  check("pickPage: rien de sorti => le titre annonce garde la place", page([annonce], 60), [[], false, "annonce", []]);
+  const twice = [[a, b, long, manga], [manga, long], [manga]].some((cards) => [30, 60, null].some((m) => {
+    const p = V.pickPage(cards, new Map(), { budgetMin: m }, at(21));
+    const all = [...p.tonight.map((x) => x.card.f.id), ...(p.hero ? [p.hero.card.f.id] : []), ...p.rail.map((c) => c.f.id)];
+    return new Set(all).size !== all.length || cards.some((c) => !all.includes(c.f.id));
+  }));
+  check("pickPage: chaque titre en cours est sur la page, et une seule fois", twice, false);
+}
+
+// ── Heure tardive ─────────────────────────────────────────────
+// La soiree va jusqu'a 2 h : minuit et demi est plus tard que 23 h. Avant le
+// 2026-12-22, seule l'heure 23 comptait et le film long revenait en tete apres
+// minuit.
+check("isLate: 22 h => non", V.isLate(at(22)), false);
+check("isLate: 23 h => oui", V.isLate(at(23)), true);
+check("isLate: minuit et demi => oui", V.isLate(at(0, 30)), true);
+check("isLate: 2 h => non (la soiree est finie)", V.isLate(at(2)), false);
+{
+  const film = (id, min) => mkCard(id, "to_watch", [{ id: "e" + id, kind: "movie", in_main_chain: true,
+    airing_status: "FINISHED", episodes_total: 1, runtime_minutes: min, sort_order: 1 }]);
+  const two = [film("long", 200), film("court", 80)];
+  check("pickTonight: a minuit et demi, le plus court l'emporte aussi",
+    V.pickTonight(two, new Map(), { budgetMin: null }, at(0, 30)).map((p) => p.card.f.id), ["court"]);
+  check("tonightHeadline: apres minuit, toujours « il est tard »",
+    /^Il est tard/.test(V.tonightHeadline([{}], at(0, 30))), true);
+}
+
+// ── Ce que l'ecran ecrit : en toutes lettres, sans point median ──
+check("entryName: une saison, un film, un bonus sans nom connu",
+  [V.entryName({ kind: "season", season_number: 3 }), V.entryName({ kind: "movie" }), V.entryName({ kind: "special" }),
+   V.entryName({ kind: "other" }), V.entryName({}), V.entryName(null)],
+  ["Saison 3", "Film", "Épisode spécial", "Bonus", "Bonus", "Bonus"]);
+{
+  const own = (kind, n, title) => V.ownName({ kind, season_number: n, title_english: title }, "La Brume");
+  check("ownName: rien quand le nom repete la licence ou le numero de saison",
+    [own("season", 1, "La Brume"), own("season", 2, "La Brume Season 2"), own("season", 2, "La Brume 2nd Season"),
+     own("season", 3, "La Brume III"), own("season", 2, null)], [null, null, null, null, null]);
+  check("ownName: chiffre romain au milieu d'un titre long, apostrophe differente",
+    V.ownName({ kind: "season", season_number: 2, title_english: "L'Ecole \u2161: L'Hiver" }, "L\u2019Ecole: L\u2019Hiver"), null);
+  check("ownName: garde ce qui apprend quelque chose, sans repeter la licence",
+    [own("season", 3, "La Brume Season 2 Part 2"), own("movie", null, "La Brume: Le Phare"), own("ova", null, "Hors du port")],
+    ["Season 2 Part 2", "Le Phare", "Hors du port"]);
+}
+// ── Le vrai numero des saisons ────────────────────────────────
+// La source coupe une saison en deux et compte ses morceaux : la seconde moitie
+// de la saison 3 s'appelait « Saison 4 », et toutes les suivantes glissaient.
+{
+  const chain = (titles, o) => V.numberSeasons(titles.map((t, i) => Object.assign({ id: "n" + i, kind: "season", in_main_chain: true, sort_order: i, season_number: i + 1, title_english: t }, o)));
+  const names = (titles, o) => chain(titles, o).map(V.entryName);
+  check("numberSeasons: une seconde partie garde le numero de sa saison, la suite ne glisse pas",
+    names(["La Brume", "La Brume Season 2", "La Brume Season 2 Part 2", "La Brume 3rd Season", "La Brume Season 3 Cour 2", "La Brume Final Season"]),
+    ["Saison 1", "Saison 2", "Saison 2, partie 2", "Saison 3", "Saison 3, partie 2", "Saison 4"]);
+  check("numberSeasons: seconde partie de la premiere saison, chiffres romains",
+    [names(["Les Marins", "Les Marins Part 2"]), names(["L'École", "L'École \u2161", "L'École II (Cour 2)"])],
+    [["Saison 1", "Saison 1, partie 2"], ["Saison 1", "Saison 2", "Saison 2, partie 2"]]);
+  check("numberSeasons: un « 2 » qui ferait reculer ne numerote rien",
+    names(["Le Phare", "Le Phare: Nuit", "Le Phare:re", "Le Phare:re 2"]), ["Saison 1", "Saison 2", "Saison 3", "Saison 4"]);
+  check("numberSeasons: premiere et seconde moitie dites en japonais",
+    V.numberSeasons(["Kiri", "Kiri: Umi - Zenpen", "Kiri: Umi - Kouhen"].map((t, i) => ({ kind: "season", in_main_chain: true, sort_order: i, season_number: i + 1, title_romaji: t }))).map(V.entryName),
+    ["Saison 1", "Saison 2", "Saison 2, partie 2"]);
+  check("numberSeasons: TMDB numerote deja les siennes",
+    V.numberSeasons([1, 2, 5].map((n) => ({ kind: "season", in_main_chain: true, sort_order: n, season_number: n, source: "tmdb_season", title_english: `Season ${n}` }))).map(V.entryName),
+    ["Saison 1", "Saison 2", "Saison 5"]);
+  const mixed = V.numberSeasons([
+    { kind: "season", in_main_chain: true, sort_order: 0, season_number: 1, title_english: "La Brume" },
+    { kind: "movie", in_main_chain: true, sort_order: 1, title_english: "La Brume 2" },
+    { kind: "other", in_main_chain: true, sort_order: 2, title_romaji: "Kiri 2nd Season" },
+    { kind: "other", in_main_chain: false, sort_order: 3, title_romaji: "Kiri 3rd Season" },
+  ]);
+  check("numberSeasons: une suite annoncee sans format compte, ni un film ni un bonus",
+    mixed.map((e) => [V.entryName(e), V.isSeason(e)]), [["Saison 1", true], ["Film", false], ["Saison 2", true], ["Bonus", false]]);
+  const cut = chain(["La Brume", "La Brume Season 2", "La Brume Season 2 Part 2"], { airing_status: "FINISHED", episodes_total: 12 });
+  check("numberSeasons: repasser dessus ne change rien", V.numberSeasons(cut).map((e) => [e._season, e._part]), [[1, null], [2, null], [2, 2]]);
+  check("stepOf et sizeText suivent le vrai numero",
+    [V.stepOf(cut[2], 3, at(21)).text, V.sizeText(cut, at(21))], ["Saison 2, partie 2, épisode 4 sur 12", "2 saisons, 36 épisodes"]);
+  const own = (e) => V.ownName(e, { title_english: "La Brume", title_romaji: "Kiri" });
+  check("ownName: tait le numero et la partie deja ecrits, garde le sous-titre",
+    [own(cut[2]), own(chain(["La Brume", "La Brume Season 2: Le Large Part 1", "La Brume Season 2: Le Large Part 2"])[2]), own({ kind: "season", season_number: 2, title_romaji: "Kiri 2nd Season" })],
+    [null, "Le Large", null]);
+}
+check("ownName: « Movie » ou un numero n'est pas un nom",
+  [["movie", "La Brume Movie"], ["ova", "La Brume OVAs"], ["movie", "La Brume the Movie: Le Phare"], ["ova", "La Brume 2: Le Quai"], ["movie", "La Brume 0"]]
+    .map(([kind, t]) => V.ownName({ kind, title_english: t }, "La Brume")), [null, null, "Le Phare", "Le Quai", "La Brume 0"]);
+check("durationText: minutes, heures rondes, heures et minutes",
+  [24, 60, 118, 125].map(V.durationText), ["24 min", "1 h", "1 h 58", "2 h 05"]);
+check("durationText: duree inconnue => null", [V.durationText(null), V.durationText(0), V.durationText("x")], [null, null, null]);
+check("timeText: heure ronde, heure et minutes", [V.timeText(at(15)), V.timeText(at(21, 5))], ["15 h", "21 h 05"]);
+
+const S1 = { kind: "season", season_number: 1, in_main_chain: true, airing_status: "FINISHED", episodes_total: 12 };
+const S2 = { kind: "season", season_number: 2, in_main_chain: true, airing_status: "FINISHED", episodes_total: 24 };
+const EN_COURS = { kind: "season", season_number: 2, in_main_chain: true, airing_status: "RELEASING", episodes_total: 12, next_episode_number: 9 };
+const UN_FILM = { kind: "movie", in_main_chain: true, airing_status: "FINISHED", episodes_total: 1 };
+const TOMES = { kind: "manga", in_main_chain: true, airing_status: "FINISHED", episodes_total: 29 };
+const TOMES_SANS_FIN = { kind: "manga", in_main_chain: true, airing_status: "RELEASING", episodes_total: null };
+const words = (e, w) => V.stepOf(e, w, at(21)).text;
+check("stepOf: la saison 1 ne se dit pas, les suivantes si",
+  [words(S1, 3), words(S2, 15)], ["Épisode 4 sur 12", "Saison 2, épisode 16 sur 24"]);
+check("stepOf: saison finie, saison rattrapee en cours de diffusion",
+  [words(S2, 24), words(EN_COURS, 8)], ["Saison 2 terminée", "Saison 2 à jour"]);
+check("stepOf: film a voir, film vu", [words(UN_FILM, 0), words(UN_FILM, 1)], ["Film", "Film vu"]);
+check("stepOf: manga compte en tomes, meme quand le total est inconnu",
+  [words(TOMES, 4), words(TOMES_SANS_FIN, 4), words(TOMES, 29)], ["Tome 5 sur 29", "Tome 5", "Tous les tomes lus"]);
+check("stepOf: un bonus d'un seul episode n'est pas numerote",
+  [words({ kind: "ova", airing_status: "FINISHED", episodes_total: 1 }, 0), words({ kind: "ova", airing_status: "FINISHED", episodes_total: 3 }, 1)],
+  ["OVA", "OVA, épisode 2 sur 3"]);
+check("stepOf: un manga sans total connu n'est jamais fini", V.stepOf(TOMES_SANS_FIN, 40, at(21)).done, false);
+check("stepOf: rien a declarer sur une saison annoncee", V.stepOf({ kind: "season", season_number: 2, airing_status: "NOT_YET_RELEASED" }, 0, at(21)).done, false);
+check("stepOf: entree absente => null", V.stepOf(null, 0, at(21)), null);
+
+{
+  const card = (entries, prog, shelved) => {
+    const list = entries.map((e, i) => Object.assign({ id: "x" + i, sort_order: i }, e));
+    const map = new Map(list.map((e, i) => [e.id, prog[i] || 0]));
+    const st = V.status(list, map, at(21));
+    return V.stateText({ f: {}, entries: list, st: shelved ? Object.assign({}, st, { id: "shelved" }) : st }, map, at(21));
+  };
+  check("stateText: a voir, avec ce que ca represente",
+    [card([S1, S2], []), card([Object.assign({}, UN_FILM, { runtime_minutes: 95 })], []), card([TOMES], [])],
+    ["À voir, 36 épisodes", "À voir, 1 h 35", "À lire, 29 tomes"]);
+  check("stateText: en cours => l'etape, un film se dit autrement",
+    [card([S1, S2], [12, 15]), card([S1, UN_FILM], [12, 0])], ["Saison 2, épisode 16 sur 24", "Film à voir"]);
+  check("stateText: vu, lu, a jour, mis de cote",
+    [card([S1], [12]), card([TOMES], [29]), card([EN_COURS], [8]), card([S1], [3], true)], ["Vu", "Lu", "À jour", "Mis de côté"]);
+  check("stateText: un manga sans total dit le tome a lire", card([TOMES_SANS_FIN], [5]), "Tome 6");
+  const deux = [Object.assign({ id: "s1" }, S1), Object.assign({ id: "s2" }, S2)];
+  check("stateText court: la saison et l'episode, sans le total",
+    [V.stateText({ st: { id: "watching" }, entries: deux }, new Map([["s1", 12], ["s2", 5]]), at(21), true), V.stepOf(S1, 3, at(21)).short, V.stepOf(S1, 12, at(21)).short],
+    ["Saison 2, épisode 6", "Épisode 4", "Saison 1 terminée"]);
+  check("stateText: rien n'est encore sorti",
+    card([{ kind: "season", season_number: 1, in_main_chain: true, airing_status: "NOT_YET_RELEASED" }], []), "Pas encore sorti");
+  check("stateText: aucun libelle ne porte de point median ni de tiret long",
+    [card([S1, S2], [12, 15]), card([EN_COURS], [8]), card([TOMES_SANS_FIN], [3])].some((t) => /[\u00B7\u2014]/.test(t)), false);
+}
+
+{
+  const card = (id, entries, was) => ({ st: { id, was, released: entries.reduce((n, e) => n + V.released(e), 0) }, entries });
+  const s1 = Object.assign({ id: "k1", sort_order: 0 }, S1);
+  const line = (c, opts) => V.cardLine(c, new Map([["k1", 3]]), at(21), opts);
+  check("cardLine: l'etat, et la note quand il y en a une",
+    [line(card("seen", [s1]), {}), line(card("seen", [s1]), { rating: 97 }), line(card("watching", [s1]), { rating: 97 }), line(card("to_watch", [s1]))],
+    ["Vu", "Vu, noté 97", "Épisode 4", "À voir, 12 épisodes"]);
+  check("cardLine: une note saisie sur 10 le dit", line(card("seen", [s1]), { under: "seen", rating: 7 }), "Noté 7 sur 10");
+  check("cardLine: ne repete pas l'intertitre ou le filtre",
+    [line(card("seen", [s1]), { under: "seen", rating: 97 }), line(card("seen", [s1]), { under: "seen" }), line(card("to_watch", [s1]), { under: "to_watch" })],
+    ["Noté 97", "", "12 épisodes"]);
+  check("cardLine: mis de cote, dit ou l'on en etait",
+    [line(card("shelved", [s1], "watching"), { under: "shelved" }), line(card("shelved", [s1], "watching"), {}), line(card("shelved", [s1]), { under: "shelved" })],
+    ["Épisode 4", "Mis de côté", "Mis de côté"]);
+  const notes = new Map([["r1", 80], ["r2", 97], ["r4", 60]]);
+  const r = (id, sort, chain) => ({ id, sort_order: sort, in_main_chain: chain !== false });
+  check("ratingOf: la derniere note le long de la chaine, un bonus seulement a defaut",
+    [V.ratingOf([r("r1", 0), r("r2", 1), r("r3", 2), r("r4", 9, false)], notes), V.ratingOf([r("r3", 0), r("r4", 9, false)], notes), V.ratingOf([r("r3", 0)], notes)], [97, 60, null]);
+}
+
+{
+  const size = (...entries) => V.sizeText(entries, at(21));
+  check("sizeText: saisons et episodes, une seule saison, film seul, manga",
+    [size(S1, S2), size(S1), size(Object.assign({}, UN_FILM, { runtime_minutes: 155 })), size(TOMES)],
+    ["2 saisons, 36 épisodes", "12 épisodes", "2 h 35", "29 tomes"]);
+  check("sizeText: ni les bonus ni ce qui n'est pas sorti ne comptent",
+    size(S1, UN_FILM, Object.assign({}, S2, { in_main_chain: false }), { kind: "season", season_number: 3, in_main_chain: true, airing_status: "NOT_YET_RELEASED", episodes_total: 12 }),
+    "12 épisodes, 1 film");
+  check("sizeText: rien de connu => null", size(TOMES_SANS_FIN), null);
+}
+
+const DEC = new Date(2026, 11, 22, 17, 35).getTime();
+check("dateWords: annee, mois, jour, premier du mois",
+  [V.dateWords("2027-01-01", "year", DEC), V.dateWords("2027-10-01", "month", DEC), V.dateWords("2027-04-09", "day", DEC),
+   V.dateWords("2026-12-01", "day", DEC), V.dateWords(null, "day", DEC)],
+  ["en 2027", "en octobre 2027", "le 9 avril 2027", "le 1er décembre", null]);
+
+{
+  const FR_ = new Map([["a", { id: "a", title_english: "Les Marins" }], ["b", { id: "b", title_english: "La Brume" }], ["c", { id: "c", title_english: "Rangé", shelved: true }]]);
+  const E_ = [
+    { id: "e1", franchise_id: "a", kind: "season", season_number: 2, in_main_chain: true, title_english: "Les Marins, saison 2",
+      airing_status: "RELEASING", next_episode_number: 13, next_episode_airing_at: new Date(2026, 11, 26, 15, 0).toISOString() },
+    { id: "e2", franchise_id: "b", kind: "movie", in_main_chain: true, title_english: "La Brume, le film",
+      airing_status: "NOT_YET_RELEASED", start_date: "2027-03-26" },
+    { id: "e3", franchise_id: "b", kind: "season", season_number: 3, in_main_chain: true,
+      airing_status: "NOT_YET_RELEASED", start_date: "2027-04-01" },
+    { id: "e4", franchise_id: "c", kind: "season", season_number: 1, in_main_chain: true,
+      airing_status: "RELEASING", next_episode_number: 2, next_episode_airing_at: new Date(2026, 11, 23, 15, 0).toISOString() },
+    { id: "e5", franchise_id: "a", kind: "season", season_number: 1, in_main_chain: true, source: "tmdb_season",
+      airing_status: "RELEASING", next_episode_number: 4, next_episode_airing_at: new Date(2026, 11, 23, 1, 0).toISOString() },
+    { id: "e6", franchise_id: "b", kind: "season", season_number: 9, in_main_chain: true, airing_status: "NOT_YET_RELEASED", start_date: "2027-09-15" },
+  ];
+  const rows = V.agendaRows(E_, FR_, DEC);
+  check("agendaRows: une ligne par rendez-vous, dans l'ordre, sans titre range ni jour vide",
+    rows.map((r) => [r.title, r.what, r.day, r.time]), [
+      ["Les Marins", "Épisode 4", "demain", null],
+      ["Les Marins", "Saison 2, épisode 13", "samedi", "15 h"],
+      ["La Brume, le film", "Film", "ven. 26 mars", null],
+      ["La Brume", "Saison 3, première", "avril", null],
+    ]);
+  const later = V.numberSeasons([["La Brume", "FINISHED"], ["La Brume Season 2", "FINISHED"], ["La Brume Season 2 Part 2", "NOT_YET_RELEASED"]].map(([t, st], i) => (
+    { id: "p" + i, franchise_id: "b", kind: "season", in_main_chain: true, sort_order: i, season_number: i + 1, title_english: t, airing_status: st, start_date: i === 2 ? "2027-02-12" : null })));
+  check("agendaRows, releaseNews: la seconde moitie d'une saison n'est pas une premiere",
+    [V.agendaRows(later, FR_, DEC)[0].what, V.releaseNews({ event_type: "date_announced", title: "x" }, later[2], FR_.get("b"), DEC).text],
+    ["Saison 2, partie 2", "Saison 2, partie 2 prévue le 12 février 2027"]);
+  check("agendaRows: garde ce dont le clic a besoin", [rows[1].franchiseId, rows[1].daysAhead, rows[1].kind], ["a", 4, "season"]);
+  check("buildWeek: horizon et plafond reglables, defauts inchanges",
+    [V.buildWeek(E_, FR_, DEC).later.length, V.buildWeek(E_, FR_, DEC, { horizonDays: 300, cap: 2 }).later.length, V.buildWeek(E_, FR_, DEC, { horizonDays: 300, cap: 12 }).later.length],
+    [0, 2, 3]);
+  // 17 h 35 : sorti a 15 h, l'episode du jour n'est plus a venir ; celui de TMDB, sans heure, attend la fin du jour.
+  const today = (h, source) => V.agendaRows([{ ...E_[0], source, next_episode_airing_at: new Date(2026, 11, 22, h, 0).toISOString() }], FR_, DEC).map((r) => [r.day, r.time]);
+  check("agendaRows: un episode deja sorti aujourd'hui s'en va", [today(15), today(21), today(1, "tmdb_season")], [[], [["aujourd'hui", "21 h"]], [["aujourd'hui", null]]]);
+  check("agendaRows: le premier du mois", V.agendaRows([{ ...E_[0], next_episode_airing_at: new Date(2027, 0, 1, 17, 0).toISOString() }], FR_, DEC)[0].day, "ven. 1er janv.");
+
+  const c = (id, st, shelved) => ({ f: { id, shelved }, st: { id: st }, entries: E_.filter((e) => e.franchise_id === id) });
+  const seen = (o) => new Map(Object.entries(o));   // progression par entree
+  const E1 = E_.map((e) => (e.id === "e5" ? Object.assign({}, e, { airing_status: "FINISHED", episodes_total: 12, next_episode_number: null, next_episode_airing_at: null }) : Object.assign({ sort_order: 2 }, e)));
+  const solo = (st, prog, extra, list) => V.headSentence([{ f: { id: "a" }, st: { id: st }, entries: E1.filter((e) => e.franchise_id === "a") }],
+    list || V.agendaRows(E1, FR_, DEC), DEC, Object.assign({ progressById: seen(prog) }, extra));
+  check("headSentence: la saison qu'on regarde, son prochain episode", solo("watching", { e5: 12, e1: 11 }), "1 en cours, Les Marins samedi");
+  check("headSentence: une oeuvre a jour, a cote d'une autre en cours",
+    V.headSentence([{ f: { id: "a" }, st: { id: "up_to_date" }, entries: [] }, c("c", "watching")], V.agendaRows(E1, FR_, DEC), DEC), "1 en cours, Les Marins samedi");
+  // Le verre montre deja le prochain rendez-vous, ou l'episode sorti aujourd'hui.
+  check("headSentence: tout est vu => la suite est dans le verre", solo("up_to_date", { e5: 12, e1: 12 }, { news: 2 }), "Tout est vu, 2 nouvelles");
+  check("headSentence: sorti tout a l'heure => deja dans le verre",
+    solo("watching", { e5: 12, e1: 11 }, { news: 3 }, V.agendaRows(E1, FR_, DEC).map((r) => (r.entryId === "e1" ? { ...r, at: DEC - 3600000, daysAhead: 0 } : r))), "1 en cours, 3 nouvelles");
+  check("headSentence: la saison 2 passe, on n'en est qu'a la premiere => rien a annoncer", solo("watching", { e5: 4 }), "1 en cours");
+  const LONG = V.agendaRows(E1, new Map([["a", { id: "a", title_english: "Les Marins qui ne savaient pas nager" }]]), DEC);
+  check("headSentence: titre trop long pour une ligne => les nouvelles, sinon rien de plus",
+    [solo("watching", { e5: 12, e1: 11 }, { news: 3 }, LONG), solo("watching", { e5: 12, e1: 11 }, {}, LONG)], ["1 en cours, 3 nouvelles", "1 en cours"]);
+  check("headSentence: rien a l'antenne => les nouvelles, si elles tiennent sur la ligne",
+    [solo("watching", { e5: 4 }, { news: 3 }), solo("watching", { e5: 4 }, { news: 1 }), V.headSentence([c("a", "to_watch")], [], DEC, { news: 12 })],
+    ["1 en cours, 3 nouvelles", "1 en cours, 1 nouvelle", "Rien en cours, 1 titre à commencer"]);
+  check("headSentence: une oeuvre annoncee ne se commence pas",
+    [V.headSentence([c("b", "to_watch")], rows, DEC), V.headSentence([c("a", "to_watch"), c("b", "to_watch")], rows, DEC)],
+    ["Rien n'est encore sorti", "Rien en cours, 1 titre à commencer"]);
+  check("headSentence: bibliotheque vide, tout vu, tout mis de cote",
+    [V.headSentence([], [], DEC), V.headSentence([c("a", "seen")], [], DEC), V.headSentence([c("a", "watching", true)], rows, DEC)],
+    ["Ta bibliothèque est vide", "Tout est vu", "Tout est mis de côté"]);
+}
+
+{
+  const f = { title_english: "La Brume" };
+  const season = (o) => Object.assign({ kind: "season", season_number: 4, title_english: "La Brume 4" }, o);
+  const news = (type, title, date, e) => V.releaseNews({ event_type: type, title, event_date: date }, e, f, DEC);
+  check("releaseNews: date annoncee, a la precision connue",
+    news("date_announced", "Date annoncée : La Brume 4", "2027-10-01", season({ start_date: "2027-10-01" })),
+    { title: "La Brume", text: "Saison 4 prévue en octobre 2027" });
+  check("releaseNews: la date de l'entree a glisse depuis => c'est elle qui compte",
+    news("date_announced", "Date annoncée : La Brume 4", "2027-01-01", season({ start_date: "2027-04-09" })).text, "Saison 4 prévue le 9 avril 2027");
+  check("releaseNews: film annonce, saison sans date, diffusion commencee, film deja sorti", [
+    news("new_entry", "Nouveau film : La Brume", "2028-01-01", { kind: "movie", start_date: "2028-01-01" }).text,
+    news("new_entry", "Nouvelle saison annoncée : La Brume 4", null, season({})).text,
+    news("airing_started", "Diffusion commencée : La Brume 4", "2026-10-02", season({ start_date: "2026-10-02" })).text,
+    news("new_entry", "Nouveau film : La Brume", "2026-12-11", { kind: "movie", start_date: "2026-12-11" }).text,
+  ], ["Film annoncé pour 2028", "Saison 4 annoncée, sans date", "Saison 4 en diffusion depuis le 2 octobre", "Film sorti le 11 décembre"]);
+  check("releaseNews: tout est sorti, ni « en diffusion » ni « annonce pour » un mois passe", [
+    news("airing_started", "Diffusion commencée : La Brume 4", "2026-10-02", season({ start_date: "2026-10-02", airing_status: "FINISHED" })).text,
+    news("new_entry", "Nouveau film : La Brume", "2024-04-01", { kind: "movie", start_date: "2024-04-01", airing_status: "FINISHED" }).text,
+  ], ["Saison 4 sortie le 2 octobre", "Film sorti en avril 2024"]);
+  const film = { kind: "movie", title_english: "Le Phare", start_date: "2026-12-11" };
+  check("releaseNews: un film se lit sous son propre nom",
+    news("new_entry", "Nouveau film : Le Phare", "2026-12-11", film), { title: "Le Phare", text: "Film sorti le 11 décembre" });
+  check("nameOf: un film garde le sien, une saison prend celui de sa licence ; l'un remplace l'autre qui manque",
+    [V.nameOf(film, f), V.nameOf(season(), f), V.nameOf({ kind: "movie" }, f), V.nameOf(season(), null), V.nameOf(null, null)],
+    ["Le Phare", "La Brume", "La Brume", "La Brume 4", null]);
+  const known = new Map([["a", {}], ["cote", { shelved: true }]]), told = (id, franchise_id, acknowledged) => ({ id, franchise_id, acknowledged });
+  check("openNews: ni les nouvelles lues, ni celles d'un titre mis de cote",
+    V.openNews([told(1, "a"), told(2, "a", true), told(3, "cote"), told(4, "partie")], known).map((r) => r.id), [1, 4]);
+  // Les evenements d'avant le 2026-11-24 portent la date en fin de titre, apres
+  // un tiret long : jamais affichee, meme quand l'entree n'existe plus.
+  check("releaseNews: entree inconnue => libelle d'origine, sans la date repetee",
+    V.releaseNews({ event_type: "date_announced", title: "Date annoncée : La Brume 4 \u2014 2027-01-01", event_date: "2027-01-01" }, null, null, DEC),
+    { title: "La Brume 4", text: "Date annoncée" });
+}
+{
+  // Les trois sources, chacune avec des resultats, sans resultat, muette ou en retard.
+  const some = { rows: [{}] }, none = { rows: [] }, mute = { mute: true }, late = {};
+  const gap = (...state) => V.onlineGap([["les animes"], ["les mangas"], ["les films", "les séries"]].slice(0, state.length).map((names, i) => ({ names, ...state[i] })));
+  check("onlineGap: tout a repondu, avec ou sans resultat => rien a dire",
+    [gap(some, none, some), gap(none, none, none)], [{ late: null, error: null }, { late: null, error: null }]);
+  check("onlineGap: une source muette => ce qui manque, et rien trouve si rien ne l'est", [
+    gap(mute, mute, some).error, gap(some, some, mute).error, gap(mute, some, mute).error, gap(none, mute, none).error, gap(mute, mute, mute).error,
+  ], ["Les animes et les mangas n'ont pas pu être cherchés.", "Les films et les séries n'ont pas pu être cherchés.", "Les animes, les films et les séries n'ont pas pu être cherchés.",
+    "Rien trouvé, mais les mangas n'ont pas pu être cherchés.", "La recherche en ligne n'a pas répondu."]);
+  check("onlineGap: une source en retard n'est ni muette ni vide", [
+    gap(late, late, some), gap(late, late, none), gap(late, late, late), gap(late, mute, none),
+  ], [
+    { late: "Les animes et les mangas se font attendre.", error: null }, { late: "Les animes et les mangas se font attendre.", error: null },
+    { late: "La recherche en ligne se fait attendre.", error: null }, { late: "Les animes se font attendre.", error: "Les mangas n'ont pas pu être cherchés." },
+  ]);
+  check("onlineGap: sans cle TMDB, deux sources muettes font tout", gap(mute, mute).error, "La recherche en ligne n'a pas répondu.");
+}
+check("otherTitles: ni le titre affiche en capitales, ni deux fois le meme", [
+  V.otherTitles({ title_english: "La Brume", title_romaji: "LA BRUME", title_native: "La brume !" }),
+  V.otherTitles({ title_english: "La Brume", title_romaji: "Kiri", title_native: "\u9727" }),
+  V.otherTitles({ title_english: null, title_romaji: "Kiri", title_native: "KIRI" }),
+  V.otherTitles({ title_english: "La Brume", title_romaji: null, title_native: null }),
+], [[], ["Kiri", "\u9727"], [], []]);
+check("titleOf: les capitales se calment, le reste ne bouge pas",
+  ["DAN DA DAN", "OSHI NO KO Season 2", "86 EIGHTY-SIX", "MASHLE: MAGIC AND MUSCLES The Final Exam", "SPY x FAMILY", "TSUKIMICHI -Moonlit Fantasy-", "Titan Final Season THE FINAL CHAPTERS Special 1",
+    "Hero OVA", "DEMON LORD OVA III", "We REALLY Love You", "Re:ZERO", "Ghoul: [JACK]", "LOST", "La Brume"].map((title_english) => V.titleOf({ title_english })),
+  ["Dan Da Dan", "Oshi no Ko Season 2", "86 Eighty-Six", "Mashle: Magic and Muscles The Final Exam", "Spy x Family", "Tsukimichi -Moonlit Fantasy-", "Titan Final Season The Final Chapters Special 1",
+    "Hero OVA", "Demon Lord OVA III", "We REALLY Love You", "Re:ZERO", "Ghoul: [JACK]", "LOST", "La Brume"]);
+check("ownName: un titre calme se compare encore a celui de sa licence",
+  V.ownName({ kind: "movie", title_english: "DAN DA DAN: Evil Eye" }, { title_english: "DAN DA DAN" }), "Evil Eye");
+check("synopsisParts: une incise se lit entre tirets courts", V.synopsisParts("Un phare\u2014une \u00eele \u2014 la nuit."), ["Un phare \u2013 une \u00eele \u2013 la nuit."]);
+check("synopsisParts: la source et les notes de diffusion s'en vont", [
+  V.synopsisParts("Un phare.\n\nUne île.\n\n(Source: Éditeur)\n\n\nNote: diffusé en avance."),
+  V.synopsisParts("Un phare. (source : Éditeur, revu)\n\nLes épisodes sont sortis en avance."),
+  V.synopsisParts("Un phare.\n\nNotes:\n\n- le premier épisode est plus long."),
+  V.synopsisParts("Note: suite directe.\n\nUn phare.\n\nUne note : elle reste."),
+  V.synopsisParts(null), V.synopsisParts("  "),
+], [["Un phare.", "Une île."], ["Un phare."], ["Un phare."], ["Un phare.", "Une note : elle reste."], [], []]);
+check("genreFr: traduit, et rend tel quel un genre inconnu", [V.genreFr("Slice of Life"), V.genreFr("Ecchi")], ["Tranche de vie", "Ecchi"]);
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

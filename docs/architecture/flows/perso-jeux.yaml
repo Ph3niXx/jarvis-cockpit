@@ -2,15 +2,15 @@
 # Voir pipelines.yaml::igdb_tracker_sync pour le detail du cron.
 
 id: perso-jeux
-label: "Tracker jeux (bibliotheque, licences suivies, sorties annoncees)"
+label: "Jeux suivis (bibliothèque, licences, sorties annoncées)"
 domain: perso
 status: active
 
 source_api:
-  - name: "IGDB v4"
-    detail: "api.igdb.com/v4 — OAuth client_credentials Twitch ; collections, games, external_games (pont Steam), game_time_to_beats ; 4 req/s ; CORS refuse cote navigateur"
-  - name: "steam_games_snapshot (interne)"
-    detail: "inventaire PC deja alimente par steam_sync — sert de seed, pas de source de statut"
+  - name: "IGDB"
+    detail: "Catalogue des jeux : licences, dates de sortie, durée moyenne, lien avec Steam. L'onglet passe par une fonction Supabase, car IGDB refuse les navigateurs."
+  - name: "Bibliothèque Steam"
+    detail: "Les jeux déjà relevés par la collecte Steam : ils donnent les titres, pas leur état"
 
 pipeline:
   id: igdb_tracker_sync
@@ -32,19 +32,19 @@ tables:
 
 panels:
   - id: brief
-    detail: "Agenda des sorties du poste de pilotage (depuis le 2026-11-24, remplace l'encart GamesBriefCard) : game_releases datees a venir, game_titles et game_franchises embarques, dates au jour pres seulement, lecture seule apres le montage"
+    detail: "Prochaines sorties : les jeux suivis dont le jour est connu, avec les films et les épisodes"
   - id: gaming
-    detail: "Onglet Mes jeux (id gaming) : bibliotheque a statuts, rail « A venir » (sans jeux sortis, annules ni licences non suivies, un element par titre) — plus conditionne a la sonde de survie depuis son lancement, cf. docs/specs/tab-gaming.md"
+    detail: "Les sorties à venir, et la bibliothèque avec l'état de chaque jeu : Envie, En cours, Fini ou Lâché. Suivre une licence cherche aussitôt ses prochaines sorties (ADR-36)."
 
 # Le pipeline n'est pas le seul producteur de game_releases depuis le
 # 2026-08-14 (ADR-36) : suivre une licence depuis l'onglet Mes jeux, id gaming (ajout d'un
-# jeu console, ou case « m'avertir ») declenche un rattrapage immediat cote
-# front, sans quoi le rail « A venir » reste vide jusqu'au cron du lendemain.
+# jeu console, ou « Suivre la licence ») declenche un rattrapage immediat cote
+# front, sans quoi « À venir » reste vide jusqu'au cron du lendemain.
 front_write_path:
-  trigger: "cockpit/panel-gaming.jsx::syncFranchiseUpcoming() — ajout d'un jeu console ou activation du suivi d'une licence"
+  trigger: "cockpit/panel-gaming.jsx::useGames::catchUp() — ajout d'un jeu console ou activation du suivi d'une licence"
   proxy: "supabase/functions/igdb-proxy (mode ?collection=<id>) — verify_jwt, lecture seule cote IGDB, aucune ecriture en base"
-  scope: "licences watched, rattachees a une collection IGDB, et jamais parcourues (bootstrapped_at null) — la ou le pipeline n'a encore rien a dire"
-  writes: "game_titles (upsert on igdb_id) puis game_releases (upsert ignore-duplicates on title_id,event_type), avec le JWT de l'utilisateur, donc soumis a la RLS"
+  scope: "licences watched et rattachees a une collection IGDB. Jamais parcourue (bootstrapped_at null) : recherche par le proxy, la ou le pipeline n'a encore rien a dire. Deja parcourue : ses sorties connues reviennent dans « À venir », sans appel"
+  writes: "game_titles (upsert on igdb_id) puis game_releases (upsert ignore-duplicates on title_id,event_type ; pour une licence suivie de nouveau ou un jeu ajoute, acknowledged revient a false), avec le JWT de l'utilisateur, donc soumis a la RLS"
   never: "ne pose jamais bootstrapped_at — ce tampon signifie « collection parcourue en entier » et reste la propriete de la phase B"
   add_game: "cockpit/panel-gaming.jsx::addConsoleGame() — game_titles par upsert ignore-duplicates sur igdb_id (un titre deja present, seede par le pipeline ou frere de collection, est reutilise : plus de 409), puis statut « Envie » dans game_progress par upsert ignore-duplicates sur title_id"
-  progress: "cockpit/panel-gaming.jsx::writeProgress() — game_progress par PATCH quand la ligne est connue, sinon upsert sur title_id ; depuis la fiche jeu, les boutons de statut de la carte et le bouton Envie du rail « A venir »"
+  progress: "cockpit/panel-gaming.jsx::writeProgress() — game_progress par PATCH quand la ligne est connue, sinon upsert sur title_id ; depuis la fiche d'un jeu, « Classer » (un jeu à la fois) et le bouton « Envie » d'« À venir »"

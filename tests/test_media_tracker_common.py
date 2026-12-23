@@ -1,11 +1,19 @@
 """diff_events est source-agnostique : elle ne lit que des lignes normalisées.
+ask_gemini laisse une ligne par appel, avec le vrai motif d'un refus.
 Run: python tests/test_media_tracker_common.py
 """
+import contextlib
+import io
 import sys
+import types
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
-from media_tracker_common import diff_events, release_rows, log_label, short_id
+import media_tracker_common  # noqa: E402
+from media_tracker_common import ask_gemini, diff_events, release_rows, log_label, short_id  # noqa: E402
 
 failures = 0
 
@@ -90,6 +98,88 @@ check("release_rows: entree sans id sauvegarde => ignoree",
 check("short_id: debut d'uuid sans tirets", short_id("1a2b3c4d-5e6f-0000"), "1a2b3c4d")
 check("log_label: pas de titre sans --verbose",
       log_label({"id": "1a2b3c4d-5e6f", "title_english": "Titre"}), "franchise 1a2b3c4d")
+
+# ── ask_gemini : un appel, une ligne ────────────────────────────
+class Model:
+    """Un faux Gemini : répond, ou refuse."""
+
+    def __init__(self, answer):
+        self.models, self.answer = self, answer
+
+    def generate_content(self, **asked):
+        Model.asked = asked
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+rows = []
+
+
+def base_ok(url, headers, json, timeout):
+    rows.append({"url": url, **json})
+    return types.SimpleNamespace(raise_for_status=lambda: None)
+
+
+def base_down(*args, **kw):
+    raise media_tracker_common.requests.ConnectionError("coupure")
+
+
+def base_refuses(*args, **kw):
+    return types.SimpleNamespace(raise_for_status=lambda: base_down())
+
+
+def ask(answer, post=base_ok, **options):
+    """(réponse ou erreur, ligne écrite, journal)"""
+    saved, media_tracker_common.requests.post = media_tracker_common.requests.post, post
+    rows.clear()
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said):
+            try:
+                got = ask_gemini(Model(answer), "https://base", {}, "essai.py", "etape", "modele", "Bonjour", **options)
+            except Exception as exc:  # noqa: BLE001
+                got = exc
+    finally:
+        media_tracker_common.requests.post = saved
+    return got, rows[0] if rows else None, said.getvalue()
+
+
+ANSWER = types.SimpleNamespace(text="Salut", usage_metadata=types.SimpleNamespace(
+    prompt_token_count=3, candidates_token_count=2, total_token_count=5))
+got, line, _ = ask(ANSWER, config="reglages")
+check("appel reussi : la demande part entiere, la reponse est rendue",
+      (Model.asked, got is ANSWER), ({"model": "modele", "contents": "Bonjour", "config": "reglages"}, True))
+check("... et sa ligne a toutes les colonnes de gemini_api_calls",
+      {**line, "latency_ms": line["latency_ms"] >= 0},
+      {"url": "https://base/rest/v1/gemini_api_calls", "pipeline": "essai.py", "step": "etape", "model": "modele",
+       "status": "ok", "prompt_chars": 7, "response_chars": 5, "input_tokens": 3, "output_tokens": 2,
+       "total_tokens": 5, "latency_ms": True, "error_message": None})
+
+REFUSALS = {
+    "error": [
+        "404 NOT_FOUND. models/x is not found for API version v1beta, or is not supported for generateContent.",
+        "403 PERMISSION_DENIED. Requests to this API method google.ai.generativelanguage.v1beta."
+        "GenerativeService.GenerateContent are blocked.",
+        "400 INVALID_ARGUMENT. API key not valid. Please pass a valid API key.",
+        "400 INVALID_ARGUMENT. The input token count (142900) exceeds the maximum number of tokens allowed.",
+        "503 UNAVAILABLE. This model is currently experiencing high demand.",
+    ],
+    "rate_limit": [
+        "429 RESOURCE_EXHAUSTED. You exceeded your current quota, please check your plan.",
+        "Quota exceeded for metric generate_requests_per_minute.",
+        "Rate limit reached, retry later.",
+    ],
+}
+for status, messages in REFUSALS.items():
+    check(f"refus notes {status}", [ask(Exception(m))[1]["status"] for m in messages], [status] * len(messages))
+boom = Exception("503 UNAVAILABLE. " + "x" * 900)
+got, line, _ = ask(boom)
+check("appel rate : l'erreur de Gemini remonte, sa ligne la garde, coupee",
+      (got is boom, line["error_message"], line["response_chars"]), (True, str(boom)[:500], None))
+check("une ligne qui ne s'ecrit pas n'arrete rien, et le journal le dit",
+      [(ask(a, post)[0] is a, "non noté" in ask(a, post)[2]) for a in (ANSWER, boom) for post in (base_down, base_refuses)],
+      [(True, True)] * 4)
 
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

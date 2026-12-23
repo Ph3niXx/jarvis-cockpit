@@ -1,7 +1,6 @@
 // Jeton toujours frais (cockpit/lib/supabase.js) : chaque appel à l'API du
 // projet part avec un jeton valide, un 401 est rejoué une seule fois après
-// renouvellement, les fetch() directs des onglets passent par la même porte,
-// et les filtres PostgREST construits depuis un texte saisi sont échappés.
+// renouvellement, et les fetch() directs des onglets passent par la même porte.
 // Run: node tests/test_supabase_fetch.mjs
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -28,25 +27,6 @@ const jwt = (expSec, tag = "x") => `${b64u({ alg: "HS256" })}.${b64u({ exp: expS
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 // ── Helpers purs ─────────────────────────────────────────────
-check("pgrstQuote entoure de guillemets", P.pgrstQuote("a,b(c)"), '"a,b(c)"');
-check("pgrstQuote échappe \\ et \"", P.pgrstQuote('dit "x" \\ y'), '"dit \\"x\\" \\\\ y"');
-check("ilikeContains neutralise % et _ , retire *", P.ilikeContains(" 50%_off* "), "*50\\%\\_off*");
-{
-  const qs = P.ilikeOr(["title", "summary"], "gpt-4.5, (o1)");
-  const decoded = decodeURIComponent(qs.slice(3));
-  check("ilikeOr : paramètre or= encodé", qs.startsWith("or="), true);
-  check("ilikeOr : chaque colonne reçoit la valeur entre guillemets",
-    decoded, '(title.ilike."*gpt-4.5, (o1)*",summary.ilike."*gpt-4.5, (o1)*")');
-  // Les parenthèses de la grammaire restent en clair (PostgREST les attend
-  // ainsi) ; ce qui couperait l'URL elle-même doit être encodé.
-  const tricky = P.ilikeOr(["title"], 'R&D #1 a+b="c"');
-  check("ilikeOr : & # + = espace et guillemet encodés dans l'URL", /[&#+= "]/.test(tricky.slice(3)), false);
-  check("ilikeOr : texte retrouvé intact après décodage",
-    decodeURIComponent(tricky.slice(3)), '(title.ilike."*R&D #1 a+b=\\"c\\"*")');
-}
-check("ilikeOr : texte trop court → null", P.ilikeOr(["title"], "a", 2), null);
-check("ilikeOr : rien que des jokers → null", P.ilikeOr(["title"], "***", 1), null);
-check("ilikeOr : sans colonnes → null", P.ilikeOr([], "abc"), null);
 check("jwtExpiryMs lit exp", P.jwtExpiryMs(jwt(1800000000)), 1800000000 * 1000);
 check("jwtExpiryMs : clé publique (pas un JWT) → 0", P.jwtExpiryMs(KEY), 0);
 check("jwtExpiryMs : n'importe quoi → 0", P.jwtExpiryMs("a.b.c"), 0);
@@ -82,10 +62,10 @@ function makeEnv({ session = null, refreshed = null, responses = [] } = {}) {
   const nativeFetch = async (url, init) => {
     calls.push({ url: String(url), init: init || {} });
     const r = responses.shift() || { status: 200, body: [] };
-    return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body };
+    return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body, text: async () => JSON.stringify(r.body) };
   };
   const win = { supabase: { createClient: () => client }, fetch: nativeFetch };
-  const ctx = vm.createContext({ window: win, atob, Headers, URL, console, setTimeout, clearTimeout });
+  const ctx = vm.createContext({ window: win, atob, Headers, URL, console, setTimeout, clearTimeout, AbortSignal: { timeout: (ms) => ({ ms }) } });
   vm.runInContext(SRC, ctx, { filename: "supabase.js" });
   return { win, calls, stats, setCurrent: (s) => { current = s; } };
 }
@@ -144,8 +124,9 @@ const T_NEWER = jwt(nowSec() + 3600, "renouvele");
 {
   // Pas connecté (clé publique) : un 401 n'est pas rejoué.
   const env = makeEnv({ session: null, responses: [{ status: 401 }] });
-  const r = await env.win.sb.patchJSON(URL0 + "/rest/v1/jobs?id=eq.1", { status: "x" });
-  check("sans session : pas de renouvellement ni de nouvel essai", [env.stats.refresh, env.calls.length, r.status], [0, 1, 401]);
+  let err = null;
+  try { await env.win.sb.write("PATCH", "jobs?id=eq.1", { status: "x" }); } catch (e) { err = e.message; }
+  check("sans session : pas de renouvellement ni de nouvel essai", [env.stats.refresh, env.calls.length, err], [0, 1, "PATCH jobs 401"]);
 }
 {
   // fetch() direct d'un onglet avec { ...window.sb.headers } capturé avant la veille.
@@ -176,10 +157,34 @@ const T_NEWER = jwt(nowSec() + 3600, "renouvele");
   check("sb.fetch : jeton frais et clé posés", [authOf(env.calls[0]), env.calls[0].init.headers.apikey, r.status], ["Bearer " + T_NEW, KEY, 200]);
 }
 {
+  // sb.write : une modification qui ne trouve aucune ligne n'est pas un succès.
+  const go = async (response, ...args) => {
+    const env = makeEnv({ session: { access_token: T_NEW }, responses: [response] });
+    env.win.sb.setSession({ access_token: T_NEW });
+    let out;
+    try { out = await env.win.sb.write(...args); } catch (e) { out = e.message; }
+    return [env.calls[0], out];
+  };
+  const [sent, rows] = await go({ status: 200, body: [{ id: 1 }] }, "PATCH", "jobs?id=eq.1&select=id", { status: "x" });
+  check("sb.write : adresse, méthode, lignes demandées en retour",
+    [sent.url, sent.init.method, sent.init.headers.Prefer, sent.init.body, rows], [URL0 + "/rest/v1/jobs?id=eq.1&select=id", "PATCH", "return=representation", '{"status":"x"}', [{ id: 1 }]]);
+  check("sb.write : aucune ligne modifiée est un échec", (await go({ status: 200, body: [] }, "PATCH", "jobs?id=eq.1", {}))[1], "PATCH jobs : aucune ligne");
+  check("sb.write : un ajout que rien ne rend n'en est pas un", (await go({ status: 201, body: [] }, "POST", "jp_seen?on_conflict=word", [{}], "resolution=ignore-duplicates"))[1], []);
+  check("sb.write : un refus dit la table et le code", (await go({ status: 403, body: {} }, "POST", "commitments", {}))[1], "POST commitments 403");
+}
+{
+  // Un réseau figé ne laisse aucun bouton tourner sans fin.
+  const env = makeEnv({ session: { access_token: T_NEW } }), { sb } = env.win;
+  sb.setSession({ access_token: T_NEW });
+  await sb.query("jobs", "limit=1");
+  await sb.write("POST", "business_ideas", {});
+  await sb.rpc("get_stack_stats");
+  check("lire, écrire, appeler une fonction : trente secondes au plus", env.calls.map((c) => c.init.signal && c.init.signal.ms), [30000, 30000, 30000]);
+}
+{
   const env = makeEnv();
-  check("window.sb expose ilikeOr", typeof env.win.sb.ilikeOr, "function");
   check("window.sb garde ses wrappers historiques",
-    ["fetchJSON", "postJSON", "patchJSON", "deleteRequest", "query", "rpc", "freshHeaders", "setSession"].filter((k) => typeof env.win.sb[k] !== "function"), []);
+    ["fetchJSON", "postJSON", "write", "query", "rpc", "freshHeaders", "setSession"].filter((k) => typeof env.win.sb[k] !== "function"), []);
 }
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");

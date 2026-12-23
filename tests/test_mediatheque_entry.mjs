@@ -22,8 +22,8 @@ function check(name, ok, detail) {
 
 // Qui fournit quoi. A completer si le panel se met a lire une nouvelle globale.
 const PROVIDERS = {
-  MEDIATHEQUE_DATA: "cockpit/data-mediatheque.js",
-  PROFILE_DATA:     "cockpit/data-profile.js",
+  MEDIATHEQUE_DATA: "cockpit/lib/data-loader.js",
+  PROFILE_DATA:     "cockpit/lib/data-loader.js",
   SUPABASE_URL:     "cockpit/lib/supabase.js",
   sb:               "cockpit/lib/supabase.js",
   anilist:          "cockpit/lib/anilist.js",
@@ -31,6 +31,12 @@ const PROVIDERS = {
   mdtView:          "cockpit/lib/mediatheque-view.js",
   cockpitToast:     "cockpit/lib/dialog.js",
   track:            "cockpit/lib/telemetry.js",
+  UI:               "cockpit/ui.jsx",
+  Icon:             "cockpit/icons.jsx",
+  cockpitConfirm:   "cockpit/lib/dialog.js",
+  cockpitPrompt:    "cockpit/lib/dialog.js",
+  cockpitNav:       "cockpit/nav.js",
+  cockpitDataLoader: "cockpit/lib/data-loader.js",
   PanelMediatheque: "cockpit/panel-mediatheque.jsx",   // s'auto-fournit
 };
 
@@ -46,11 +52,11 @@ const read = new Set(
 
 // Plancher anti-vacuite : si le panel cessait de lire la moindre globale
 // (regex cassee par un refactor, filtre trop large...), les deux checks
-// suivants passeraient trivialement sur un ensemble vide — "tout est
+// suivants passeraient trivialement sur un ensemble vide : "tout est
 // couvert" parce qu'il n'y a plus rien a couvrir. C'est le seul garde-fou
 // automatise sur l'invariant central de ce fichier.
 check("le panel lit au moins une globale window.X", read.size > 0,
-  `read.size = ${read.size} — regex cassee, ou panel qui ne lit plus rien via window.X ?`);
+  `read.size = ${read.size} : regex cassee, ou panel qui ne lit plus rien via window.X ?`);
 
 const assigned = new Set(
   [...PANEL.matchAll(/window\.([A-Za-z_][A-Za-z0-9_]*)\s*=/g)].map((m) => m[1])
@@ -64,7 +70,7 @@ for (const g of read) {
   if (assigned.has(g) && g !== "PanelMediatheque") continue;   // le panel la definit lui-meme
   const provider = PROVIDERS[g];
   if (!provider) { unknown.push(g); continue; }
-  if (!scripts.includes(provider)) notLoaded.push(`${g} → ${provider}`);
+  if (!scripts.includes(provider)) notLoaded.push(`${g} : ${provider}`);
 }
 
 check("toute globale lue a un fournisseur connu", unknown.length === 0,
@@ -73,7 +79,7 @@ check("toute globale lue a un fournisseur connu", unknown.length === 0,
 check("mediatheque.html charge tous les fournisseurs necessaires", notLoaded.length === 0,
   `scripts manquants dans mediatheque.html :\n  ${notLoaded.join("\n  ")}`);
 
-// nav.js doit preceder data-loader.js (data-loader.js:1167 lit COCKPIT_NAV).
+// nav.js doit preceder data-loader.js, qui lit COCKPIT_NAV.
 const iNav = scripts.indexOf("cockpit/nav.js");
 const iLoader = scripts.indexOf("cockpit/lib/data-loader.js");
 check("nav.js est charge avant data-loader.js", iNav !== -1 && iLoader !== -1 && iNav < iLoader,
@@ -88,14 +94,14 @@ check("boot-mediatheque.js est charge apres panel-mediatheque.jsx",
 
 // L'argument economique de toute la page : peu de scripts Babel. On isole
 // chaque balise <script ...> entiere puis on cherche l'attribut dedans,
-// plutot qu'une regex ancree sur "type AVANT src" : un troisieme script
-// Babel ecrit src=... puis type="text/babel" doit etre vu, pas echapper au
+// plutot qu'une regex ancree sur "type AVANT src" : un script
+// Babel de plus, ecrit src=... puis type="text/babel" doit etre vu, pas echapper au
 // comptage qui protege la seule justification economique de cette page.
 const babelTags = [...HTML.matchAll(/<script\b[^>]*>/g)]
   .map((m) => m[0])
   .filter((tag) => /type="text\/babel"/.test(tag));
 const babelSrcs = babelTags.map((tag) => (tag.match(/src="([^"]+)"/) || [, "?"])[1]);
-check("mediatheque.html ne transpile que 2 scripts Babel", babelTags.length === 2,
+check("mediatheque.html ne transpile que 3 fichiers (icones, kit, onglet)", babelTags.length === 3,
   `${babelTags.length} script(s) : ${babelSrcs.join(", ")}`);
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");

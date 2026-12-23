@@ -51,6 +51,7 @@ Usage:
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -83,7 +84,7 @@ DECISIVE_CONCLUSIONS = FAILING_CONCLUSIONS | {"success"}
 # s'efface plus. `draft` et `archived` restent dehors : leur ligne est élaguée.
 WATCHED_STATUSES = ("active", "paused")
 
-# Les seuls statuts qui alertent : bandeau du Brief (cockpit/app.jsx) et issue
+# Les seuls statuts qui alertent : bandeau du Brief (cockpit/shell.jsx) et issue
 # GitHub. `degraded` et `paused` se lisent dans l'onglet Santé, sans alarme.
 ALARM_STATUSES = ("failing", "stale")
 
@@ -221,26 +222,41 @@ def github_headers(token):
 def github_runs(repo, token, workflow_file):
     """Fetch recent runs for a workflow, most recent first.
 
-    Returns [] on any API problem : l'absence d'info donne le statut
-    `unknown`, jamais une fausse alerte.
+    None quand l'API ne répond pas après trois essais (à ne pas confondre avec
+    [], un workflow sans run qui tranche).
     """
     name = os.path.basename(workflow_file)
     url = f"{GITHUB_API}/repos/{repo}/actions/workflows/{name}/runs"
-    try:
-        resp = requests.get(
-            url,
-            headers=github_headers(token),
-            params={"per_page": RUNS_TO_INSPECT},
-            timeout=TIMEOUT,
-        )
-        resp.raise_for_status()
-    except requests.RequestException as exc:
-        print(f"   ! API GitHub indisponible pour {name}: {exc}")
-        return []
+    for pause in (3, 10, None):
+        try:
+            resp = requests.get(
+                url,
+                headers=github_headers(token),
+                params={"per_page": RUNS_TO_INSPECT},
+                timeout=TIMEOUT,
+            )
+            resp.raise_for_status()
+            break
+        except requests.RequestException as exc:
+            print(f"   ! API GitHub indisponible pour {name}: {exc}")
+            if pause is None:
+                return None
+            time.sleep(pause)
     # On ne garde que les runs qui tranchent : ni ceux encore en cours (pas de
     # conclusion), ni les annulés/ignorés (cf. DECISIVE_CONCLUSIONS).
     return [r for r in resp.json().get("workflow_runs", [])
             if r.get("conclusion") in DECISIVE_CONCLUSIONS]
+
+
+def run_date(run):
+    """Quand un passage a eu lieu : son départ.
+
+    Jamais `updated_at`, que GitHub réécrit des mois plus tard en effaçant les
+    journaux du passage. Constaté le 2026-12-22 : le dernier succès de Withings,
+    du 24 avril, ressortait au 30 novembre, et celui de Strava, du 30 juin, au
+    8 décembre.
+    """
+    return run.get("run_started_at") or run.get("created_at")
 
 
 def github_last_success(repo, token, workflow_file):
@@ -265,7 +281,7 @@ def github_last_success(repo, token, workflow_file):
     runs = resp.json().get("workflow_runs", [])
     if not runs:
         return None
-    return runs[0].get("updated_at") or runs[0].get("created_at")
+    return run_date(runs[0])
 
 
 def github_workflow_state(repo, token, workflow_file):
@@ -312,10 +328,10 @@ def summarize_runs(runs):
         consecutive += 1
 
     return {
-        "last_run_at": last.get("updated_at") or last.get("created_at"),
+        "last_run_at": run_date(last),
         "last_run_conclusion": last.get("conclusion"),
         "last_run_url": last.get("html_url"),
-        "last_success_at": (success.get("updated_at") or success.get("created_at")) if success else None,
+        "last_success_at": run_date(success) if success else None,
         "consecutive_failures": consecutive,
     }
 
@@ -330,7 +346,9 @@ def collect_run_info(repo, token, workflow_file):
     datait du 2026-04-24 : la ligne disait « n'a jamais marché » d'un pipeline
     qui a marché quatre mois. Un appel de rattrapage, uniquement dans ce cas.
     """
-    info = summarize_runs(github_runs(repo, token, workflow_file))
+    runs = github_runs(repo, token, workflow_file)
+    info = summarize_runs(runs or [])
+    info["unreadable"] = runs is None
     if info["last_success_at"] is None and info["consecutive_failures"] >= RUNS_TO_INSPECT:
         info["last_success_at"] = github_last_success(repo, token, workflow_file)
     return info
@@ -895,6 +913,11 @@ def main():
         # Une brique en pause garde le sien : il donne le lien du dernier run.
         run_info = (summarize_runs([]) if remote
                     else collect_run_info(repo, gh_token, pipe.get("workflow_file", "")))
+        if run_info.get("unreadable"):
+            # Un « unknown » fermerait l'alerte d'une panne toujours là : rien
+            # n'est écrit, l'état d'hier et l'issue restent.
+            print(f"FATAL: GitHub ne répond pas pour {pid} après trois essais, rien n'est écrit")
+            return 1
 
         # Âge du dernier run, quelle que soit sa conclusion : le seul signal
         # qui reste quand un cron cesse d'être déclenché.

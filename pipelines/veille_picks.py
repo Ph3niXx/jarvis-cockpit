@@ -8,11 +8,12 @@ aspirés par le crawler — et affichait un score `94 - i * 6` calculé à parti
 de rien. 40 000 articles ingérés, 24 clics au total.
 
 Deux étapes, dans cet ordre :
-  1. PICK        — choisir les 3 articles du jour et dire POURQUOI pour cet
-                   utilisateur précis. Le « pourquoi » remplace le score : une
-                   raison lisible vaut mieux qu'un nombre sans référent.
-  2. RECALIBRAGE — quand assez de votes se sont accumulés, réécrire
-                   user_profile.veille_pref_rules à partir d'eux.
+  1. RECALIBRAGE : quand assez de votes se sont accumulés, réécrire
+     user_profile.veille_pref_rules à partir d'eux, pour que la sélection du
+     jour suive déjà ces règles.
+  2. PICK : choisir les 3 articles du jour et dire POURQUOI pour cet
+     utilisateur précis. Le « pourquoi » remplace le score : une raison lisible
+     vaut mieux qu'un nombre sans référent.
 
 C'est la boucle de Jobs Radar (jobs_feedback → job_pref_rules), reproduite :
 c'est la seule du cockpit dont on ait la preuve qu'elle fonctionne.
@@ -30,9 +31,13 @@ le signale ; seule la sonde de fraîcheur de pipeline_health l'a vu.
 
 Usage:
     python pipelines/veille_picks.py
-    python pipelines/veille_picks.py --dry-run
+    python pipelines/veille_picks.py --dry-run      (rien d'enregistré que ses appels à Gemini)
     python pipelines/veille_picks.py --date 2026-07-26
     python pipelines/veille_picks.py --recalibrate-only
+    python pipelines/veille_picks.py --dry-run --verbose   (titres et raisons)
+
+Sans --verbose, le journal ne montre que des identifiants et des comptes : il est
+public, et les raisons parlent du profil.
 """
 
 import json
@@ -40,10 +45,10 @@ import os
 import re
 import sys
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from media_tracker_common import sb_delete, sb_env, sb_get, sb_upsert  # noqa: E402
+from media_tracker_common import ask_gemini, sb_delete, sb_env, sb_get, sb_upsert, short_id  # noqa: E402
 
 import requests  # noqa: E402
 from google import genai  # noqa: E402
@@ -78,11 +83,11 @@ def is_retryable(exc):
     return any(k in name for k in ("timeout", "connect", "remoteprotocol", "network"))
 
 
-def generate_with_retry(client, contents, delays=RETRY_DELAYS_S):
-    """client.models.generate_content avec attente croissante sur 429 / 5xx."""
+def generate_with_retry(client, url, headers, step, contents, delays=RETRY_DELAYS_S):
+    """Un appel à Gemini, noté en base, avec attente croissante sur 429 / 5xx."""
     for attempt in range(len(delays) + 1):
         try:
-            return client.models.generate_content(model=MODEL, contents=contents)
+            return ask_gemini(client, url, headers, "veille_picks.py", step, MODEL, contents)
         except Exception as exc:  # noqa: BLE001 (trié juste en dessous)
             if attempt >= len(delays) or not is_retryable(exc):
                 raise
@@ -127,7 +132,7 @@ def upsert_profile(url, headers, key, value):
     r.raise_for_status()
 
 
-# ── Étape 1 : la sélection ──────────────────────────────────────
+# ── La sélection ────────────────────────────────────────────────
 
 PICK_PROMPT = """Tu sélectionnes la veille IA du jour pour UNE personne précise.
 
@@ -212,7 +217,7 @@ def clean_picks(raw, articles):
     return out
 
 
-# ── Étape 2 : le recalibrage ────────────────────────────────────
+# ── Le recalibrage ──────────────────────────────────────────────
 
 RECAL_PROMPT = """Voici les verdicts d'un utilisateur sur sa veille IA quotidienne.
 
@@ -244,15 +249,16 @@ def recalibrate(client, url, headers, votes, dry_run):
         + (f" [{v.get('_section')}]" if v.get("_section") else "")
         for v in votes[:80])
 
-    resp = generate_with_retry(client, RECAL_PROMPT.format(votes=votes_txt))
+    resp = generate_with_retry(client, url, headers, "recalibrage", RECAL_PROMPT.format(votes=votes_txt))
     rules = (resp.text or "").strip()
     if not rules:
         print("   [ERREUR] Recalibrage : réponse vide, règles inchangées.")
         return False
 
-    print("\n   ── Règles apprises ──")
-    for line in rules.splitlines():
-        print(f"   {line}")
+    print(f"   Règles réécrites : {len(rules.splitlines())} ligne(s).")
+    if "--verbose" in sys.argv:
+        for line in rules.splitlines():
+            print(f"      {line}")
 
     if not dry_run:
         upsert_profile(url, headers, "veille_pref_rules", rules)
@@ -261,8 +267,31 @@ def recalibrate(client, url, headers, votes, dry_run):
     return True
 
 
+def replace_picks(url, headers, day, rows):
+    """Remplace la sélection du jour, et remet l'ancienne si l'écriture échoue.
+
+    Effacer d'abord, puis écrire : l'upsert seul sur (pick_date, rank) laissait un
+    rang 3 périmé quand le second tirage n'en gardait que 2, et levait sur la
+    contrainte unique (pick_date, article_id) dès que deux articles échangeaient
+    leur rang. Chaque relance de daily_digest relance aussi la sélection
+    (workflow_run).
+    """
+    old = sb_get(url, headers, "daily_picks", f"pick_date=eq.{day}&select=*")
+    sb_delete(url, headers, "daily_picks", f"pick_date=eq.{day}")
+    for wait in (5, 15, None):
+        try:
+            return sb_upsert(url, headers, "daily_picks", rows, "pick_date,rank")
+        except requests.RequestException:
+            if wait is None:
+                if old:
+                    sb_upsert(url, headers, "daily_picks", old, "pick_date,rank")
+                raise
+            _sleep(wait)
+
+
 def main():
     dry_run = "--dry-run" in sys.argv
+    verbose = "--verbose" in sys.argv
     recal_only = "--recalibrate-only" in sys.argv
     day = date.today().isoformat()
     if "--date" in sys.argv:
@@ -274,7 +303,7 @@ def main():
         sys.exit(1)
 
     url, headers = sb_env()
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"timeout": 120_000})
 
     print("=" * 60)
     print(f"📰 VEILLE — sélection du {day}")
@@ -302,7 +331,11 @@ def main():
     # ── Recalibrage d'abord : les règles fraîches servent à la sélection
     # du jour même. L'ordre inverse ferait perdre une journée à chaque cycle.
     print(f"\n🎯 Recalibrage ({len(votes)} votes en base)")
-    recalibrated = recalibrate(client, url, headers, votes, dry_run)
+    try:
+        recalibrated = recalibrate(client, url, headers, votes, dry_run)
+    except Exception as exc:  # noqa: BLE001 (la sélection se fait avec les règles en place)
+        print(f"   [ERREUR] Recalibrage : {str(exc)[:160]}, règles inchangées.")
+        recalibrated = False
     if recalibrated and not dry_run:
         rules = sb_get(url, headers, "user_profile",
                        "key=eq.veille_pref_rules&select=value")[0]["value"]
@@ -311,9 +344,16 @@ def main():
         return 0
 
     # ── Sélection
-    articles = sb_get(url, headers, "articles",
-                      f"fetch_date=eq.{day}&select=id,title,summary,section,source"
+    def articles_of(d):
+        return sb_get(url, headers, "articles",
+                      f"fetch_date=eq.{d}&select=id,title,summary,section,source"
                       f"&order=date_fetched.desc&limit=100")
+
+    articles = articles_of(day)
+    if not articles and "--date" not in sys.argv and datetime.now(timezone.utc).hour == 0:
+        # Le digest a fini juste avant minuit UTC : ses articles sont ceux d'hier.
+        day = (date.today() - timedelta(days=1)).isoformat()
+        articles = articles_of(day)
     if not articles:
         # Premier vide : la table du jour est remplie par daily_digest, donc zéro
         # article ne dit rien de la journée — il dit que l'amont n'a pas écrit.
@@ -325,7 +365,8 @@ def main():
 
     print(f"\n📥 {len(articles)} articles du jour")
     try:
-        resp = generate_with_retry(client, build_pick_prompt(profile_rows, rules, votes, articles))
+        resp = generate_with_retry(client, url, headers, "selection",
+                                   build_pick_prompt(profile_rows, rules, votes, articles))
         picks = clean_picks(safe_json_parse(resp.text), articles)
     except Exception as exc:
         print(f"[ERREUR] Sélection Gemini : {exc}")
@@ -343,22 +384,15 @@ def main():
     by_id = {a["id"]: a for a in articles}
     print()
     for p in picks:
-        print(f"   {p['rank']}. [{p['confidence'] or '—'}] {by_id[p['article_id']]['title'][:70]}")
-        print(f"      → {p['why']}")
+        print(f"   {p['rank']}. [{p['confidence'] or '?'}] article {short_id(p['article_id'])}")
+        if verbose:
+            print(f"      {by_id[p['article_id']]['title'][:70]}\n      {p['why']}")
 
     if not dry_run:
-        rows = [{**p, "pick_date": day} for p in picks]
-        # Un nouveau passage le même jour REMPLACE la sélection : effacer d'abord,
-        # puis écrire. L'upsert seul sur (pick_date, rank) laissait un rang 3
-        # périmé quand le second tirage n'en gardait que 2, et levait sur la
-        # contrainte unique (pick_date, article_id) dès que deux articles
-        # échangeaient leur rang. Depuis que daily_digest déclenche la
-        # sélection (workflow_run), chaque relance du digest la relance aussi.
-        sb_delete(url, headers, "daily_picks", f"pick_date=eq.{day}")
-        sb_upsert(url, headers, "daily_picks", rows, "pick_date,rank")
+        replace_picks(url, headers, day, [{**p, "pick_date": day} for p in picks])
         print(f"\n✓ {len(picks)} picks écrits pour le {day}")
     else:
-        print("\n[dry-run] aucune écriture en base")
+        print("\n[dry-run] sélection non enregistrée")
 
     return 0
 

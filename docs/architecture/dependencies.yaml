@@ -1,5 +1,5 @@
-# Matrice panel ↔ table — source de vérité de la vue "Dépendances"
-# dans Jarvis Lab.
+# Matrice panel ↔ table : source de « Tables, qui écrit et qui lit » et de
+# « Tables et appels » (au pied de la fiche de chaque onglet), dans Jarvis Lab.
 #
 # panels[]  : chaque panel du cockpit avec fichier source + tables qu'il
 #             lit et/ou écrit via les API REST Supabase.
@@ -12,47 +12,54 @@
 #   public        : policy using(true) — lisible par tout apikey holder
 #
 # Conventions :
-#   - "reads" liste les tables effectivement GET côté front
+#   - "reads" liste les tables effectivement lues côté front, y compris celles
+#     que le démarrage lit pour tous les onglets
 #   - "writes" liste les tables POST/PATCH/DELETE côté front
 #   - "rpcs" liste les fonctions RPC Supabase appelées (ex : get_stack_stats)
 #   - "static_sources" pour les sources non-Supabase (fichiers docs, JSON statiques)
 #   - tables[].status: orphan : table conservée en base (on ne supprime ni table
-#     ni ligne) mais que plus aucun pipeline n'alimente et qu'aucun onglet ne lit
-#     depuis le retrait de sa brique (ADR-57 à ADR-60). owner_pipeline y garde le
-#     dernier écrivain connu, pour l'historique ; `notes` dit ce qui la lit encore
-#     hors du cockpit (sauvegarde, routine distante).
+#     ni ligne) mais que plus aucun pipeline n'alimente et qu'aucun onglet ne lit,
+#     le plus souvent depuis le retrait de sa brique (ADR-57 à ADR-60).
+#     owner_pipeline y garde le dernier écrivain connu, pour l'historique ;
+#     `notes`, montrée à l'écran, dit ce qui la lit encore hors du cockpit.
+#   - La palette (Ctrl+K) n'a pas d'entrée : elle lit articles, wiki_concepts et
+#     business_ideas, et écrit business_ideas. La télémétrie non plus : tous les
+#     onglets écrivent usage_events.
 
 panels:
   - id: brief
     file: cockpit/home.jsx
-    reads: [articles, daily_briefs, daily_picks, signal_tracking, article_feedback, skill_radar, user_profile, daily_mirror, creator_posts, creator_episodes, creator_post_readings, creator_public_readings, jobs, job_scans, media_franchises, media_entries, media_progress, media_releases, game_releases, game_titles, game_franchises]
+    reads: [articles, daily_briefs, daily_picks, signal_tracking, wiki_concepts, pipeline_health, article_feedback, skill_radar, user_profile, daily_mirror, creator_posts, creator_episodes, creator_post_readings, creator_public_readings, jobs, media_franchises, media_entries, media_progress, media_releases, game_releases, game_titles, game_franchises]
     # Avant le montage (Tier 1) : articles et daily_picks de la dernière journée
     # disponible, daily_briefs (5 lignes, la dernière valide), signal_tracking
-    # (8 semaines), article_feedback (état des votes) ; skill_radar et
-    # user_profile sont lus au démarrage pour les onglets Radar et Profil, le
-    # Brief ne les affiche plus. Après le montage (poste de pilotage,
-    # loadPilot*) : creator_posts avec creator_episodes et les relevés
-    # embarqués (posts dus sur 5 jours et à venir), jobs (deux comptages HEAD
-    # count=exact, aucune ligne), job_scans (dernier scan), media_* (chargeurs
-    # mémoïsés de la Médiathèque), media_releases et game_releases (avec
-    # game_titles et game_franchises embarqués) datés à venir, daily_mirror
-    # (dernière ligne).
+    # (la semaine en cours et les douze d'avant), wiki_concepts (200 termes :
+    # dater et ranger ceux des signaux, définir les mots soulignés,
+    # lib/wiki-tooltip.js), pipeline_health (sources en panne),
+    # article_feedback (état des votes) ; skill_radar et user_profile sont lus
+    # au démarrage pour les onglets Radar et Profil, le Brief ne les affiche
+    # plus. Après le montage (gestes et soirée, loadPilot*) : creator_posts
+    # avec creator_episodes et les relevés embarqués (les 120 derniers posts, à
+    # venir compris), jobs (onze colonnes courtes : offres à trancher et offres
+    # déjà tranchées), media_* (chargeurs mémoïsés de la Médiathèque),
+    # media_releases datées à venir, game_releases (toutes les annonces, avec
+    # game_titles et game_franchises embarqués : la règle d'« À venir » de Mes
+    # jeux les trie), daily_mirror (dernière ligne).
     writes: [article_feedback]  # vote sur la sélection (recalibrage veille_picks). Les écritures de l'ancien encart Jeux (game_releases, game_franchises) vivent dans l'onglet Mes jeux (id gaming) seul depuis le 2026-11-24
 
   - id: evening
     file: cockpit/panel-evening.jsx
-    reads: [daily_mirror]
+    reads: [daily_mirror, articles]   # articles : combien il en reste à voir dans la Revue
     writes: []
 
   - id: review
     file: cockpit/panel-review.jsx
-    reads: [articles]   # via data.top + data.week.items hydratés en Tier 1
-    writes: [usage_events]  # track("review_action") sur skip/save
+    reads: [articles, daily_picks, wiki_concepts]   # la journée, lue au démarrage ; la sélection donne le « pourquoi toi » ; le wiki, les termes soulignés
+    writes: [business_ideas]   # « En faire une idée »
 
   - id: top
     file: cockpit/panel-top.jsx
-    reads: [articles, daily_picks]  # consomme COCKPIT_DATA.top, alimenté par buildTop(articles, dailyPicks)
-    writes: []
+    reads: [articles, daily_picks, article_feedback, pipeline_health, wiki_concepts]   # pipeline_health : dire quand la sélection du jour a échoué ; wiki_concepts : les termes soulignés
+    writes: [article_feedback]   # pouce haut ou bas, avec son motif
 
   - id: week
     file: cockpit/panel-week.jsx
@@ -61,13 +68,13 @@ panels:
 
   - id: search
     file: cockpit/panel-search.jsx
-    reads: [articles, wiki_concepts, business_ideas]
+    reads: [articles, wiki_concepts, business_ideas, signal_tracking]   # signal_tracking : « Concepts en vue », tant que rien n'est tapé
     writes: []
 
   - id: updates
     file: cockpit/panel-veille.jsx
     corpus: VEILLE_DATA
-    reads: [articles, signal_tracking]
+    reads: [articles, daily_picks]
     writes: []
 
   - id: claude
@@ -102,18 +109,18 @@ panels:
 
   - id: radar
     file: cockpit/panel-radar.jsx
-    reads: [skill_radar]
+    reads: [skill_radar, wiki_concepts]   # wiki_concepts : les fiches à lire pour un axe
     writes: []  # lecture seule depuis le retrait des Challenges (ADR-58), seuls à faire monter les scores
 
   - id: wiki
     file: cockpit/panel-wiki.jsx
-    reads: [wiki_concepts]
+    reads: [wiki_concepts, articles]   # articles : titres des sources d'une fiche
     writes: []  # lecture seule depuis le retrait de l'état de création (« J'écris ma note », 2026-11-24)
 
   - id: signals
     file: cockpit/panel-signals.jsx
-    reads: [signal_tracking, wiki_concepts, articles]  # articles : titres des sources, lus à l'ouverture d'un détail (signal_tracking ne garde que les URL)
-    writes: []
+    reads: [signal_tracking, wiki_concepts, pipeline_health, articles]  # pipeline_health : la veille s'est-elle arrêtée en cours de semaine ; articles : titres des sources, lus à l'ouverture d'un détail (signal_tracking ne garde que les URL)
+    writes: [business_ideas]   # « En faire une idée »
 
   - id: atlas
     file: cockpit/panel-atlas.jsx
@@ -122,7 +129,7 @@ panels:
 
   - id: ideas
     file: cockpit/panel-ideas.jsx
-    reads: [business_ideas, signal_tracking]  # signal_tracking : historique de la fenêtre des signaux, pour les suggestions et les pastilles de signal
+    reads: [business_ideas, signal_tracking, pipeline_health, articles, wiki_concepts]  # signal_tracking, wiki_concepts et pipeline_health : « Pistes des signaux », par le même calcul que l'onglet Signaux (lib/signals-view.js) ; articles et wiki_concepts : cherchés par la palette
     writes: [business_ideas]
 
   - id: veille-outils
@@ -138,9 +145,10 @@ panels:
     reads: [creator_episodes, creator_posts, creator_post_readings, creator_public_readings, creator_audience, gaming_articles, anime_articles, game_franchises, media_franchises]
     # Les quatre dernières : carte « Idées d'épisodes », lecture seule APRÈS le
     # montage (T2.creator_ideas : titres des 14 derniers jours des flux gaming
-    # et anime, noms des licences suivies). Sonde d'ouverture et attente d'une
-    # collecte : une ligne de creator_posts (updated_at le plus récent).
-    writes: []  # aucune écriture en base ; Rafraîchir et la relance à l'ouverture passent par l'Edge Function creator-refresh
+    # et anime, noms des licences suivies). Sonde d'ouverture : une ligne de
+    # creator_posts (updated_at le plus récent). Attente d'une collecte : la
+    # même, puis une de creator_public_readings (read_at).
+    writes: []  # aucune écriture en base ; « Rafraîchir les chiffres » et la relance à l'ouverture passent par l'Edge Function creator-refresh
 
   - id: jobs
     file: cockpit/panel-jobs-radar.jsx
@@ -158,7 +166,7 @@ panels:
 
   - id: jarvis-lab
     file: cockpit/panel-jarvis-lab.jsx
-    reads: []
+    reads: [pipeline_health]   # l'état des collectes, sur les schémas et les fiches d'onglet
     writes: []
     static_sources:
       - jarvis/spec.json
@@ -168,6 +176,12 @@ panels:
       - docs/architecture/pipelines.yaml
       - docs/architecture/dependencies.yaml
       - docs/architecture/flows/*.yaml
+      - docs/architecture/*.md
+      - docs/cowork-routines/*.md
+      - docs/*-setup.md
+      - docs/telemetry.md
+      - docs/secrets.md
+      - docs/specs/MAINTENANCE.md
 
   - id: profile
     file: cockpit/panel-profile.jsx
@@ -176,44 +190,32 @@ panels:
 
   - id: perf
     file: cockpit/panel-forme.jsx
-    reads: [strava_activities, withings_measurements, user_profile]
+    reads: [strava_activities, withings_measurements, pipeline_health]
     writes: []
 
   - id: gaming
     file: cockpit/panel-gaming.jsx
     reads:
       - steam_games_snapshot
-      - steam_game_details
       - steam_achievements
       - gaming_stats_daily
       - game_titles
       - game_franchises
       - game_progress
       - game_releases
+      - pipeline_health   # l'âge du relevé Steam se dit une seule fois si la collecte est en panne
     writes: [game_progress, game_franchises, game_titles, game_releases]
     # game_titles en write : addConsoleGame() fait un upsert ignore-duplicates
     # sur igdb_id quand l'utilisateur ajoute un jeu console via la recherche
     # IGDB, et réutilise le titre s'il existe déjà (seedé par le pipeline ou
     # frère de collection) ; le statut « Envie » part en upsert
     # ignore-duplicates sur title_id. game_progress s'écrit par PATCH quand la
-    # ligne est connue, sinon par upsert sur title_id (fiche jeu, boutons de
-    # la carte, bouton Envie du rail). Le pipeline, lui, seed game_titles en
+    # ligne est connue, sinon par upsert sur title_id (fiche jeu, « Classer »,
+    # « Envie » d'« À venir »). Le pipeline, lui, seed game_titles en
     # écriture batch (cf. flows/perso-jeux.yaml).
-    # gaming_wishlist retirée de reads/writes : la §5 (lecture seule) a été
-    # dépubliée du panel le 2026-08-13, absorbée dans game_progress via
-    # igdb_tracker_sync::import_wishlist() (Task 6). La table reste en base
-    # (8 lignes), simplement plus lue par ce panel — voir ADR-34 et
-    # docs/specs/tab-gaming.md.
-    # Lot 2 (bibliothèque à statuts + rail À venir) implémenté depuis les
-    # commits 53460ea..7eff8d1 : lit game_titles/game_franchises/
-    # game_progress/game_releases (fiche jeu, ajout jeu console, rail À
-    # venir) ; écrit game_progress (statut/note/plateforme), game_franchises
-    # (watched), game_titles (ajout jeu console), game_releases
-    # (acknowledged). Cette entrée reads/writes
-    # était restée non mise à jour depuis lot 1 jusqu'au 2026-08-13 (Task 8
-    # du lot 2) — corrigée à cette occasion, voir docs/specs/tab-gaming.md.
+    # gaming_wishlist n'est plus lue : absorbée dans game_progress (ADR-34).
     # Depuis le 2026-08-14, game_releases est aussi écrite en INSERT par ce
-    # panel (et plus seulement en PATCH acknowledged) : syncFranchiseUpcoming()
+    # panel (et plus seulement en PATCH acknowledged) : catchUp()
     # crée les événements « À venir » d'une licence dès qu'on la suit, sans
     # attendre le cron de 08:30 UTC. Deuxième producteur de la table, aux
     # mêmes clés (UNIQUE title_id,event_type) et au même libellé que le
@@ -221,13 +223,13 @@ panels:
 
   - id: mediatheque
     file: cockpit/panel-mediatheque.jsx
-    reads: [media_franchises, media_entries, media_progress, media_releases, jp_words, jp_seen]  # jp_* = bande « Avant l'épisode »
-    writes: [media_franchises, media_entries, media_progress, media_releases, jp_seen, usage_events]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = réponses aux cartes « Avant l'épisode » (status = dernier résultat, seen_count = série de réussites)
+    reads: [media_franchises, media_entries, media_progress, media_releases, jp_words, jp_seen, user_profile]  # jp_* = bande « Avant l'épisode » ; user_profile : la clé TMDB, pour chercher films et séries
+    writes: [media_franchises, media_entries, media_progress, media_releases, jp_seen]  # ajout/progression/ack ; entries créées à l'ajout puis pipeline-owned ; jp_seen = réponses aux cartes « Avant l'épisode » (status = dernier résultat, seen_count = série de réussites)
 
   - id: sante
     file: cockpit/panel-sante.jsx
     reads: [pipeline_health]   # Tier 1, chargée en entier par bootTier1 : l'affichage n'a aucun fetch propre
-    # Export « Mes données, chez moi » (depuis le 2026-11-24), à la demande
+    # « Copie de tes données » (depuis le 2026-11-24), à la demande
     # seulement : lit, avec la session de l'utilisateur (RLS authenticated),
     # les 61 tables de pipelines/backup_supabase.py::TABLES, liste jumelle
     # cockpit/lib/sante-view.js::EXPORT_TABLES vérifiée par test. Paginé, total
@@ -237,13 +239,13 @@ panels:
 
   - id: stacks
     file: cockpit/panel-stacks.jsx
-    reads: [articles, user_profile]
+    reads: [user_profile, gemini_api_calls]   # gemini_api_calls : par la fonction get_gemini_usage_stats
     writes: [user_profile]  # upsert stacks.gemini_* (rate limit Gemini saisi à la main)
     rpcs: [get_stack_stats, get_gemini_usage_stats]
 
   - id: history
     file: cockpit/panel-history.jsx
-    reads: [articles, daily_briefs, usage_events, signal_tracking]
+    reads: [articles, daily_briefs, signal_tracking]
     writes: []
     # La note libre par jour vit dans le navigateur (localStorage
     # cockpit:history:notes) : aucun fichier du cockpit ne lit ni n'écrit la
@@ -353,7 +355,7 @@ tables:
     rls: authenticated  # SELECT pour authenticated, INSERT/UPDATE réservés service_role
     domain: telemetry
     notes: >-
-      Lue par l'onglet evening et par la carte Miroir du poste de pilotage du
+      Lue par l'onglet evening et par le miroir de la veille, au bas du
       Brief (dernière ligne). Surveillée depuis le 2026-11-24 par la brique
       daily_mirror_routine de pipelines.yaml (generated_at, 36 h). Copiée par
       backup_supabase.
@@ -407,9 +409,14 @@ tables:
     owner_pipeline: front
     rls: authenticated
     domain: gaming
+    status: orphan
+    notes: >-
+      Ancienne liste d'envies, reprise dans game_progress (ADR-34) : aucun onglet
+      ne la lit ni ne l'écrit. Seul l'import manuel d'igdb_tracker_sync la relit.
+      Copiée par backup_supabase.
 
   - name: gemini_api_calls
-    owner_pipeline: daily_digest
+    owner_pipeline: daily_digest     # veille_picks et jp_vocab_sync y notent aussi leurs appels
     rls: authenticated
     domain: telemetry
 
@@ -417,6 +424,10 @@ tables:
     owner_pipeline: front
     rls: authenticated
     domain: personnel
+    status: orphan
+    notes: >-
+      Notes par jour de l'Historique, gardées désormais sur l'appareil : aucun
+      onglet ne la lit ni ne l'écrit. Copiée par backup_supabase.
 
   - name: jarvis_conversations
     owner_pipeline: jarvis_api
@@ -448,17 +459,17 @@ tables:
 
   - name: jobs
     owner_pipeline: jobs_radar_routine  # routine Claude Code distante (JSearch + Sonnet 4.6 + MCP Supabase) — ADR-19, remplace la routine Cowork LinkedIn
-    rls: authenticated  # SELECT fermé à anon par sql/036 (ADR-53) ; update whitelist status + user_notes + user_verdict* + closed_at
+    rls: authenticated  # SELECT fermé à anon par sql/036 (ADR-53) ; colonnes que le front écrit : voir panels[], onglet jobs
     domain: business
     columns_notable:
       - name: intel
         type: jsonb
-        writer: jobs_radar_routine  # { salary_estimate, skills_required:[{name,on_cv}], skills_source, employer_logo } ; intel_depth='light'. Intel warm + cv_recommended/cv_reason abandonnés — ADR-19/20
-        reader: front  # carte fiche éditoriale : skills have/gap (+ source) + encart salaire + logo
+        writer: jobs_radar_routine  # { salary_estimate, skills_required:[{name,on_cv}], skills_source, employer_logo } ; intel_depth='light'. Intel warm + cv_recommended/cv_reason abandonnés (ADR-19, ADR-20)
+        reader: front  # fiche d'une offre : compétences tenues ou à acquérir, salaire estimé ; ni skills_source ni employer_logo ne s'affichent
       - name: is_remote
         type: boolean
         writer: jobs_radar_routine  # = JSearch job_is_remote ; NULL = inconnu (migration 016, ADR-20)
-        reader: front  # badge « Remote » + filtre — lecture seule, hors whitelist PATCH
+        reader: front  # « à distance » dans la fiche + filtre « Lieu » ; lecture seule, hors whitelist PATCH
       - name: closed_at
         type: timestamptz
         writer: front  # bouton cockpit "Marquer clôturée"/"Rouvrir" (réversible) — ADR-18. Détection auto abandonnée avec la migration JSearch (plus de navigateur) — ADR-19. JSearch n'expose AUCUN champ d'expiration (vérifié 2026-07-29) : c'est la seule source de vérité sur la clôture, d'où son héritage sans péremption par le trigger — ADR-32
@@ -561,7 +572,7 @@ tables:
 
   - name: music_scrobbles_raw
     owner_pipeline: lastfm_sync
-    rls: service_role
+    rls: authenticated
     domain: musique
     status: orphan
     notes: >-
@@ -592,7 +603,7 @@ tables:
     domain: veille
 
   - name: article_feedback
-    owner_pipeline: front   # vote 👍/👎 sur la sélection du jour, écrit depuis le Brief
+    owner_pipeline: front   # vote 👍/👎 sur la sélection du jour, écrit depuis le Brief et le Top du jour
     rls: authenticated      # SELECT + INSERT + UPDATE, jamais DELETE (on ne supprime pas une trace d'apprentissage)
     domain: veille
 
@@ -602,7 +613,7 @@ tables:
     domain: veille
 
   - name: jp_seen
-    owner_pipeline: front   # marquage « je connais », écrit uniquement depuis la Médiathèque
+    owner_pipeline: front   # réponses aux cartes « Avant l'épisode », écrites depuis la Médiathèque seule
     rls: authenticated      # SELECT + INSERT + UPDATE, jamais DELETE
     domain: perso
 
@@ -683,7 +694,7 @@ tables:
 
   - name: strava_activities_raw
     owner_pipeline: strava_sync
-    rls: service_role
+    rls: authenticated
     domain: perf
 
   - name: tft_match_lobby
@@ -692,7 +703,7 @@ tables:
     domain: gaming
     status: orphan
     notes: >-
-      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      Bloc TFT de l'onglet Mes jeux et tft_pipeline.py retirés le 2026-11-24
       (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_match_traits
@@ -701,7 +712,7 @@ tables:
     domain: gaming
     status: orphan
     notes: >-
-      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      Bloc TFT de l'onglet Mes jeux et tft_pipeline.py retirés le 2026-11-24
       (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_match_units
@@ -710,7 +721,7 @@ tables:
     domain: gaming
     status: orphan
     notes: >-
-      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      Bloc TFT de l'onglet Mes jeux et tft_pipeline.py retirés le 2026-11-24
       (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_matches
@@ -719,7 +730,7 @@ tables:
     domain: gaming
     status: orphan
     notes: >-
-      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      Bloc TFT de l'onglet Mes jeux et tft_pipeline.py retirés le 2026-11-24
       (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: tft_rank_history
@@ -728,7 +739,7 @@ tables:
     domain: gaming
     status: orphan
     notes: >-
-      Bloc TFT de l'onglet Gaming et tft_pipeline.py retirés le 2026-11-24
+      Bloc TFT de l'onglet Mes jeux et tft_pipeline.py retirés le 2026-11-24
       (ADR-59). Copiée par backup_supabase depuis le 2026-11-24 (ADR-68).
 
   - name: uncomfortable_questions
@@ -742,7 +753,7 @@ tables:
 
   - name: usage_events
     owner_pipeline: front
-    rls: authenticated  # INSERT only (append-only via RLS)
+    rls: authenticated  # INSERT et SELECT, ni UPDATE ni DELETE : un journal qui ne fait que s'allonger
     domain: telemetry
 
   - name: user_profile

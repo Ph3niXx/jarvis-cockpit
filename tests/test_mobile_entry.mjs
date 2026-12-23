@@ -2,9 +2,9 @@
 //
 // Deux invariants que seule la production revelerait sinon, a ~3 min par
 // iteration :
-//   1. l'ordre de chargement (telemetry.js lit window.mobileView) ;
-//   2. l'exclusion de components-mobile.jsx de mediatheque.html, dont
-//      l'argument economique repose sur 2 scripts Babel et pas 3.
+//   1. l'ordre de chargement (telemetry.js lit window.mobileView ; tout ce
+//      qui s'affiche lit window.UI, et la coque precede l'application) ;
+//   2. le poids de mediatheque.html : le kit et l'onglet, rien du cockpit.
 // Run: node tests/test_mobile_entry.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -33,12 +33,13 @@ check("mobile-view.js precede telemetry.js dans index.html",
   mvIdx !== -1 && telIdx !== -1 && mvIdx < telIdx,
   `mobile-view a l'index ${mvIdx}, telemetry a l'index ${telIdx} — track() lit window.mobileView`);
 
-const cmIdx = iIndex.indexOf("cockpit/components-mobile.jsx");
-const homeIdx = iIndex.indexOf("cockpit/home.jsx");
-check("index.html charge components-mobile.jsx", cmIdx !== -1);
-check("components-mobile.jsx precede home.jsx",
-  cmIdx !== -1 && homeIdx !== -1 && cmIdx < homeIdx,
-  `components-mobile a l'index ${cmIdx}, home a l'index ${homeIdx} — home.jsx lit window.PanelSection`);
+const order = ["cockpit/icons.jsx", "cockpit/ui.jsx", "cockpit/shell.jsx", "cockpit/home.jsx", "cockpit/app.jsx"].map((f) => iIndex.indexOf(f));
+check("index.html : icones, kit, coque, onglets, application, dans cet ordre",
+  order.every((n, i) => n !== -1 && (i === 0 || n > order[i - 1])), `index : ${order.join(", ")}`);
+const panels = iIndex.filter((f) => /^cockpit\/(panel-.*|components-ticket|command-palette)\.jsx$/.test(f)).map((f) => iIndex.indexOf(f));
+check("index.html : le kit precede tous les onglets", panels.length > 20 && panels.every((n) => n > order[1]), `${panels.length} fichiers`);
+check("index.html : le chargeur JSX precede le premier fichier JSX",
+  iIndex.indexOf("cockpit/lib/jsx-loader.js") !== -1 && iIndex.indexOf("cockpit/lib/jsx-loader.js") < order[0]);
 
 // ── mediatheque.html ─────────────────────────────────────────
 // mobile-view.js est un script CLASSIQUE : il ne compte pas dans le budget
@@ -52,17 +53,17 @@ check("mobile-view.js precede telemetry.js dans mediatheque.html",
   mvPwaIdx !== -1 && telPwaIdx !== -1 && mvPwaIdx < telPwaIdx,
   `mobile-view a l'index ${mvPwaIdx}, telemetry a l'index ${telPwaIdx} — track() lit window.mobileView`);
 
-check("mediatheque.html ne charge PAS components-mobile.jsx",
-  !iPwa.includes("cockpit/components-mobile.jsx"),
-  "ce serait un 3e script Babel : la Mediatheque est deja auditee mobile, elle n'en a pas besoin");
+check("mediatheque.html ne charge ni la coque ni l'application",
+  !iPwa.some((f) => /cockpit\/(shell|app|home)\.jsx/.test(f)),
+  "cette page n'a pas de navigation : ce serait du code compile pour rien");
 
 // Redondant avec test_mediatheque_entry.mjs, et c'est voulu : l'invariant se
 // casse precisement quand on ajoute un composant partage a cette page.
 const babelTags = [...PWA.matchAll(/<script\b[^>]*>/g)]
   .map((m) => m[0])
   .filter((tag) => /type="text\/babel"/.test(tag));
-check("mediatheque.html transpile toujours exactement 2 scripts Babel",
-  babelTags.length === 2, `${babelTags.length} script(s)`);
+check("mediatheque.html transpile exactement 3 fichiers (icones, kit, onglet)",
+  babelTags.length === 3, `${babelTags.length} script(s)`);
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

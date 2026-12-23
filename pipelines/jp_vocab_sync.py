@@ -36,7 +36,7 @@ compteurs, ni titre ni mot.
 
 Usage:
     python pipelines/jp_vocab_sync.py
-    python pipelines/jp_vocab_sync.py --dry-run     # n'écrit pas
+    python pipelines/jp_vocab_sync.py --dry-run     # n'enregistre aucun mot
     python pipelines/jp_vocab_sync.py --force       # retraite tout
     python pipelines/jp_vocab_sync.py --limit 5     # borne le nombre d'appels
     python pipelines/jp_vocab_sync.py --recheck     # applique les contrôles aux mots en base, sans Gemini
@@ -51,7 +51,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from media_tracker_common import sb_env, sb_get, sb_upsert, sb_delete, short_id  # noqa: E402
+from media_tracker_common import ask_gemini, sb_env, sb_get, sb_upsert, sb_delete, short_id  # noqa: E402
 
 MODEL = "gemini-2.5-flash-lite"
 MAX_WORDS_PER_TITLE = 5
@@ -405,7 +405,7 @@ def main():
         )
 
         try:
-            resp = client.models.generate_content(model=MODEL, contents=prompt)
+            resp = ask_gemini(client, url, headers, "jp_vocab_sync.py", "vocabulaire", MODEL, prompt)
             words = clean_words(safe_json_parse(resp.text), native, verbose=verbose, stats=rejected)
         except Exception as exc:
             print(f"{head} : échec Gemini ({type(exc).__name__})")
@@ -430,7 +430,10 @@ def main():
           + (f" · {failures} échec(s)" if failures else "")
           + (" · rejets : " + ", ".join(f"{k} {v}" for k, v in sorted(rejected.items())) if rejected else ""))
     if dry_run:
-        print("[dry-run] aucune écriture en base")
+        print("[dry-run] mots non enregistrés")
+    if failures == len(todo):
+        print("FATAL: aucun appel Gemini n'a abouti")
+        return 1
     return 0
 
 

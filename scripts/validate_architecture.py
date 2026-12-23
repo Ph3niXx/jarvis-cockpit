@@ -14,11 +14,12 @@ Vérifie :
 Sortie : exit 0 si tout OK, exit 1 avec liste des violations. Annotation
 GitHub Actions `::error file=...::` pour chaque violation en CI.
 
-Usage local : python scripts/validate_architecture.py [--strict]
+Usage local : python scripts/validate_architecture.py
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass, field
@@ -228,6 +229,15 @@ def _validate_dependencies(rpt: Report) -> None:
                         rel,
                         f"panels[{pid}].{key} : table '{t}' non déclarée dans tables[]",
                     )
+
+    # Le catalogue de Jarvis Lab reprend les tables des fiches : le plan doit
+    # les connaître aussi.
+    catalogue = json.loads((REPO_ROOT / "jarvis" / "spec.json").read_text(encoding="utf-8"))
+    used = {p["id"]: {*(p.get("reads") or []), *(p.get("writes") or [])} for p in panels if isinstance(p, dict) and p.get("id")}
+    for group in catalogue["cockpit_tabs"]["groups"]:
+        for tab in group["tabs"]:
+            for t in sorted(set(tab["data_sources"]) & known_tables - used.get(tab["id"], set())):
+                rpt.add(rel, f"panels[{tab['id']}] : table '{t}' citée par sa fiche, absente de reads et writes")
 
 
 def _validate_layers(rpt: Report) -> None:

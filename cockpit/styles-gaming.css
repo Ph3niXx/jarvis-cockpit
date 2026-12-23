@@ -1,969 +1,174 @@
-/* ═══════════════════════════════════════════════════════════════
-   GAMING · cross-platform dashboard (Steam + PSN + Xbox)
-   Grammaire : dense, gameriste mais éditorial.
-   Cover-art-like gradients pour les jeux.
-   ═══════════════════════════════════════════════════════════════ */
+/* cockpit/styles-gaming.css
+   Mes jeux (cockpit/panel-gaming.jsx) : ce que je joue et ce qui sort sur la
+   tôle, la bibliothèque sur la fiche. */
 
-.gm-wrap {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 28px 48px 80px;
-  color: var(--tx);
-  background: var(--bg);
-  font-family: var(--font-sans);
+/* Duo ouvert en portrait : l'instrument et l'agenda côte à côte. */
+@container main (min-width: 620px) and (max-width: 799px) {
+  .gm-now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--s-5); align-items: start; }
+  .gm-now > .u-head { grid-column: 1 / -1; }
+  .gm-now > * + * { margin-block-start: 0; }
 }
-.gm-wrap {
-  --up: #2d7a4e;
-  --down: #b43a3a;
-  --flat: var(--tx3);
-  --accent: var(--brand);
+/* Sur le Duo, la séparation tombe sur le pli (cockpit/ui.css). Une fenêtre étroite
+   du PC n'en a pas : la bibliothèque y prend la place. */
+@media (hover: hover) and (pointer: fine) {
+  @container main (min-width: 800px) and (max-width: 1079px) { .gm.u-page { grid-template-columns: 380px minmax(0, 1fr); } }
 }
+@container main (min-width: 1080px) { .gm.u-page { grid-template-columns: 400px minmax(0, 1fr); } }
+@container main (min-width: 1500px) { .gm.u-page { grid-template-columns: 460px minmax(0, 1fr); } }
 
-/* ── HERO ─────────────────────────────────────── */
-.gm-hero {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 40px;
-  padding-bottom: 32px;
-  border-bottom: 1px solid var(--bd);
-  align-items: end;
-}
-@media (max-width: 920px) { .gm-hero { grid-template-columns: 1fr; gap: 24px; } }
+/* Une jaquette, partout au même format. */
+:is(.gm, .gm-sheet) .u-poster { aspect-ratio: 264 / 374; }
+:is(.gm, .gm-sheet) .u-row-lead > .u-poster { inline-size: 44px; }
 
-.gm-hero-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: 12px;
-}
-/* Relevé Steam vieux de deux jours ou plus : le pipeline a raté un passage. */
-.gm-hero-eyebrow.is-stale { color: var(--alert); }
-.gm-hero-title {
-  font-family: var(--font-serif);
-  font-size: 42px;
-  line-height: 1.05;
-  letter-spacing: -0.025em;
-  font-weight: 500;
-  margin: 0 0 12px;
-}
-.gm-hero-title em { font-style: italic; color: var(--accent); font-weight: 400; }
-.gm-hero-sub {
-  font-family: var(--font-serif);
-  font-size: 16px;
-  font-style: italic;
-  color: var(--tx2);
-  line-height: 1.5;
-  max-width: 540px;
-  text-wrap: pretty;
-}
+/* ── Instrument ─────────────────────────────────────────────────────────── */
+.gm-dial { --step: 12px; padding: 14px 14px 10px; font-size: var(--t-small); line-height: 1.4; }
+.gm-dial > * + * { margin-block-start: var(--step); padding-block-start: var(--step); border-block-start: 1px solid var(--line); }
+.gm-first { display: grid; grid-template-columns: var(--cover, 84px) minmax(0, 1fr); gap: 14px; align-items: center; inline-size: 100%; text-align: start; }
+.gm-first > .u-poster { inline-size: 100%; }
+.gm-first > span { display: grid; gap: 4px; color: var(--tx2); }
+.gm-first .u-h2 { color: var(--tx); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; text-wrap: balance; }
+/* Les suivants, sur une rangée : le nom et ce qu'on en sait en un mot. Un nom
+   long prend la place que l'autre laisse. */
+.gm-others { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 0 18px; align-items: start; }
+.gm-others > button { display: grid; align-content: start; min-inline-size: 0; min-block-size: var(--tap); text-align: start; color: var(--tx2); }
+.gm-others > button:only-child { grid-column: 1 / -1; }
+.gm-others strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--tx); font-size: var(--t-control); }
+@media (hover: hover) { :is(.gm-first, .gm-others > button):hover strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } }
+.gm-dial > .u-stats { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 2px 16px; }
+/* Le maximum est dit dans la phrase : pas de place à lui garder au-dessus des barres.
+   La lecture d'une semaine se pose donc plus haut, sans cacher la barre lue. */
+.gm-weeks .u-bars-plot { padding-block-start: 6px; }
+.gm-weeks .u-tip { inset-block-end: calc(100% - 2px); }
 
-/* Last session card */
-.gm-last {
-  display: grid;
-  grid-template-columns: 130px 1fr;
-  gap: 18px;
-  padding: 18px;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  align-items: stretch;
+/* Au téléphone, l'instrument se tasse : fermé, il tient en 250 px et la
+   bibliothèque commence sur le premier écran ; ouvert, l'agenda entier y est. */
+@container main ((max-width: 619px) or ((min-width: 800px) and (max-width: 1079px))) {
+  .gm-dial { --step: 9px; --cover: 60px; padding: 12px 12px 6px; }
+  .gm-first { gap: 12px; }
+  .gm-dial .u-stat { display: flex; align-items: baseline; gap: 6px; }
+  .gm-dial .u-stat dt { white-space: nowrap; }
+  .gm-dial .u-value { font-size: 16px; }
+  .gm-weeks .u-bars-plot { block-size: 44px; }
 }
-.gm-last-cover {
-  aspect-ratio: 3/4;
-  border-radius: 2px;
-  position: relative;
-  overflow: hidden;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+@container main (min-width: 800px) and (max-width: 1079px) {
+  .gm-dial { --cover: 72px; --step: 10px; padding-inline: 14px; }
+  .gm-weeks .u-bars-plot { block-size: 56px; }
 }
-.gm-last-cover::after {
-  content: "";
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg, transparent 30%, rgba(0,0,0,0.7));
+/* Duo fermé en paysage : le jeu et les totaux à gauche, les barres à droite. */
+@container main (min-width: 540px) and (max-width: 619px) {
+  .gm-dial { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 24px; }
+  .gm-dial > * { grid-column: 1; }
+  .gm-dial > .gm-weeks { grid-column: 2; grid-row: 1 / span 4; align-self: end; margin: 0; padding: 0; border: 0; }
+  .gm-weeks .u-bars-plot { block-size: 66px; }
+  .gm-dial > .gm-weeks:only-child, .gm-dial:not(:has(> .gm-weeks)) > * { grid-column: 1 / -1; }
 }
-.gm-last-cover > * { position: relative; z-index: 1; }
-.gm-last-platform {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.75;
-}
-.gm-last-cover-title {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  line-height: 1.15;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-.gm-last-meta { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
-.gm-last-label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--tx3);
-  margin-bottom: 6px;
-}
-.gm-last-title {
-  font-family: var(--font-serif);
-  font-size: 22px;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
-  font-weight: 500;
-  margin-bottom: 4px;
-}
-.gm-last-sub {
-  font-size: 13px;
-  color: var(--tx2);
-  margin-bottom: 10px;
-}
-.gm-last-sub strong { color: var(--tx); font-weight: 500; }
-.gm-last-stats {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  padding-top: 10px;
-  border-top: 1px solid var(--bd);
-}
-.gm-last-stats strong { color: var(--tx); font-weight: 600; }
+/* Duo ouvert en portrait : à mi-largeur, une jaquette plus petite. */
+@container main (min-width: 620px) and (max-width: 799px) { .gm-dial { --cover: 64px; } .gm-first { gap: 12px; } }
 
-/* ── PLATFORM PROFILES ────────────────────────── */
-.gm-profiles {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0;
-  border-bottom: 1px solid var(--bd);
+/* ── À venir ────────────────────────────────────────────────────────────── */
+:is(.gm-now, .gm-add) :is(.u-row-title, .u-row-meta, .gm-gone > .u-row-main) { overflow-wrap: anywhere; text-wrap: pretty; }
+.gm-now .u-row-meta { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.gm-now .u-row-meta > b { color: var(--tx); }
+.gm-rest { margin-block-start: var(--s-2); }
+@container main ((max-width: 619px) or ((min-width: 800px) and (max-width: 1079px))) {
+  .gm-now .u-section-head { margin-block-end: 6px; }
+  .gm-now .u-row-lead > .u-poster { inline-size: 36px; }
+  .gm-now .u-row-main { padding-block: 5px; }
 }
-.gm-profile {
-  padding: 22px 24px 22px 0;
-  border-right: 1px solid var(--bd);
-  position: relative;
-}
-.gm-profile:last-child { border-right: none; padding-right: 0; }
-.gm-profile:not(:first-child) { padding-left: 24px; }
-/* Trois profils (Steam, PSN, Xbox) : une rangée par profil sous 920 px,
-   au lieu d'un 2 + 1 avec une cellule vide. */
-@media (max-width: 920px) {
-  .gm-profiles { grid-template-columns: 1fr; }
-  .gm-profile,
-  .gm-profile:not(:first-child) { padding: 18px 0; border-right: none; }
-  .gm-profile:not(:last-child) { border-bottom: 1px solid var(--bd); }
-}
-.gm-profile-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.gm-profile-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.gm-profile-dot {
-  width: 10px; height: 10px;
-  border-radius: 2px;
-}
-.gm-profile-name {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--tx);
-  font-weight: 500;
-}
-.gm-profile-handle {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--tx3);
-  letter-spacing: 0.01em;
-}
-.gm-profile-main {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.gm-profile-main-val {
-  font-family: var(--font-serif);
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  color: var(--tx);
-}
-.gm-profile-main-unit {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--tx3);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.gm-profile-sub {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx2);
-  line-height: 1.6;
-}
-.gm-profile-sub strong { color: var(--tx); font-weight: 500; }
+@container main (max-width: 619px) { .gm-now.u-band { padding-block-end: var(--s-4); } }
 
-/* ── SECTION SCAFFOLD ─────────────────────────── */
-.gm-section { padding: 40px 0 12px; border-bottom: 1px solid var(--bd); }
-.gm-section:last-of-type { border-bottom: none; }
-
-.gm-section-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin-bottom: 22px;
-  flex-wrap: wrap;
+/* ── Bibliothèque ───────────────────────────────────────────────────────── */
+/* Là où l'en-tête est étroit, « Ajouter » tient en un signe. Son nom reste lu, et
+   s'affiche au survol. */
+@container main ((max-width: 479px) or ((min-width: 800px) and (max-width: 1079px))) {
+  .gm-plus.u-btn { inline-size: var(--tap-sm); padding: 0; }
+  .gm-plus > .u-btn-text { display: none; }
 }
-.gm-section-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--tx3);
+.gm-plus.u-btn::after { inset-inline: -4px; }
+/* « 3 sur 40 », plus long qu'un compte, se range alors sous le titre, dans une tête
+   de hauteur fixe : le champ ne descend pas sous le doigt qui tape. */
+@container main (((min-width: 340px) and (max-width: 479px)) or ((min-width: 800px) and (max-width: 1079px))) {
+  .gm-shelf .u-section-head { min-block-size: 42px; align-items: flex-start; }
+  .gm-part { display: block; margin: 0; font: var(--w-text) var(--t-control)/16px var(--font-text); letter-spacing: 0; }
 }
-.gm-section-title {
-  font-family: var(--font-serif);
-  font-size: 26px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--tx);
-  margin: 0;
-}
-.gm-section-title em { font-style: italic; color: var(--accent); font-weight: 400; }
-.gm-section-meta {
-  margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  letter-spacing: 0.02em;
+/* Pendant qu'on descend, le champ sort de l'écran et les filtres y restent, à 8 px
+   du bord. Tant qu'on tape ou qu'on change l'ordre, tout le bloc reste. */
+.gm-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px var(--s-2); margin-block-end: 8px; padding-block-end: 8px;
+  position: sticky; inset-block-start: calc(var(--safe-t) - var(--tap) - 2px); z-index: 2; background: var(--bg); }
+.gm-tools:has(> :not(.u-chips):focus-within) { inset-block-start: calc(var(--safe-t) + 8px); }
+.gm-tools > .u-chips { grid-column: 1 / -1; }
+/* Une grille raccourcie ne fait pas glisser la page sous le doigt : tant qu'on filtre
+   ou qu'on cherche, la fiche garde de quoi rester défilée jusqu'aux filtres. 122 px :
+   ce qui les précède (titre, champ, marges), moins les 8 px du bord. */
+.gm > .gm-shelf:has(.gm-tools :is([aria-pressed="true"], input:not(:placeholder-shown))) { min-block-size: calc(100cqb + 122px - var(--safe-t)); }
+.gm-apart { margin-inline-start: 14px; }
+/* Au téléphone, une seule ligne de filtres, qui défile s'il le faut. */
+@container main (max-width: 1079px) {
+  .gm-tools > .u-chips { gap: 4px; }
+  .gm-tools .u-chip { padding-inline: 9px; min-inline-size: var(--tap); justify-content: center; }
+  .gm-apart { margin-inline-start: 6px; }
 }
 
-/* ── IN-PROGRESS GRID ─────────────────────────── */
-.gm-ip-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
-}
-@media (max-width: 920px) { .gm-ip-grid { grid-template-columns: 1fr; } }
+/* overflow-anchor : la grille change de contenu sous les filtres, et s'allonge par
+   lots. Le navigateur ne suit ni une jaquette ni le bouton qu'elle repousse, sinon
+   il défilerait en même temps que nous. */
+.gm-shelf { overflow-anchor: none; }
+.gm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 16px 10px; }
+.gm-game { display: grid; align-content: start; inline-size: 100%; font-size: var(--t-small); line-height: 1.3; text-align: start; }
+.gm-cover { position: relative; display: block; margin-block-end: 6px; }
+.gm-cover > .u-poster { inline-size: 100%; }
+.gm-state { position: absolute; inset: auto auto 0 0; padding: 3px 9px; border-radius: 0 var(--r-1); font-weight: var(--w-strong); font-size: 13px; }
+.gm-line { color: var(--tx2); }
+.gm-name { font-weight: var(--w-strong); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; text-wrap: pretty; }
+.gm-more { inline-size: 100%; margin-block-start: var(--s-5); }
+.gm-steam { margin-block-start: var(--s-5); }
+.gm-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 6px var(--s-4); font-size: var(--t-control); }
+@media (hover: hover) { .gm-game:hover > .gm-name { text-decoration: underline; text-underline-offset: 3px; } }
+@container main (min-width: 620px) and (max-width: 799px) { .gm-grid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); } }
+@container main (min-width: 1080px) { .gm-grid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 20px 14px; } }
 
-.gm-ip-card {
-  display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 18px;
-  padding: 16px;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-}
-.gm-ip-cover {
-  aspect-ratio: 3/4;
-  border-radius: 2px;
-  position: relative;
-  overflow: hidden;
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  color: #fff;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.25);
-}
-.gm-ip-cover::after {
-  content: "";
-  position: absolute; inset: 0;
-  background:
-    radial-gradient(circle at 25% 15%, rgba(255,255,255,0.15), transparent 55%),
-    linear-gradient(180deg, transparent 40%, rgba(0,0,0,0.7));
-}
-.gm-ip-cover > * { position: relative; z-index: 1; }
-.gm-ip-cover-plat {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  opacity: 0.7;
-}
-.gm-ip-cover-status {
-  align-self: flex-end;
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 2px;
-}
-.gm-ip-cover-status.active { background: #2d7a4e; color: #fff; }
-.gm-ip-cover-status.stalled { background: #b43a3a; color: #fff; }
-.gm-ip-cover-status.comfort { background: #d4a017; color: #1a1410; }
+/* ── Fiche d'un jeu ─────────────────────────────────────────────────────── */
+.gm-sheet .u-sheet-body > * + * { margin-block-start: 20px; }
+.gm-face { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.gm-face > .u-poster { inline-size: 100%; }
+@container main (max-width: 399px) { .gm-face { grid-template-columns: 100px minmax(0, 1fr); gap: 14px; } }
+/* Duo fermé et couché : la hauteur manque, les champs doivent tenir au-dessus du pied. */
+@container main (min-width: 540px) and (max-width: 619px) { .gm-face { grid-template-columns: 92px minmax(0, 1fr); } }
+.gm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); align-items: start; }
+.gm-fields .u-select { display: flex; }
+.gm-about { display: grid; gap: 6px; font-size: var(--t-control); color: var(--tx2); text-wrap: pretty; }
+.gm-face .gm-about { margin-block-start: 10px; }
+/* La marge à gauche de la case répond aussi : le pouce ne vise pas au pixel. */
+.gm-sheet .gm-follow.u-check { align-items: flex-start; margin: 12px 0 -12px -14px; padding: 12px 0 12px 14px; }
+.gm-follow > span { text-wrap: balance; }
+.gm-follow .u-note { display: block; }
 
-.gm-ip-body { min-width: 0; display: flex; flex-direction: column; }
-.gm-ip-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 4px;
+/* La question et ses quatre réponses, au pied de la fiche et de « Classer ». */
+.gm-sheet .u-sheet-foot > .u-btn { flex: 1 1 0; padding-inline: 10px; white-space: nowrap; }
+.gm-where { flex: 1 1 100%; min-inline-size: 0; }
+.gm-title { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-block-size: var(--tap-sm); margin-block-end: 4px; }
+.gm-title > .u-btn { margin-inline-end: -10px; }
+.gm-answers { display: grid; grid-template-columns: repeat(4, minmax(min-content, 1fr)); gap: 6px; }
+.gm-answers > .u-btn { padding-inline: 4px; }
+
+/* ── Classer ────────────────────────────────────────────────────────────── */
+.gm-ask { display: grid; justify-items: center; text-align: center; gap: 4px; }
+.gm-ask > .u-poster { inline-size: auto; block-size: clamp(180px, 31dvh, 320px); margin-block-end: 10px; }
+.gm-ask > .u-lines { inline-size: min(100%, 440px); margin-block-start: 8px; }
+/* Le jeu est le sujet, pas une partie de fiche : son nom garde la taille d'un titre. */
+.gm-ask > h3 { font-size: var(--t-h2); }
+/* Duo fermé et couché : la jaquette à gauche, sinon le nom du jeu passe sous le pied. */
+@container main (min-width: 540px) and (max-width: 619px) {
+  .gm-ask { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-content: start; text-align: start; gap: 4px 18px; }
+  .gm-ask > .u-poster { grid-row: 1 / span 2; block-size: 150px; margin: 0; }
 }
-.gm-ip-title {
-  font-family: var(--font-serif);
-  font-size: 19px;
-  line-height: 1.15;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  color: var(--tx);
-}
-.gm-ip-genre {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--tx3);
-}
-.gm-ip-progress {
-  margin: 10px 0 8px;
-}
-.gm-ip-progress-head {
-  display: flex;
-  justify-content: space-between;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx2);
-  margin-bottom: 5px;
-}
-.gm-ip-progress-head strong { color: var(--tx); font-weight: 500; }
-.gm-ip-bar {
-  height: 4px;
-  background: var(--bd);
-  border-radius: 1px;
-  overflow: hidden;
-}
-.gm-ip-bar-fill {
-  height: 100%;
-  background: var(--accent);
-}
-.gm-ip-last {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  margin-bottom: 8px;
-}
-.gm-ip-note {
-  font-family: var(--font-serif);
-  font-size: 13px;
-  font-style: italic;
-  color: var(--tx2);
-  line-height: 1.45;
-  text-wrap: pretty;
-  flex: 1;
+.gm-steps { flex: 1 1 100%; display: flex; justify-content: space-between; margin-inline: -12px; }
+/* À la souris, le chiffre qui répond au clavier. */
+@media (hover: hover) and (pointer: fine) {
+  .gm-sort .gm-answers { counter-reset: touche; }
+  .gm-sort .gm-answers > .u-btn::before { counter-increment: touche; content: counter(touche); font-weight: var(--w-text); font-size: 13px; opacity: .7; }
 }
 
-/* ── ACTIVITY CHART ───────────────────────────── */
-.gm-chart-wrap {
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-radius: 4px;
-  padding: 20px 24px 14px;
-}
-.gm-chart-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-/* Bascule de plage 30j / 90j du graphique. Reprise des anciennes règles
-   .mz-range de styles-musique.css, retiré avec l'onglet Musique (ADR-60). */
-.gm-range {
-  display: inline-flex;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.gm-range-btn {
-  padding: 6px 12px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  background: transparent;
-  border: none;
-  border-right: 1px solid var(--bd);
-}
-.gm-range-btn:last-child { border-right: none; }
-.gm-range-btn.is-active {
-  background: var(--tx);
-  color: var(--bg);
-}
-.gm-range-btn:hover:not(.is-active) { color: var(--tx); }
-.gm-chart-svg { width: 100%; height: auto; display: block; }
-.gm-chart-grid { stroke: var(--bd); stroke-width: 1; stroke-dasharray: 2 4; }
-.gm-chart-axis { stroke: var(--bd); stroke-width: 1; }
-.gm-chart-label {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  fill: var(--tx3);
-  letter-spacing: 0.02em;
-}
-
-/* Split genres (table + camembert) — classe dédiée (ex-inline) pour rester
-   responsive ; replié en 1 colonne sur mobile via styles-mobile.css. */
-.gm-genre-split {
-  display: grid;
-  grid-template-columns: 1.3fr 1fr;
-  gap: 36px;
-}
-
-/* ── GENRES ───────────────────────────────────── */
-.gm-genre-bar {
-  display: flex;
-  height: 42px;
-  width: 100%;
-  border-radius: 3px;
-  overflow: hidden;
-  margin-bottom: 20px;
-}
-.gm-genre-bar-seg {
-  display: flex; align-items: center; justify-content: center;
-  color: rgba(255,255,255,0.9);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  transition: filter 120ms;
-}
-.gm-genre-bar-seg:hover { filter: brightness(1.15); }
-
-.gm-genre-table {}
-.gm-genre-row {
-  display: grid;
-  grid-template-columns: 14px 1fr 52px 60px;
-  gap: 12px;
-  align-items: center;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--bd);
-  font-size: 12.5px;
-}
-.gm-genre-row:last-child { border-bottom: none; }
-.gm-genre-dot { width: 10px; height: 10px; border-radius: 2px; }
-.gm-genre-label { color: var(--tx); }
-.gm-genre-share {
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--tx);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-.gm-genre-hrs {
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-}
-
-/* ── ACHIEVEMENTS ─────────────────────────────── */
-.gm-ach-list {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0;
-}
-@media (max-width: 920px) { .gm-ach-list { grid-template-columns: 1fr; } }
-
-.gm-ach {
-  display: grid;
-  grid-template-columns: 36px 1fr auto;
-  gap: 14px;
-  align-items: center;
-  padding: 12px 20px 12px 0;
-  border-bottom: 1px solid var(--bd);
-  border-right: 1px solid var(--bd);
-}
-.gm-ach:nth-child(even) { padding-right: 0; padding-left: 20px; border-right: none; }
-.gm-ach:nth-last-child(-n+2) { border-bottom: none; }
-@media (max-width: 920px) {
-  .gm-ach { padding: 10px 0 !important; border-right: none; }
-  .gm-ach:last-child { border-bottom: none; }
-}
-
-.gm-ach-ico {
-  width: 36px; height: 36px;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-serif);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.gm-ach-ico.platinum { background: #d4d4d4; color: #2a2a2a; }
-.gm-ach-ico.gold { background: #d4a017; color: #2a1e0a; }
-.gm-ach-ico.silver { background: #b0b0b0; color: #2a2a2a; }
-.gm-ach-ico.bronze { background: #b4713a; color: #1e0f0a; }
-.gm-ach-ico.regular { background: var(--bg2); color: var(--tx2); border: 1px solid var(--bd); }
-.gm-ach-ico.rank { background: #c89b3c; color: #1a0f0a; }
-
-.gm-ach-meta { min-width: 0; }
-.gm-ach-label {
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--tx);
-  margin-bottom: 2px;
-  letter-spacing: -0.005em;
-}
-.gm-ach-game {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-  letter-spacing: 0.01em;
-}
-.gm-ach-num {
-  text-align: right;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx3);
-}
-.gm-ach-num strong { color: var(--tx); font-weight: 600; font-size: 12px; }
-
-/* ── MILESTONES ───────────────────────────────── */
-.gm-milestones {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-}
-@media (max-width: 920px) { .gm-milestones { grid-template-columns: repeat(2, 1fr); } }
-.gm-milestone {
-  padding: 22px 24px 22px 0;
-  border-right: 1px solid var(--bd);
-  border-bottom: 1px solid var(--bd);
-}
-.gm-milestone:last-child { border-right: none; }
-/* Bordures et retraits selon la position dans la rangée, quel que soit le
-   nombre de tuiles. La dernière rangée s'ouvre sur la tuile de début de rangée
-   placée parmi les N dernières (N = nombre de colonnes) : ni elle ni les
-   suivantes n'ont de filet bas. */
-@media (min-width: 921px) {
-  .gm-milestone:nth-child(3n) { border-right: none; padding-right: 0; }
-  .gm-milestone:not(:nth-child(3n+1)) { padding-left: 24px; }
-  .gm-milestone:nth-child(3n+1):nth-last-child(-n+3),
-  .gm-milestone:nth-child(3n+1):nth-last-child(-n+3) ~ .gm-milestone { border-bottom: none; }
-}
-@media (max-width: 920px) {
-  .gm-milestone:nth-child(2n) { border-right: none; padding-right: 0; padding-left: 24px; }
-  .gm-milestone:nth-child(2n+1):nth-last-child(-n+2),
-  .gm-milestone:nth-child(2n+1):nth-last-child(-n+2) ~ .gm-milestone { border-bottom: none; }
-}
-
-.gm-milestone-label {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--tx3);
-  margin-bottom: 10px;
-}
-.gm-milestone-value {
-  font-family: var(--font-serif);
-  font-size: 30px;
-  line-height: 1;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--tx);
-  margin-bottom: 6px;
-}
-.gm-milestone-sub {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--tx2);
-}
-.gm-milestone-bar {
-  height: 4px;
-  background: var(--bd);
-  border-radius: 1px;
-  overflow: hidden;
-  margin-top: 8px;
-}
-.gm-milestone-bar-fill {
-  height: 100%;
-  background: var(--accent);
-}
-
-/* ── VEILLE LINK ──────────────────────────────── */
-.gm-veille-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 24px;
-  background: var(--bg2);
-  border: 1px dashed var(--bd);
-  border-radius: 4px;
-}
-.gm-veille-link-text {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-style: italic;
-  color: var(--tx2);
-  line-height: 1.4;
-}
-.gm-veille-link-text strong { color: var(--tx); font-style: normal; font-weight: 500; }
-.gm-veille-link-btn {
-  flex-shrink: 0;
-  padding: 8px 14px;
-  background: var(--tx);
-  color: var(--bg);
-  border-radius: 3px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  font-weight: 500;
-  cursor: pointer;
-}
-.gm-veille-link-btn:hover { background: var(--accent); }
-
-.gm-empty {
-  padding: 36px 24px;
-  border: 1px dashed var(--bd);
-  border-radius: 4px;
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 14px;
-  color: var(--tx2);
-  text-align: center;
-  background: color-mix(in srgb, var(--tx) 2%, transparent);
-  margin-top: 12px;
-}
-
-/* ── Encart Jeux du Brief du jour (lot 1 du tracker) ─────────
-   Même grammaire que l'encart Médiathèque (.mdt-brief) : les deux
-   sont voisins dans le Brief et doivent se lire comme une paire.
-   Marge horizontale = var(--space-6), la même que .ph, sinon
-   l'encart flotte contre le bord alors que tout le reste est calé.
-   ──────────────────────────────────────────────────────────── */
-.gmb-brief {
-  border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
-  margin: 0 var(--space-6) var(--space-5);
-  background: color-mix(in srgb, var(--brand) 6%, transparent);
-}
-.gmb-brief-head {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: var(--tx2);
-  margin-bottom: var(--space-3);
-}
-.gmb-brief-list { list-style: none; margin: 0; padding: 0; }
-.gmb-brief-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-2) 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--brand) 14%, transparent);
-}
-.gmb-brief-item:last-child { border-bottom: none; }
-
-.gmb-brief-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.gmb-brief-title { color: var(--tx); font-size: var(--text-md); }
-.gmb-brief-tag {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--tx3);
-}
-.gmb-brief-tag.is-released  { color: var(--positive); }
-.gmb-brief-tag.is-cancelled { color: var(--alert); }
-.gmb-brief-date {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  color: var(--tx3);
-}
-
-.gmb-brief-actions { display: flex; gap: var(--space-1); flex-shrink: 0; }
-
-/* Boutons texte discrets plutôt que des glyphes en boîte : « ✓ » et
-   « ✕ licence » dans deux cadres de 44 px pesaient plus que la ligne
-   qu'ils servaient. Ici la cible tactile de 44 px est rétablie au
-   pointeur grossier seulement — la souris n'en a pas besoin. */
-.gmb-brief-btn {
-  border: 1px solid transparent;
-  background: transparent;
-  border-radius: var(--radius);
-  padding: var(--space-1) var(--space-2);
-  color: var(--tx3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 120ms, border-color 120ms;
-}
-.gmb-brief-btn:hover { color: var(--tx); border-color: var(--bd); }
-.gmb-brief-btn.is-dismiss:hover { color: var(--alert); border-color: var(--alert); }
-
-@media (pointer: coarse) {
-  .gmb-brief-btn { min-height: 44px; padding: 0 var(--space-3); border-color: var(--bd); }
-}
-
-.gmb-brief-cta {
-  margin-top: var(--space-3);
-  border: none;
-  background: transparent;
-  padding: 0;
-  color: var(--brand);
-  font: inherit;
-  font-size: var(--text-md);
-  cursor: pointer;
-}
-.gmb-brief-cta:hover { text-decoration: underline; text-underline-offset: 2px; }
-
-@media (max-width: 720px) {
-  .gmb-brief { margin: 0 var(--space-4) var(--space-4); }
-  .gmb-brief-item { flex-wrap: wrap; }
-}
-
-/* ── Rail « À venir » (lot 2) ─────────────────────────────── */
-/* 280 px : place pour trois actions (Envie, vu, licence) à côté de la
-   jaquette ; min() évite tout débordement sous 280 px de large. */
-.gm-up-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 14px;
-}
-.gm-up-card {
-  display: flex;
-  gap: 12px;
-  border: 1px solid var(--bd);
-  border-radius: 12px;
-  padding: 10px;
-  background: color-mix(in srgb, var(--brand) 4%, transparent);
-}
-.gm-up-cover {
-  width: 64px;
-  height: 86px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  background-size: cover;
-  background-position: center;
-  background-color: var(--bg2);
-}
-.gm-up-cover.is-empty { opacity: 0.5; }
-.gm-up-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.gm-up-name { font-weight: 600; line-height: 1.25; }
-.gm-up-licence { font-size: 12px; color: var(--tx2); }
-.gm-up-when { font-size: 12px; color: var(--tx2); margin-top: 2px; }
-.gm-up-countdown { color: var(--tx); font-weight: 600; }
-/* Jour J : la carte du jeu qui sort aujourd'hui se distingue. */
-.gm-up-card.is-today {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-}
-.gm-up-card.is-today .gm-up-when { color: var(--tx); font-weight: 600; }
-.gm-up-actions {
-  display: flex; flex-wrap: wrap; align-items: center;
-  gap: 6px; margin-top: auto; padding-top: 8px;
-}
-.gm-up-btn {
-  border: 1px solid var(--bd);
-  background: transparent;
-  color: inherit;
-  border-radius: 8px;
-  min-height: 44px;   /* cible tactile, meme regle que la passe mobile mediatheque */
-  padding: 0 10px;
-  cursor: pointer;
-  font-size: 12px;
-}
-.gm-up-btn.is-dismiss { opacity: 0.7; }
-.gm-up-btn.is-wish.is-on {
-  border-color: var(--brand); color: var(--tx); cursor: default;
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-}
-.gm-up-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-@media (hover: hover) {
-  .gm-up-btn:hover { background: var(--bg2); }
-  .gm-up-btn.is-wish.is-on:hover { background: color-mix(in srgb, var(--brand) 14%, transparent); }
-}
-
-/* ── Bibliothèque à statuts (lot 2) ───────────────────────── */
-.gm-lib-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
-.gm-lib-search {
-  flex: 1 1 220px;
-  min-height: 44px;
-  padding: 0 12px;
-  font-size: 16px;   /* 16px minimum : en dessous, Safari iOS zoome au focus */
-  border: 1px solid var(--bd);
-  border-radius: 10px;
-  background: var(--bg2);
-  color: var(--tx);
-}
-.gm-lib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.gm-lib-filter {
-  border: 1px solid var(--bd); background: transparent; color: var(--tx2);
-  border-radius: 999px; min-height: 44px; padding: 0 12px; cursor: pointer; font-size: 12px;
-}
-.gm-lib-filter.is-on { color: var(--tx); background: color-mix(in srgb, var(--brand) 14%, transparent); }
-.gm-lib-sort {
-  min-height: 44px; padding: 0 10px; border: 1px solid var(--bd);
-  border-radius: 10px; background: var(--bg2); color: var(--tx); font-size: 14px;
-}
-/* 240 px : les quatre statuts tiennent sur une ligne sous la jaquette. */
-.gm-lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 12px; }
-/* La carte porte deux boutons frères : la zone qui ouvre la fiche, et la
-   rangée des statuts posés en un geste (jamais un bouton dans un bouton). */
-.gm-lib-card {
-  display: flex; flex-direction: column; gap: 8px; min-width: 0;
-  border: 1px solid var(--bd); border-radius: 12px; padding: 8px;
-  background: transparent; color: inherit;
-}
-.gm-lib-open {
-  display: flex; gap: 10px; width: 100%; min-width: 0; text-align: left; cursor: pointer;
-  border: none; border-radius: 8px; padding: 0;
-  background: transparent; color: inherit; font: inherit;
-}
-.gm-lib-open:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.gm-lib-quick { display: flex; flex-wrap: wrap; gap: 4px; }
-.gm-lib-qbtn {
-  flex: 1 1 auto; min-height: 34px; padding: 0 6px;
-  border: 1px solid var(--bd); border-radius: 8px;
-  background: transparent; color: var(--tx2);
-  font: inherit; font-size: 11.5px; white-space: nowrap; cursor: pointer;
-}
-.gm-lib-qbtn.is-on {
-  color: var(--tx); font-weight: 600; cursor: default;
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-}
-.gm-lib-qbtn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-/* Cible tactile de 44 px au doigt seulement, comme les filtres. */
-@media (pointer: coarse) { .gm-lib-qbtn { min-height: 44px; } }
-@media (hover: hover) {
-  .gm-lib-qbtn:hover:not(.is-on) { color: var(--tx); background: color-mix(in srgb, var(--tx) 6%, transparent); }
-}
-
-/* Suggestions de tri : des questions, en pointillés pour se distinguer des
-   filtres de statut ; la question active dit sur quoi elle porte. */
-.gm-lib-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; }
-.gm-lib-suggest-label {
-  font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .08em;
-  text-transform: uppercase; color: var(--tx2);
-}
-.gm-lib-filter.is-suggest { border-style: dashed; }
-.gm-lib-filter.is-suggest.is-on { border-style: solid; border-color: var(--brand); }
-.gm-lib-filter:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.gm-lib-hint { margin: 0 0 12px; font-size: 12.5px; font-style: italic; color: var(--tx2); }
-.gm-lib-cover {
-  width: 52px; height: 70px; flex-shrink: 0; border-radius: 6px;
-  background-size: cover; background-position: center; background-color: var(--bg2);
-}
-.gm-lib-cover.is-empty { opacity: 0.5; }
-.gm-lib-body { min-width: 0; }
-.gm-lib-name {
-  font-weight: 600; font-size: 13px; line-height: 1.3;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
-.gm-lib-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
-.gm-lib-chip { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--tx2); }
-.gm-lib-chip.is-playing { color: var(--brand); }
-.gm-lib-hours, .gm-lib-rating { font-size: 11px; color: var(--tx2); }
-@media (hover: hover) {
-  .gm-lib-card:hover { background: var(--bg2); }
-}
-
-/* ── Fiche jeu (lot 2) ────────────────────────────────────── */
-.gm-sheet-backdrop {
-  position: fixed; inset: 0; z-index: 60;
-  background: rgba(0, 0, 0, .45);
-  display: flex; align-items: center; justify-content: center; padding: 16px;
-}
-.gm-sheet {
-  position: relative; width: min(560px, 100%); max-height: 90vh; overflow: auto;
-  background: var(--bg); border: 1px solid var(--bd); border-radius: 14px; padding: 20px;
-}
-.gm-sheet-close {
-  position: absolute; top: 10px; right: 10px;
-  min-width: 44px; min-height: 44px;
-  border: 1px solid var(--bd); border-radius: 10px;
-  background: transparent; color: inherit; cursor: pointer;
-}
-.gm-sheet-head { display: flex; gap: 14px; margin-bottom: 18px; padding-right: 44px; }
-.gm-sheet-cover {
-  width: 86px; height: 115px; flex-shrink: 0; border-radius: 8px;
-  background-size: cover; background-position: center; background-color: var(--bg2);
-}
-.gm-sheet-title { margin: 0 0 4px; font-size: 18px; }
-.gm-sheet-licence { font-size: 13px; color: var(--tx2); }
-.gm-sheet-facts, .gm-sheet-genres { font-size: 12px; color: var(--tx2); margin-top: 6px; }
-.gm-sheet-block { margin-bottom: 16px; }
-.gm-sheet-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--tx2); margin-bottom: 8px; }
-.gm-sheet-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.gm-sheet-btn {
-  border: 1px solid var(--bd); background: transparent; color: var(--tx2);
-  border-radius: 10px; min-height: 44px; padding: 0 14px; cursor: pointer; font-size: 13px;
-}
-.gm-sheet-btn.is-on {
-  color: var(--tx); border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 14%, transparent);
-}
-.gm-sheet-rating {
-  min-height: 44px; width: 120px; padding: 0 12px; font-size: 16px;
-  border: 1px solid var(--bd); border-radius: 10px; background: var(--bg2); color: var(--tx);
-}
-.gm-sheet-watch { display: flex; gap: 10px; align-items: center; font-size: 13px; cursor: pointer; }
-@media (hover: hover) {
-  .gm-sheet-btn:hover { background: var(--bg2); }
-}
-@media (max-width: 760px) {
-  .gm-sheet-backdrop { padding: 0; align-items: stretch; }
-  .gm-sheet { width: 100%; max-height: 100vh; border-radius: 0; }
-}
-
-/* ── Ajout d'un jeu console (lot 2) ───────────────────────── */
-.gm-add-open {
-  border: 1px dashed var(--bd); background: transparent; color: var(--tx2);
-  border-radius: 10px; min-height: 44px; padding: 0 14px; cursor: pointer; font-size: 13px;
-}
-.gm-add { flex: 1 1 100%; }
-.gm-add-form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.gm-add-rows { display: flex; flex-direction: column; gap: 8px; }
-.gm-add-row {
-  display: flex; gap: 10px; align-items: center;
-  border: 1px solid var(--bd); border-radius: 10px; padding: 8px;
-}
-.gm-add-body { flex: 1; min-width: 0; }
-.gm-add-row .gm-lib-chip { flex: 0 1 40%; text-align: right; }
-/* Retour d'un ajout : la carte apparaît en bas de la grille, hors de la vue. */
-.gm-add-note {
-  margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; color: var(--tx);
-  border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
-  background: color-mix(in srgb, var(--brand) 8%, transparent);
-}
-
-/* Téléphone : gouttière de 16 px au lieu de 48 px, sans quoi l'onglet ne
-   garde que 294 px utiles sur un écran de 390 px. */
-@media (max-width: 760px) {
-  .gm-wrap { padding: 20px 16px 64px; }
-}
+/* ── Ajouter ────────────────────────────────────────────────────────────── */
+.gm-add .u-sheet-body { padding-block-start: 4px; }
+.gm-add .u-sheet-body > * + * { margin-block-start: var(--s-4); }

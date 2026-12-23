@@ -7,38 +7,6 @@
 
   // ── Helpers purs (testés sous node : tests/test_supabase_fetch.mjs) ──────
 
-  // Valeur entre guillemets pour un filtre PostgREST (or=(...), in.(...)) :
-  // la virgule, les parenthèses, le point et les deux-points d'un texte saisi
-  // ne cassent plus la grammaire du filtre. Entre guillemets, PostgREST ne
-  // reconnaît qu'une séquence : la barre oblique inverse devant n'importe quel
-  // caractère. On en préfixe donc \ et ".
-  function pgrstQuote(value){
-    return '"' + String(value == null ? "" : value).replace(/[\\"]/g, "\\$&") + '"';
-  }
-
-  // Texte saisi, nettoyé : `*` est le joker de PostgREST (traduit en %) et ne
-  // peut pas être échappé, on le remplace par un espace.
-  function cleanTerm(term){
-    return String(term == null ? "" : term).replace(/\*/g, " ").replace(/\s+/g, " ").trim();
-  }
-
-  // Motif ilike « contient ». % et _ sont des jokers SQL : préfixés d'une
-  // barre oblique inverse (caractère d'échappement par défaut de LIKE), ils
-  // sont cherchés tels quels.
-  function ilikeContains(term){
-    return "*" + cleanTerm(term).replace(/[\\%_]/g, "\\$&") + "*";
-  }
-
-  // Paramètre complet « or=(col1.ilike."*x*",col2.ilike."*x*") », encodé pour
-  // l'URL. null si le texte utile fait moins de `min` caractères (défaut 1) :
-  // un motif vide correspondrait à toute la table.
-  function ilikeOr(columns, term, min){
-    const cleaned = cleanTerm(term);
-    if (!Array.isArray(columns) || !columns.length || cleaned.length < (min || 1)) return null;
-    const pattern = pgrstQuote(ilikeContains(cleaned));
-    return "or=" + encodeURIComponent("(" + columns.map((c) => c + ".ilike." + pattern).join(",") + ")");
-  }
-
   // Échéance d'un jeton JWT en millisecondes ; 0 si le jeton est illisible
   // (clé publique, jeton factice du banc de rendu...).
   function jwtExpiryMs(token){
@@ -94,7 +62,7 @@
     return Object.keys(given).some((k) => k.toLowerCase() === "apikey" && given[k] === SUPABASE_KEY);
   }
 
-  const pure = { SUPABASE_URL, pgrstQuote, ilikeContains, ilikeOr, jwtExpiryMs, needsRefresh, isProjectApi, withAuthHeaders, carriesProjectKey };
+  const pure = { SUPABASE_URL, jwtExpiryMs, needsRefresh, isProjectApi, withAuthHeaders, carriesProjectKey };
   if (typeof module !== "undefined" && module.exports) module.exports = pure;
   if (typeof window === "undefined") return;
 
@@ -105,7 +73,7 @@
   const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   const nativeFetch = window.fetch.bind(window);
 
-  // Mutable headers — rewritten after login / token refresh.
+  // Les en-têtes, récrits à la connexion et à chaque jeton renouvelé.
   let headers = { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY };
   function setSession(session){
     const token = session?.access_token || SUPABASE_KEY;
@@ -121,7 +89,7 @@
   // les appels simultanés partagent la même demande.
   let pendingSession = null;
   async function freshHeaders(){
-    if (!needsRefresh(currentToken(), Date.now())) return headers;
+    if ((window.navigator && window.navigator.onLine === false) || !needsRefresh(currentToken(), Date.now())) return headers;   // sans réseau, l'insistance de supabase-js retiendrait l'écran
     if (!pendingSession) {
       pendingSession = (async () => {
         try {
@@ -189,32 +157,43 @@
     return nativeFetch(input, init);
   };
 
+  // Une base qui accepte l'appel sans jamais répondre, lecture ou enregistrement :
+  // l'onglet le dit au bout de trente secondes, et propose de réessayer.
+  const inTime = (init) => Object.assign(typeof AbortSignal !== "undefined" && AbortSignal.timeout ? { signal: AbortSignal.timeout(30000) } : {}, init);
   async function fetchJSON(url){
-    const r = await authedFetch(url, {});
+    const r = await authedFetch(url, inTime());
     if (!r.ok) throw new Error(String(r.status));
     return r.json();
   }
   async function postJSON(url, body){
-    const r = await authedFetch(url, {
+    const r = await authedFetch(url, inTime({
       method: "POST",
       headers: { "Content-Type": "application/json", "Prefer": "return=representation" },
       body: JSON.stringify(body),
-    });
+    }));
     if (!r.ok) throw new Error(String(r.status));
     return r.json();
   }
-  async function patchJSON(url, body){
-    return authedFetch(url, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-  }
-  async function deleteRequest(url){
-    return authedFetch(url, { method: "DELETE" });
+
+  // Écrit dans une table et rend les lignes qu'elle tient ensuite. Il faut les
+  // demander : une modification qui ne trouve aucune ligne (supprimée sur un
+  // autre appareil, refusée par une règle) répond 200 comme les autres et
+  // passerait pour un succès. `&select=id` allège la réponse quand la ligne ne
+  // sert pas.
+  async function write(method, path, body, prefer){
+    const what = method + " " + path.split("?")[0];
+    const r = await authedFetch(SUPABASE_URL + "/rest/v1/" + path, inTime({
+      method,
+      headers: { "Content-Type": "application/json", "Prefer": (prefer ? prefer + "," : "") + "return=representation" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }));
+    if (!r.ok) throw new Error(what + " " + r.status);
+    const text = await r.text(), rows = text ? [].concat(JSON.parse(text)) : [];
+    if (method === "PATCH" && !rows.length) throw Object.assign(new Error(what + " : aucune ligne"), { empty: true });
+    return rows;
   }
 
-  // Thin query wrapper: sb.query("articles", "fetch_date=eq.2026-04-19&order=id.desc&limit=20")
+  // Une lecture : sb.query("articles", "fetch_date=eq.2026-12-01&order=id.desc&limit=20").
   async function query(table, qs){
     const url = SUPABASE_URL + "/rest/v1/" + table + (qs ? (qs.startsWith("?") ? qs : "?" + qs) : "");
     return fetchJSON(url);
@@ -230,18 +209,11 @@
     setSession,
     fetchJSON,
     postJSON,
-    patchJSON,
-    deleteRequest,
+    write,
     query,
     rpc,
     get headers(){ return headers; },
     freshHeaders,
     fetch: authedFetch,
-    ilikeOr,
-    pgrstQuote,
   };
-  // Legacy aliases (to be dropped in Phase 6).
-  window.fetchJSON = fetchJSON;
-  window.postJSON = postJSON;
-  window.patchJSON = patchJSON;
 })();

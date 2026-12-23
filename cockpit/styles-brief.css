@@ -1,449 +1,192 @@
-/* ═══════════════════════════════════════════════════════════════
-   COCKPIT · BRIEF DU JOUR
-   Poste de pilotage (chaîne, Jobs, ce soir, agenda, miroir), synthèse
-   complète du brief et compléments du bloc Signaux. Tout passe par les
-   variables des thèmes (cockpit/themes.js) : aucune couleur en dur, et
-   aucune largeur maximale sur le contenu (convention du cockpit).
-   Chargé juste après styles.css (index.html).
-   ═══════════════════════════════════════════════════════════════ */
+/* cockpit/styles-brief.css
+   Le Brief (cockpit/home.jsx). Quatre bandes, placées selon la largeur de
+   .main : aucune n'est déplacée dans le DOM quand on plie le téléphone. */
 
-/* ── Poste de pilotage ───────────────────────────────────────── */
-.pilot {
-  padding: 22px 32px 6px;
-  background: var(--bg);
-}
-.pilot-title {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--tx3);
-  margin: 0 0 10px;
-}
-.pilot-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-.pilot-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--bd);
-  border-radius: var(--radius-lg);
-  transition: border-color 140ms, box-shadow 140ms;
-}
-.pilot-card::before {
-  content: "";
-  position: absolute;
-  inset: 12px auto 12px 0;
-  width: 3px;
-  border-radius: 0 2px 2px 0;
-  background: var(--bd2);
-}
-.pilot-card--channel::before { background: var(--brand); }
-.pilot-card--jobs::before { background: var(--positive); }
-.pilot-card--tonight::before,
-.pilot-card--agenda::before { background: var(--neutral); }
-.pilot-card--mirror::before { background: var(--tx3); }
-.pilot-card.is-alert { border-color: color-mix(in srgb, var(--alert) 45%, var(--bd)); }
-.pilot-card.is-alert::before { background: var(--alert); }
-.pilot-card.is-clickable { cursor: pointer; }
-.pilot-card.is-clickable:hover { border-color: var(--bd2); box-shadow: var(--shadow-sm); }
+.brief { grid-template-areas: "now" "read" "evening" "more"; }
+.brief-now { grid-area: now; }
+.brief-read { grid-area: read; }
+.brief-evening { grid-area: evening; }
+.brief-more { grid-area: more; }
 
-.pilot-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+/* Duo ouvert en portrait : les instruments en haut, la fiche à gauche. */
+@container main (min-width: 620px) {
+  .brief { grid-template-columns: minmax(0, 1fr) 248px; grid-template-areas: "now now" "read evening" "read more"; grid-template-rows: auto auto 1fr; }
+  .brief.has-no-evening { grid-template-areas: "now now" "read more"; grid-template-rows: auto 1fr; }
+  .brief-panel { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 0 10px; }
+  /* C'est la lecture qui finit la page : son bas passe au-dessus de la barre. */
+  .brief > .brief-read { padding-block-end: calc(var(--foot) + var(--s-5)); }
+  /* À côté d'elle, la dernière bande reste sous les yeux. Plus haute que l'écran
+     (Miroir déplié), elle défile d'abord. */
+  .brief > .brief-more { position: sticky; inset-block-start: var(--safe-t); align-self: start; max-block-size: calc(100cqb - var(--safe-t)); overflow-y: auto; scrollbar-width: thin; }
 }
-.pilot-card-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--tx2);
+/* Duo ouvert en paysage : tout ce qui se touche à gauche du pli, la lecture à
+   droite. */
+@container main (min-width: 800px) {
+  .brief { grid-template-columns: minmax(0, 1.2146fr) minmax(0, 1fr); grid-template-areas: "now read" "evening read" "more read"; }
+  .brief.has-no-evening { grid-template-areas: "now read" "more read"; }
+  .brief-panel { display: block; }
+  .brief > .brief-read { padding-block: var(--top) calc(var(--foot) + var(--s-5)); }
 }
-.pilot-card-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: transparent;
-  font-size: var(--text-xs);
-  color: var(--tx3);
-  cursor: pointer;
+@container main (min-width: 1080px) {
+  .brief { grid-template-columns: 400px minmax(0, 1fr) 300px; grid-template-areas: "now read evening" "more read evening"; grid-template-rows: auto 1fr; }
+  .brief.has-no-evening { grid-template-columns: 400px minmax(0, 1fr); grid-template-areas: "now read" "more read"; }
+  .brief > .u-band:is(.brief-read, .brief-evening) { padding-block-start: var(--s-4); }
+  /* Plus haute que l'écran d'un portable, la soirée défile jusqu'à son bas puis attend. */
+  .brief > .brief-evening { position: sticky; inset-block-end: 0; align-self: end; min-block-size: 100cqb; }
+  /* « Mercredi 23 septembre » tient sur une ligne. */
+  .brief .u-title { font-size: 27px; }
 }
-.pilot-card-open:hover { color: var(--brand); background: var(--brand-tint); }
-.pilot-card-open:focus-visible,
-.pilot-agenda-item:focus-visible,
-.pilot-mirror-sum:focus-visible,
-.pilot-mirror-open:focus-visible,
-.brief-synth-more:focus-visible,
-.top-title-link:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
+/* Fenêtre de portable : la lecture reprend 32 px à ses marges. */
+@container main (min-width: 1080px) and (max-width: 1239px) { .brief > .brief-read { padding-inline: 24px; } }
+@container main (min-width: 1500px) {
+  .brief { grid-template-columns: 480px minmax(0, 1fr) 380px; }
+  .brief .u-title { font-size: 33px; }
+  .brief.has-no-evening { grid-template-columns: 480px minmax(0, 1fr); }
 }
-.pilot-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  font-size: var(--text-sm);
-  color: var(--tx2);
-  line-height: 1.45;
+@media (hover: hover) and (pointer: fine) {
+  /* Pas de pli sur un PC : la fiche prend la place, comme dans le kit. */
+  @container main (min-width: 800px) and (max-width: 1079.98px) { .brief { grid-template-columns: 440px minmax(0, 1fr); } }
+  /* La place gardée pour la barre de défilement prend la couleur de la fiche
+     quand c'est elle qui touche le bord. */
+  .main:has(.brief.has-paper-edge) { background: var(--paper); }
+  .brief.has-paper-edge { background: var(--panel); }   /* sous la colonne de gauche, plus courte */
 }
-.pilot-card-body p { margin: 0; }
-.pilot-foot {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.04em;
-  color: var(--tx3);
+/* Très grand écran : la sélection passe à côté de la synthèse. */
+@container main (min-width: 1900px) {
+  .brief > .brief-read { display: grid; grid-template-columns: minmax(0, var(--measure)) minmax(0, 1fr); gap: 0 72px; align-content: start; }
+  .brief > .brief-read > .u-section + .u-section { margin-block-start: 0; }
 }
 
-/* Chaîne */
-.pilot-ep-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 6px;
-  color: var(--tx);
-}
-.pilot-ep-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 100%;
-}
-.pilot-ep-when { font-size: var(--text-xs); color: var(--tx3); }
-.pilot-nets {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pilot-net {
-  display: grid;
-  grid-template-columns: 74px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  font-size: var(--text-sm);
-}
-.pilot-net-name { color: var(--tx3); font-size: var(--text-xs); }
-.pilot-net-views { color: var(--tx2); min-width: 0; }
-.pilot-net-views small { font-size: var(--text-xs); color: var(--tx3); }
-.pilot-net-views strong {
-  color: var(--tx);
-  font-weight: 600;
-  font-feature-settings: "tnum";
-}
-.pilot-net.is-zero .pilot-net-views strong { color: var(--alert); }
-.pilot-net-status { font-size: var(--text-xs); color: var(--tx3); }
-.pilot-net-status.is-error,
-.pilot-net-status.is-missing { color: var(--alert); font-weight: 600; }
-.pilot-net-trend {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.04em;
-  padding: 1px 6px;
-  border-radius: 3px;
-  white-space: nowrap;
-}
-.pilot-net-trend.is-up { color: var(--positive); background: var(--positive-tint); }
-.pilot-net-trend.is-down { color: var(--alert); background: var(--alert-tint); }
-.pilot-net-trend.is-flat { color: var(--tx3); background: var(--bg2); }
-.pilot-alerts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.pilot-alert {
-  padding: 5px 8px;
-  border-radius: var(--radius);
-  font-size: var(--text-xs);
-  line-height: 1.4;
-}
-.pilot-alert.is-alert { color: var(--alert); background: var(--alert-tint); }
-.pilot-alert.is-warn { color: var(--tx); background: var(--neutral-tint); }
-.pilot-alert.is-more { color: var(--tx3); padding-left: 2px; }
+/* ── Gestes ─────────────────────────────────────────────────────────────── */
+.brief-gestures { display: grid; gap: 4px; align-content: start; }
+.brief-gesture { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: center; inline-size: 100%; min-block-size: 54px; border-radius: var(--r-1); }
+.brief-gesture > .u-lamp { align-self: stretch; }
+.brief-gesture-text { display: grid; min-inline-size: 0; }
+.brief-gesture-text > strong { line-height: 1.3; }
+.brief-gesture-text > span { color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+.brief-gesture.is-waiting .brief-gesture-text { gap: 8px; }
+.brief-gesture.is-waiting .brief-gesture-text > span { block-size: 12px; inline-size: 70%; border-radius: 3px; background: var(--fill); }
+.brief-gesture.is-waiting .brief-gesture-text > span + span { inline-size: 45%; }
+.brief-calm { padding: 14px 8px; color: var(--tx2); }
+@media (hover: hover) { button.brief-gesture:hover strong { text-decoration: underline; text-underline-offset: 3px; } }
 
-/* Jobs */
-.pilot-big {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 8px;
-  color: var(--tx);
-  font-size: var(--text-md);
-}
-.pilot-big strong {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: var(--vibe-display-weight, 500);
-  line-height: 1;
-  color: var(--positive);
-  font-feature-settings: "tnum";
-}
-.pilot-big-sub { flex-basis: 100%; font-size: var(--text-xs); color: var(--tx3); }
-.pilot-line { color: var(--tx2); }
-
-/* Ce soir */
-.pilot-picks {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pilot-pick { display: flex; flex-direction: column; min-width: 0; }
-.pilot-pick-role {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--tx3);
-}
-.pilot-pick-title {
-  color: var(--tx);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pilot-pick-sub { font-size: var(--text-xs); color: var(--tx3); }
-.pilot-tonight-hint { font-size: var(--text-xs); color: var(--tx3); font-style: italic; }
-
-/* Agenda : une ligne par sortie, le compte à rebours en tête */
-.pilot-agenda {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-.pilot-agenda li + li { border-top: 1px solid var(--bd); }
-.pilot-agenda-item {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 10px;
-  width: 100%;
-  min-height: 40px;
-  padding: 7px 2px;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.pilot-agenda-item:hover .pilot-agenda-title { color: var(--brand); }
-.pilot-agenda-when {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--tx2);
-  font-feature-settings: "tnum";
-}
-.pilot-agenda-when.is-today { color: var(--brand); font-weight: 600; }
-.pilot-agenda-when.is-soon { color: var(--tx); font-weight: 600; }
-.pilot-agenda-main { display: flex; flex-direction: column; min-width: 0; }
-.pilot-agenda-title {
-  color: var(--tx);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pilot-agenda-detail { font-size: var(--text-xs); color: var(--tx3); }
-
-/* Miroir de la veille : repliable, sur toute la largeur de la grille */
-.pilot-card--mirror { grid-column: 1 / -1; padding: 0; }
-.pilot-mirror { width: 100%; }
-.pilot-mirror-sum {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 10px 16px;
-  cursor: pointer;
-  list-style: none;
-}
-.pilot-mirror-sum::-webkit-details-marker { display: none; }
-.pilot-mirror-sum > .pilot-card-kicker { flex-shrink: 0; }
-.pilot-mirror-teaser {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  color: var(--tx2);
-}
-.pilot-mirror[open] .pilot-mirror-teaser { visibility: hidden; }
-.pilot-mirror[open] .pilot-mirror-sum svg:last-child { transform: rotate(180deg); }
-.pilot-mirror-body {
-  padding: 0 16px 14px;
-  font-size: var(--text-md);
-  line-height: 1.65;
-  color: var(--tx);
-}
-.pilot-mirror-body p { margin: 0 0 12px; }
-.pilot-mirror-html strong { font-weight: 600; }
-.pilot-mirror-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pilot-mirror-written { font-size: var(--text-xs); color: var(--tx3); }
-.pilot-mirror-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid var(--bd2);
-  border-radius: var(--radius);
-  background: transparent;
-  font-size: var(--text-sm);
-  color: var(--tx);
-  cursor: pointer;
-}
-.pilot-mirror-open:hover { background: var(--bg2); }
-
-/* ── Synthèse complète du brief ──────────────────────────────── */
-.hero-kicker-warn { color: var(--alert); }
-.brief-synth { margin-bottom: 26px; }
-.brief-synth .brief-synth-body { margin-bottom: 18px; }
-.brief-points {
-  margin: 0 0 4px;
-  padding: 16px 18px;
-  background: var(--bg2);
-  border: 1px solid var(--bd);
-  border-radius: var(--radius-lg);
-}
-.brief-points-title {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--brand);
-  margin: 0 0 10px;
-}
-.brief-points-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.brief-point {
-  position: relative;
-  padding-left: 16px;
-  font-size: var(--text-md);
-  line-height: 1.55;
-  color: var(--tx2);
-}
-.brief-point::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0.65em;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
-}
-.brief-point-lead { color: var(--tx); font-weight: 600; }
-.brief-synth-more {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding: 8px 12px;
-  min-height: 40px;
-  border: 1px solid var(--bd2);
-  border-radius: var(--radius);
-  background: transparent;
-  font-size: var(--text-sm);
-  color: var(--tx);
-  cursor: pointer;
-}
-.brief-synth-more:hover { background: var(--bg2); }
-/* Hero compact : trois lignes de synthèse, la liste derrière le bouton. */
-.hero.is-compact .brief-synth.is-long:not(.is-open) .brief-synth-body {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.hero.is-compact .brief-synth.is-long:not(.is-open) .brief-points { display: none; }
-.hero.is-compact .brief-synth.is-long .brief-synth-more { display: inline-flex; }
-
-/* ── Sélection et signaux ────────────────────────────────────── */
-.brief-anchor { scroll-margin-top: 64px; }
-.brief-empty { font-size: var(--text-sm); color: var(--tx3); margin: 0; }
-.top-title-link { color: inherit; text-decoration: none; }
-.top-title-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.sig-grid--wide { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
-.sig-grid--wide .sig-card-term { margin-bottom: 16px; }
-/* Quatre colonnes étroites : l'écart et la fenêtre passent l'un sous l'autre
-   au lieu de se couper au milieu (« +5 vs » / « S-1 »). */
-.sig-grid--wide .sig-card-delta { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
-.sig-grid--wide .sig-card-delta > span { white-space: nowrap; }
-/* Point final creux : la semaine en cours n'est pas terminée. */
-.sparkline.is-partial circle { fill: var(--surface); stroke: var(--tx3); stroke-width: 1.5; }
-.sparkline.sl-rising.is-partial circle { stroke: var(--positive); }
-.sparkline.sl-new.is-partial circle { stroke: var(--brand); }
-.sparkline.sl-declining.is-partial circle { stroke: var(--alert); }
-
-/* ── Téléphone (390 px) ──────────────────────────────────────── */
-@media (max-width: 760px) {
-  .pilot { padding: 14px 18px 4px; }
-  .pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .pilot-card { padding: 12px 14px; }
-  .pilot-card-open { min-height: 36px; padding: 6px 10px; }
-  .pilot-net { grid-template-columns: 66px minmax(0, 1fr) auto; }
-  .pilot-agenda-item { grid-template-columns: 78px minmax(0, 1fr); min-height: 44px; }
-  .pilot-mirror-sum { padding: 10px 14px; }
-  .pilot-mirror-body { padding: 0 14px 12px; font-size: var(--text-sm); }
-  .brief-points { padding: 12px 14px; }
-  .brief-point { font-size: var(--text-sm); }
-  /* La synthèse se replie : six lignes, la liste derrière le bouton. */
-  .brief-synth.is-long:not(.is-open) .brief-synth-body {
-    display: -webkit-box;
-    -webkit-line-clamp: 6;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .brief-synth.is-long:not(.is-open) .brief-points { display: none; }
-  .brief-synth.is-long .brief-synth-more { display: inline-flex; }
+/* Les deux cadrans du bas : dernier épisode, sources en panne. */
+.brief-dial { margin-block-start: 8px; border-block-start: 1.5px solid var(--line); }
+.brief-dial-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; inline-size: 100%; min-block-size: var(--tap); padding: 6px 4px; }
+.brief-dial-head > span { color: var(--tx2); font-size: var(--t-small); }
+@media (hover: hover) { .brief-dial-head:hover strong { text-decoration: underline; text-underline-offset: 3px; } }
+/* La soirée : une ligne du panneau, ou l'affiche dans sa colonne, jamais les
+   deux. La ligne prend la place des cases des pannes, dites alors en une phrase. */
+.brief-tonight-line { margin-block-start: 8px; padding-block-start: 8px; border-block-start: 1.5px solid var(--line); }
+/* Duo fermé : une seule proposition, pour que la fiche pointe au bas du
+   premier écran. */
+@container main (max-width: 619px) { .brief-tonight-card, .brief-tonight-line > li + li { display: none; } }
+@container main (min-width: 620px) and (max-width: 799px) { .brief-tonight-line { display: none; } }
+@container main (min-width: 800px) and (max-width: 1079px) { .brief-tonight-card, .brief-tonight-line ~ .brief-sources > .u-lamps { display: none; } }
+@container main (min-width: 1080px) { .brief-tonight-line { display: none; } }
+:is(.brief-sources-text, .brief-sources-names, .brief-dial-line) { text-wrap: pretty; padding: 0 4px 10px; margin-block-start: -8px; color: var(--tx2); font-size: var(--t-small); line-height: 1.45; }
+.brief-dial-line > :is(.is-lost, .is-good) { font-weight: var(--w-strong); }
+.brief-dial-line > .is-lost { color: var(--bad); }
+.brief-dial-line > .is-good { color: var(--good); }
+/* Les cases ou les lignes, selon la place. */
+@container main (min-width: 620px) { .brief-sources-text, .brief-dial-line, .brief-sources-count { display: none; } }
+@container main (max-width: 619px) { .brief-dial > .u-lamps, .brief-sources-names { display: none; } }
+@container main (min-width: 800px) and (max-width: 1079px) { .brief-tonight-line ~ .brief-sources > .brief-sources-text { display: block; } }
+@container main (min-width: 620px) and (max-width: 799px) {
+  .brief-dials { padding-inline-start: 10px; border-inline-start: 1.5px solid var(--line); }
+  .brief-dial:first-child { margin: 0; border: 0; }
+  .brief-dials .u-lamps { --cols: 3; --min: 0px; }
+  .brief-dials .u-lamp { padding-inline: 7px; }
+  .brief-dials .brief-sources .u-lamps { --cols: 2; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .pilot-card,
-  .pilot-mirror-sum svg { transition: none; }
+@container main (min-width: 1080px) {
+  .brief-gesture { grid-template-columns: 92px minmax(0, 1fr); gap: 16px; min-block-size: 68px; }
+  .brief-gesture > .u-lamp .u-lamp-value { font-size: 30px; }
+  .brief-gesture-text > strong { font-size: 18px; }
+  .brief-gesture-text > span { font-size: var(--t-control); }
 }
+
+/* ── Fiche ──────────────────────────────────────────────────────────────── */
+/* « Écouter » reste en face du titre. Il s'écrit quand il y a la place ; sinon
+   le casque, et « 2 min d'écoute » juste à côté. */
+.brief-news > .u-section-head { flex-wrap: nowrap; }
+.brief-news > .u-section-head > .u-actions { flex: none; align-self: start; }
+@container main (max-width: 1499px) {
+  .brief-listen.u-btn { inline-size: var(--tap); padding: 0; }
+  .brief-listen > .u-btn-text { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.brief-read > .u-section + .u-section { margin-block-start: var(--s-6); }
+.brief-points { display: grid; gap: 14px; margin-block-start: var(--s-4); max-inline-size: var(--measure); }
+.brief-points .u-h3 { font-size: 17px; line-height: 1.4; }
+.brief-synthesis { margin-block-start: var(--s-4); }
+.brief-synthesis .u-h2 { font: var(--w-strong) 17px/1.4 var(--font-text); letter-spacing: 0; }
+.brief-synthesis > :is(p, .u-fold-body), .brief-body { max-inline-size: var(--measure); }
+.brief-body { margin-block-start: var(--s-4); }
+.brief-synthesis.is-roomy > .u-section-head { margin-block-end: 2px; }
+
+.brief-articles { display: grid; }
+.brief-article { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 12px; border-block-end: 1px solid var(--line); }
+.brief-article:first-child { padding-block-start: 0; }
+.brief-article:last-child { border-block-end: 0; }
+.brief-article h3 { font-weight: var(--w-strong); line-height: 1.4; }
+.brief-article-link { display: grid; min-block-size: 44px; align-content: center; }
+.brief-article.is-read h3 { font-weight: var(--w-text); color: var(--tx2); }
+.brief-why { margin-block-start: 4px; font-size: var(--t-control); line-height: 1.5; }
+.brief-article > .u-vote { margin-inline-end: -10px; }
+.brief-articles + .u-actions { margin-block-start: var(--s-3); }
+/* Colonne étroite : les pouces passent sur la ligne de la source, le titre et
+   la raison gardent toute la largeur. */
+@container main (width < 1080px) {
+  .brief-article:has(> .u-vote) > .brief-article-text { display: contents; }
+  .brief-article:has(> .u-vote) .brief-article-link { grid-area: 1 / 1 / auto / -1; }
+  .brief-article:has(> .u-vote) .brief-article-link > .u-note { display: grid; align-content: center; min-block-size: 44px; padding-inline-end: 96px; }
+  .brief-article > .u-vote { grid-area: 1 / 2; align-self: end; }
+  .brief-article:has(> .u-vote) .brief-why { grid-column: 1 / -1; margin-block-start: -4px; }
+}
+@media (hover: hover) { a.brief-article-link:hover h3 { text-decoration: underline; text-underline-offset: 3px; } }
+
+/* ── Soir ───────────────────────────────────────────────────────────────── */
+.brief-tonight { padding: 10px; }
+.brief-film { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 14px; align-items: center; }
+.brief-film > .u-poster { inline-size: 100%; aspect-ratio: 2 / 2.85; }
+.brief-film-text { display: grid; justify-items: start; gap: 4px; min-inline-size: 0; }
+.brief-film-text > .u-h2 { font-size: 20px; line-height: 1.15; }
+.brief-film-text > .u-meter { inline-size: 100%; block-size: 4px; margin-block: 6px; }
+.brief-film-text > .u-actions { gap: 4px; margin-block-start: 4px; }
+.brief-film-text > .u-actions > .is-bare { padding-inline: 6px; }
+.brief-others { margin-block-start: 10px; border-block-start: 1.5px solid var(--line); }
+.brief-others > li + li { border-block-start: 1px solid var(--line); }
+.brief-others button { display: grid; inline-size: 100%; min-block-size: 52px; align-content: center; padding: 6px 2px; }
+.brief-others button > span { color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }
+@media (hover: hover) { :is(.brief-others, .brief-agenda) button:hover strong { text-decoration: underline; text-underline-offset: 3px; } }
+
+.brief-agenda { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; }
+.brief-agenda > li:nth-child(n + 5) { display: none; }
+.brief-agenda button { display: grid; align-content: start; inline-size: 100%; font-size: 13px; line-height: 1.35; }
+.brief-agenda .u-poster { inline-size: 100%; aspect-ratio: 2 / 2.9; margin-block-end: 6px; }
+.brief-agenda-date { order: 1; font-weight: var(--w-strong); }
+.brief-agenda-title { order: 2; font-weight: var(--w-text); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.brief-agenda-detail { display: none; }
+@container main (min-width: 620px) {
+  .brief-film { grid-template-columns: minmax(0, 1fr); }
+  .brief-film > .u-poster { aspect-ratio: 1; object-position: 50% 20%; }
+  .brief-agenda { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .brief-agenda > li:nth-child(n + 5) { display: list-item; }
+  .brief-agenda button { grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-content: center; padding-block: 5px; font-size: var(--t-small); }
+  .brief-agenda .u-poster { grid-row: 1 / 4; margin: 0; }
+  .brief-agenda :is(.brief-agenda-date, .brief-agenda-title) { order: 0; }
+  .brief-agenda-title { font-weight: var(--w-strong); font-size: var(--t-control); }
+  .brief-agenda-date { font-weight: var(--w-text); }
+  .brief-agenda-detail { display: block; color: var(--tx2); }
+}
+@container main (min-width: 800px) and (max-width: 1079px) {
+  .brief-film { grid-template-columns: 92px minmax(0, 1fr); }
+  .brief-film > .u-poster { aspect-ratio: 2 / 2.85; }
+  .brief-agenda { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+}
+
+/* ── Fond ───────────────────────────────────────────────────────────────── */
+.brief-more .u-lines { font-size: var(--t-control); }
+.brief-mirror > p { max-inline-size: var(--measure); }
+.brief-mirror .u-more-body > .u-actions { margin-block-start: var(--s-3); }

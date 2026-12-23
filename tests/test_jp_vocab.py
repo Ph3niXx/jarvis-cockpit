@@ -145,6 +145,45 @@ check("JSON en bloc ``` nu", safe_json_parse('```\n[]\n```'), [])
 check("JSON invalide → None", safe_json_parse("désolé, je ne peux pas"), None)
 check("vide → None", safe_json_parse(""), None)
 
+# ── Le passage : un appel par franchise, chacun noté en base ────
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import os  # noqa: E402
+
+import jp_vocab_sync  # noqa: E402
+import media_tracker_common  # noqa: E402
+
+FRANCHISES = [{"id": f"0000000{i}-x", "title_native": NATIVE, "media_type": "anime", "added_at": None} for i in (1, 2)]
+answers, logged, written = ['[{"word":"転生","reading":"てんせい","meaning_fr":"réincarnation"}]', None], [], []
+
+
+class FakeModels:
+    def generate_content(self, model=None, contents=None):
+        answer = answers.pop(0)
+        if answer is None:
+            raise RuntimeError("503 UNAVAILABLE")
+        return types.SimpleNamespace(text=answer, usage_metadata=None)
+
+
+def fake_post(url, json=None, **kw):
+    logged.append((url.rsplit("/", 1)[1], json["pipeline"], json["status"]))
+    return types.SimpleNamespace(raise_for_status=lambda: None)
+
+
+media_tracker_common.requests.post = fake_post
+jp_vocab_sync.THROTTLE_S = 0
+jp_vocab_sync.sb_env = lambda: ("https://fake.supabase.co", {})
+jp_vocab_sync.sb_get = lambda url, headers, table, qs: FRANCHISES if table == "media_franchises" else []
+jp_vocab_sync.sb_upsert = lambda url, headers, table, rows, key: written.append((table, [r["word"] for r in rows]))
+jp_vocab_sync._genai_client = lambda key: types.SimpleNamespace(models=FakeModels())
+os.environ["GEMINI_API_KEY"] = "fake-key"
+sys.argv = ["jp_vocab_sync.py"]
+with contextlib.redirect_stdout(io.StringIO()):
+    code = jp_vocab_sync.main()
+check("passage : un appel raté n'arrête pas le suivant, les mots trouvés sont écrits", (code, written), (0, [("jp_words", ["転生"])]))
+check("passage : les deux appels à Gemini sont notés",
+      logged, [("gemini_api_calls", "jp_vocab_sync.py", "ok"), ("gemini_api_calls", "jp_vocab_sync.py", "error")])
+
 print()
 if failures:
     print(f"{failures} test(s) en échec")

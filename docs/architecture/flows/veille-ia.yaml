@@ -8,10 +8,10 @@ domain: veille
 status: active
 
 source_api:
-  - name: "RSS veille IA"
-    detail: "43 flux en 10 sections (Claude, OpenAI, Google, HuggingFace, arXiv, Simon Willison, finance, énergie, régulation, etc.)"
-  - name: "Gemini 2.5 Flash-Lite"
-    detail: "Google AI Studio, API v1beta : recherche web ancrée, brief du jour, articles RTE, fiches du wiki"
+  - name: "Flux RSS"
+    detail: "43 flux en 10 rubriques : Claude, nouveautés, modèles, agents, recherche, outils, business, finance, régulation, énergie"
+  - name: "Gemini"
+    detail: "Recherche sur le web, synthèse du jour, articles RTE, fiches du wiki"
 
 pipeline:
   id: daily_digest
@@ -19,51 +19,55 @@ pipeline:
   script: "main.py"
   cron: "23 3 * * *"
   steps:
-    - "Fetch RSS (délai 30 s par flux) : échec classé mort (404, 410, XML invalide) ou indisponible (429, 5xx, délai, 0 entrée)"
-    - "Sauvegarde des articles AVANT tout appel Gemini : upsert par url, batch de 50, lignes nouvelles rendues"
-    - "Concepts IA (CONCEPT_KEYWORDS, mot entier, sans casse ni accents) des seuls articles nouveaux → compteurs wiki_concepts"
-    - "Signaux de la semaine ISO recalculés depuis articles (nombre d'articles par terme) → signal_tracking, tendance à périmètre égal"
-    - "Recherche web ancrée (5 requêtes) : seules les réponses réussies entrent dans le prompt du brief"
-    - "generate_brief() → HTML enregistré seulement s'il est valide, sinon le dernier brief reste"
-    - "Articles RTE (recherche ancrée) → rte_articles, upsert par url"
-    - "Fiches du wiki : 3 concepts sans fiche par jour, rédigés par Gemini (JSON)"
-    - "Gemini : nouvelles tentatives sur 429/5xx (5, 15, 45 s), chaque tentative journalisée dans gemini_api_calls"
-    - "Mail de notification facultatif ; verdict en fin de run (rouge : collecte, sauvegarde, flux mort, étape interne)"
+    - "Lit les flux, en attendant 30 secondes au plus pour chacun. Un flux mort et une panne passagère sont notés à part."
+    - "Enregistre les articles, avant tout appel à Gemini."
+    - "Compte les concepts du wiki cités par les articles nouveaux, en mots entiers."
+    - "Recompte les signaux de la semaine en cours : combien d'articles citent chaque terme."
+    - "Cherche sur le web, en cinq questions. Une réponse ratée n'entre pas dans la synthèse."
+    - "Écrit la synthèse et ne l'enregistre que si elle est valide. Sinon, la précédente reste."
+    - "Cherche les articles RTE, du lundi au vendredi."
+    - "Rédige trois fiches du wiki par jour, pour les concepts qui n'en ont pas."
+    - "Si Gemini est saturé, réessaie après 5, 15 puis 45 secondes. Chaque appel est noté."
+    - "Envoie un mail si l'envoi est réglé, puis rend son verdict : en échec si des articles manquent, si un flux est mort ou si une étape a raté."
 
 tables:
   - name: articles
     write: true
-    detail: "Upsert par url, batch de 50"
+    detail: "Une ligne par article, reconnue à son adresse"
   - name: daily_briefs
     write: true
-    detail: "1 ligne/jour, brief_html Gemini"
+    detail: "Une synthèse par jour, écrite par Gemini"
   - name: wiki_concepts
     write: true
-    detail: "Upsert slug, mention_count + articles nouveaux ; fiches 3 niveaux écrites si vides (3 par jour)"
+    detail: "Citations, articles liés et fiche en trois niveaux de chaque concept"
   - name: signal_tracking
     write: true
-    detail: "Semaine en cours réécrite à chaque run sur (term, week_start), tendance rising/declining/new/stable"
+    detail: "Une ligne par terme et par semaine, celle en cours réécrite à chaque passage"
   - name: rte_articles
     write: true
-    detail: "Upsert par url (on_conflict), purge à 30 jours ; aucun lecteur front"
+    detail: "Trente jours d'articles RTE, qu'aucun onglet ne lit"
   - name: gemini_api_calls
     write: true
-    detail: "Log fire-and-forget pour panel Stacks"
+    detail: "Chaque appel à Gemini, compté dans Stacks et limites"
 
 panels:
   - id: brief
-    detail: "Hero synthèse + stats macro + top 3 + signaux + bilan semaine"
+    detail: "Ce qui change, la synthèse, les articles à lire et les termes qui montent"
   - id: top
-    detail: "Top 3 incontournables layout magazine"
+    detail: "Les trois articles choisis, avec la raison du choix et leur résumé"
+  - id: review
+    detail: "Les articles du dernier jour, un par un : passer, garder ou en faire une idée"
   - id: week
-    detail: "Ma semaine — agrégat 30 jours d'articles"
+    detail: "Les articles de la semaine, jour par jour et par sujet, face à la semaine d'avant"
   - id: updates
-    detail: "Veille IA — feed 30j filtrable par acteur / type / période"
+    detail: "Tout ce qui est arrivé, jour par jour, et quoi lire d'abord"
+  - id: claude
+    detail: "La même page pour les six flux de Claude : Claude Code, SDK, blog et skills"
   - id: search
-    detail: "Recherche live dans articles + wiki_concepts"
+    detail: "Recherche dans les articles, le wiki et les idées"
   - id: wiki
-    detail: "Wiki IA : glossaire alimenté chaque jour (concepts, mentions, et fiches des nouveaux concepts rédigées par Gemini depuis le 2026-11-24)"
+    detail: "Les concepts rencontrés, avec leur fiche et les articles qui en parlent"
   - id: signals
-    detail: "Signaux faibles — 3 vues (éditorial, hype cycle, co-occurrences)"
+    detail: "Les termes qui montent ou qui baissent, sur quatre semaines pleines"
   - id: history
-    detail: "Historique — 60 jours d'articles + briefs"
+    detail: "Les soixante derniers jours, un par un : synthèse, articles et signaux"

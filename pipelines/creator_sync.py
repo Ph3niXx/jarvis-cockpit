@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Buffer → Supabase : les posts de la chaîne Once Upon a Nerd et leurs chiffres
-(onglet « Once Upon a Nerd », ADR-54).
+(onglet Chaîne, ADR-54).
 
 Les épisodes sont publiés par le dépôt privé `youtuber` via l'API Buffer : un
 épisode par jour, trois posts (TikTok, YouTube, Instagram). Buffer relit chaque
@@ -27,6 +27,7 @@ ce que la base sait déjà, sinon d'un post frère parti le même jour à New Yo
 Usage:
     python pipelines/creator_sync.py
     python pipelines/creator_sync.py --dry-run    # lit Buffer, n'écrit rien
+    python pipelines/creator_sync.py --all        # relit tous les posts, au lieu des 40 derniers jours
 """
 
 import json
@@ -48,7 +49,7 @@ NETWORKS = ("tiktok", "youtube", "instagram")
 SCHEDULE_TZ = ZoneInfo("America/New_York")   # créneaux du dépôt youtuber (publish/schedule.json)
 PARIS = ZoneInfo("Europe/Paris")              # un relevé d'abonnés par jour de Paris
 FREE_INSIGHTS_DAYS = 31                       # « Free-plan Insights are limited to the last 31 days »
-READINGS_LOOKBACK_DAYS = 40                   # au-delà, Buffer gratuit ne relit plus un post
+READINGS_LOOKBACK_DAYS = 40                   # au-delà, Buffer gratuit ne relit plus un post : inutile de le redemander (3 000 appels par 30 jours)
 EPISODE_IN_URL = re.compile(r"/onceuponanerd/(\d{3}-[a-z0-9-]+)\.mp4")
 YOUTUBE_ID = re.compile(r"(?:shorts/|[?&]v=|youtu\.be/)([\w-]{11})")
 PUBLIC_WINDOW_DAYS = 14                       # compteurs publics : les posts des deux dernières semaines
@@ -146,11 +147,11 @@ def fetch_posts(api_key, since=None):
     return nodes
 
 
-def fetch_posts_within_plan(api_key, now):
+def fetch_posts_within_plan(api_key, now, since=None):
     """All posts; on Buffer's free plan, only the last 31 days if Buffer refuses older insights.
     Returns (nodes, since) — `since` is None when Buffer answered for every post."""
     try:
-        return fetch_posts(api_key), None
+        return fetch_posts(api_key, since), since
     except BufferError as err:
         if "limited to the last" not in str(err):
             raise
@@ -242,16 +243,16 @@ def post_rows(nodes, mapping, now):
 
 def missing_rows(stored, nodes, since, now):
     """Posts the base knows but Buffer no longer returns: deleted in Buffer (a failed post is deleted
-    before being scheduled again). Marked `missing`, figures kept. A post due before `since` is only
-    outside the window Buffer was asked about, not gone. A published post is never downgraded: it
-    lives on its network whatever Buffer still lists (a cleanup in Buffer, old posts no longer
-    returned), and `missing` would hide its views behind « supprimé »."""
+    before being scheduled again). Marked `missing`, figures kept. A post due before `since`, or a
+    draft without a date, is only outside the window Buffer was asked about, not gone. A published
+    post is never downgraded: it lives on its network whatever Buffer still lists (a cleanup in
+    Buffer, old posts no longer returned), and `missing` would hide its views behind « supprimé »."""
     seen = {n["id"] for n in nodes}
     out = []
     for row in stored:
         if row["post_id"] in seen or row["status"] in ("missing", "sent"):
             continue
-        if since and row.get("due_at") and parse_ts(row["due_at"]) < since:
+        if since and (not row.get("due_at") or parse_ts(row["due_at"]) < since):
             continue
         out.append({**row, "status": "missing", "updated_at": now.isoformat()})
     return out
@@ -288,10 +289,12 @@ def tiktok_followers(html):
 def youtube_followers(html):
     """YouTube's channel header: "12 subscribers", rounded by YouTube past 1,000 ("1.2K subscribers").
     Absent while the channel has none."""
-    found = re.search(r'"content":"([\d.,]+)([KMB]?) subscribers?"', html)
+    found = (re.search(r'"accessibilityLabel":"([\d.,]+)(?: (thousand|million|billion))? subscribers?\b', html)
+             or re.search(r'"content":"([\d.,]+)([KMB]?) subscribers?"', html))
     if not found:
         return None
-    return {"followers": round(float(found.group(1).replace(",", "")) * SCALE[found.group(2)]), "likes": None}
+    unit = (found.group(2) or "")[:1].upper().replace("T", "K")
+    return {"followers": round(float(found.group(1).replace(",", "")) * SCALE[unit]), "likes": None}
 
 
 PARSERS = {"tiktok": tiktok_followers, "youtube": youtube_followers}
@@ -446,7 +449,7 @@ def sb_upsert(url, key, table, rows):
 # Main
 # ---------------------------------------------------------------------------
 
-def sync(dry_run=False):
+def sync(dry_run=False, full=False):
     now = datetime.now(timezone.utc)
     print("=" * 60)
     print(f"  Once Upon a Nerd — {now:%Y-%m-%d %H:%M UTC} — {'DRY-RUN' if dry_run else 'LIVE'}")
@@ -456,7 +459,7 @@ def sync(dry_run=False):
     service_key = env_required("SUPABASE_SERVICE_KEY") if not dry_run else os.environ.get("SUPABASE_SERVICE_KEY")
     read_db = bool(supabase_url and service_key)
 
-    nodes, since = fetch_posts_within_plan(api_key, now)
+    nodes, since = fetch_posts_within_plan(api_key, now, None if full else now - timedelta(days=READINGS_LOOKBACK_DAYS))
     nodes = [n for n in nodes if n["channelService"] in NETWORKS]
     stored, known, existing, last = [], {}, {}, {}
     if read_db:
@@ -474,13 +477,20 @@ def sync(dry_run=False):
     episodes = episode_rows(nodes, mapping, existing, now)
     posts = post_rows(nodes, mapping, now) + missing_rows(stored, nodes, since, now)
     readings = [r for r in (reading_row(n, last.get(n["id"])) for n in nodes) if r]
-    tally = {}
-    live = public_rows(nodes, now, tally=tally)
     unmapped = [n["id"] for n in nodes if n["id"] not in mapping]
     print(f"[buffer] {len(nodes)} posts ({sum(n['status'] == 'sent' for n in nodes)} publiés), "
           f"{len(episodes)} épisodes, {len(readings)} relevés neufs"
           + (f", {len(unmapped)} posts sans épisode" if unmapped else "")
-          + (f" — fenêtre gratuite depuis {since:%Y-%m-%d}" if since else ""))
+          + (f" — posts dus depuis {since:%Y-%m-%d}" if since else ""))
+    if not dry_run:   # Buffer d'abord : une page publique qui ne répond plus ne doit pas coûter ces lignes
+        sb_upsert(supabase_url, service_key, "creator_episodes", episodes)
+        sb_upsert(supabase_url, service_key, "creator_posts", posts)
+        sb_upsert(supabase_url, service_key, "creator_post_readings", readings)
+
+    tally = {}
+    live = public_rows(nodes, now, tally=tally)
+    if not dry_run:   # tout de suite : l'onglet les attend, et Buffer peut encore refuser la liste des chaînes
+        sb_upsert(supabase_url, service_key, "creator_public_readings", live)
     print(f"[public] {len(live)} compteurs publics lus")
     for line in tally_lines(tally):
         print(line)
@@ -494,6 +504,8 @@ def sync(dry_run=False):
                              "read_at": now.isoformat()})
     seen = ", ".join(f"{a['network']} {a['followers']}" for a in audience)
     print(f"[audience] {seen or 'aucune page lisible'}")
+    for name in sorted(set(PARSERS) - {a["network"] for a in audience}):
+        print(f"::warning title=Abonnés {name}::page de la chaîne illisible")
 
     if dry_run:
         for row in readings:
@@ -501,17 +513,13 @@ def sync(dry_run=False):
         for row in live:
             print(f"[dry-run] public {mapping.get(row['post_id'], '?')} {row['post_id']} vues={row['views']} j'aime={row['likes']}")
         return
-    sb_upsert(supabase_url, service_key, "creator_episodes", episodes)
-    sb_upsert(supabase_url, service_key, "creator_posts", posts)
-    sb_upsert(supabase_url, service_key, "creator_post_readings", readings)
-    sb_upsert(supabase_url, service_key, "creator_public_readings", live)
     sb_upsert(supabase_url, service_key, "creator_audience", audience)
     print("DONE")
 
 
 if __name__ == "__main__":
     try:
-        sync(dry_run="--dry-run" in sys.argv)
+        sync(dry_run="--dry-run" in sys.argv, full="--all" in sys.argv)
     except (BufferError, requests.RequestException, RuntimeError) as err:
         print(f"FATAL: {err}")
         sys.exit(1)

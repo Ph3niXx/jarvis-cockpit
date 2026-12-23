@@ -282,7 +282,7 @@ check("sous le plafond, le chiffre est donne tel quel",
 print("-- collect_run_info : 15 runs ne valent pas 'n'a jamais reussi'")
 
 QUE_DES_ECHECS = [{"conclusion": "failure", "html_url": "u",
-                   "updated_at": f"2026-08-{d:02d}T06:00:00+00:00"}
+                   "run_started_at": f"2026-08-{d:02d}T06:00:00+00:00"}
                   for d in range(20, 20 - ph.RUNS_TO_INSPECT, -1)]
 calls = []
 real_runs, real_success = ph.github_runs, ph.github_last_success
@@ -299,7 +299,7 @@ try:
     calls.clear()
     ph.github_runs = lambda repo, tok, wf: (
         calls.append("runs") or [{"conclusion": "success",
-                                  "updated_at": "2026-08-20T06:00:00+00:00"}])
+                                  "run_started_at": "2026-08-20T06:00:00+00:00"}])
     info = ph.collect_run_info("o/r", "tok", "daily.yml")
     check("un succes dans la fenetre => pas d'appel de rattrapage", calls, ["runs"])
     check("le succes de la fenetre est conserve",
@@ -312,6 +312,22 @@ try:
     check("et last_success_at reste None", info["last_success_at"], None)
 finally:
     ph.github_runs, ph.github_last_success = real_runs, real_success
+
+
+print("-- run_date : la date d'un passage ne bouge plus quand GitHub efface ses journaux")
+
+PURGE = {"conclusion": "success", "html_url": "u", "created_at": "2026-04-24T06:29:30Z",
+         "run_started_at": "2026-04-24T06:29:30Z", "updated_at": "2026-11-30T02:47:54Z"}
+check("un passage est date de son depart", ph.run_date(PURGE), "2026-04-24T06:29:30Z")
+check("a defaut, de sa creation", ph.run_date({"created_at": "2026-04-24T06:29:30Z", "updated_at": "2026-11-30T02:47:54Z"}),
+      "2026-04-24T06:29:30Z")
+check("dernier succes", ph.summarize_runs([PURGE])["last_success_at"], "2026-04-24T06:29:30Z")
+check("dernier passage", ph.summarize_runs([PURGE])["last_run_at"], "2026-04-24T06:29:30Z")
+ph.requests.get = lambda url, headers=None, params=None, timeout=None: FakeResp({"workflow_runs": [PURGE]})
+try:
+    check("dernier succes hors fenetre", ph.github_last_success("o/r", "tok", "withings-sync.yml"), "2026-04-24T06:29:30Z")
+finally:
+    ph.requests.get = real_get
 
 
 print("-- previous_degraded : l'etat d'AVANT l'upsert")
@@ -646,6 +662,11 @@ try:
     os.environ.update({"SUPABASE_URL": "https://sb.test", "SUPABASE_SERVICE_KEY": "k",
                        "GITHUB_TOKEN": "t", "GITHUB_REPOSITORY": "o/r"})
     code = ph.main()
+    # GitHub muet pour une brique : ni verdict, ni ecriture, ni alerte fermee.
+    seen = {"upsert": list(calls["upsert"]), "alert": calls["alert"]}
+    ph.collect_run_info = lambda repo, tok, wf: {**KO_RUN, "unreadable": wf == "withings-sync.yml"}
+    mute_code = ph.main()
+    mute = (mute_code, calls["upsert"] == seen["upsert"], calls["alert"] == seen["alert"])
 finally:
     for name, fn in saved.items():
         setattr(ph, name, fn)
@@ -657,6 +678,7 @@ finally:
             os.environ[k] = v
 
 check("le controle sort en 0", code, 0)
+check("GitHub muet pour une brique : sortie en 1, rien d'ecrit, l'alerte reste", mute, (1, True, True))
 check("premier essai avec les nouveaux statuts, second dans l'ancien vocabulaire",
       calls["upsert"], [["degraded", "paused", "failing"], ["failing", "failing"]])
 check("l'elagage epargne ce qui a ete ecrit, et seulement ca",
@@ -668,6 +690,30 @@ check("l'alerte voit quand meme les vrais statuts du jour",
       calls["alert"][1], {"daily_digest": "degraded", "strava_sync": "paused",
                           "withings_sync": "failing"})
 
+
+print("-- github_runs : trois essais, puis un silence qui se distingue de « aucun run »")
+
+real_get, real_sleep, tries = ph.requests.get, ph.time.sleep, []
+
+
+def flaky(fail_first):
+    def get(url, **kwargs):
+        tries.append(url)
+        if len(tries) <= fail_first:
+            raise ph.requests.ConnectionError("502")
+        return type("R", (), {"raise_for_status": lambda self: None, "json": lambda self: {"workflow_runs": []}})()
+    return get
+
+
+try:
+    ph.time.sleep = lambda s: None
+    ph.requests.get = flaky(2)
+    check("deux echecs, puis une reponse : un workflow sans run", ph.github_runs("o/r", "tok", "x.yml"), [])
+    tries.clear()
+    ph.requests.get = flaky(9)
+    check("trois echecs : None", (ph.github_runs("o/r", "tok", "x.yml"), len(tries)), (None, 3))
+finally:
+    ph.requests.get, ph.time.sleep = real_get, real_sleep
 
 print()
 if failures:

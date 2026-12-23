@@ -2,15 +2,15 @@
 # STUB — voir pipelines.yaml::steam_sync.
 
 id: perso-steam
-label: "Gaming Steam (bibliothèque + achievements)"
+label: "Steam (bibliothèque, temps de jeu, succès)"
 domain: perso
 status: todo
 
 source_api:
-  - name: "Steam Web API"
-    detail: "GetOwnedGames + GetRecentlyPlayedGames + GetUserStatsForGame + GetPlayerAchievements"
-  - name: "Steam Store API"
-    detail: "/api/appdetails?appids=X — genres, description, header, release date (cap 20/run)"
+  - name: "Steam"
+    detail: "Jeux possédés, heures de jeu et succès, si le profil est public"
+  - name: "Boutique Steam"
+    detail: "Genres, description, image et date de sortie, vingt jeux au plus par passage"
 
 pipeline:
   id: steam_sync
@@ -30,4 +30,4 @@ tables:
 
 panels:
   - id: gaming
-    detail: "Panel Gaming — §1 En cours, §2 Backlog, §2bis Abandonnés, §3 Activité 90j, §4 Genres 14j, §5 Wishlist CRUD, §6 Top all-time, §7 Achievements, §8 Milestones YTD"
+    detail: "Le temps de jeu : jeux du moment, heures en tout et par semaine. Puis les heures de chaque jeu, dans la bibliothèque."

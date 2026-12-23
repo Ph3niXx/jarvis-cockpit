@@ -1,149 +1,129 @@
 # Jarvis Lab
 
-> Documentation vivante du cockpit : catalogue des onglets + architecture en 4 vues + **lecteur Markdown des specs détaillées** (`docs/specs/*.md`). Le panel agrège quatre sources : `jarvis/spec.json` (catalogue), `docs/architecture/*.yaml` (architecture), `docs/specs/index.json` (sommaire specs) et `docs/specs/tab-<slug>.md` (corps de la spec, rendu à la demande).
+> Le manuel du cockpit : fiches des onglets, schémas, modes d'emploi et décisions.
 
 ## Scope
 perso
 
 ## Finalité fonctionnelle
-Panel **méta** : comprendre l'architecture du cockpit et lire la doc de chaque onglet sans quitter l'app. « Jarvis » est ici le nom de marque du cockpit, pas l'assistant local retiré le 2026-11-24.
-
-Le fichier `jarvis/spec.json` (éditable à la main par Claude Code) contient le catalogue **`cockpit_tabs.groups[]`** : les onglets du cockpit par groupe, avec `panel_file`, `data_sources`, `frequency`, `update_details`. Il contenait aussi, jusqu'au 2026-11-24, une roadmap `phases[]` des phases de build de l'assistant local (inférence locale, RAG, mémoire, observers…), que le panel affichait en tête (chips de phase, grille de features filtrable, tiroir de détail). L'assistant est retiré (ADR-57) et la roadmap avec lui : `phases` reste une liste vide, parce que `scripts/validate_spec.py` l'exige, et le panel ne la lit plus.
-
-Le panel fetch chaque source une fois (cache mémoire module-level), affiche le catalogue groupé, l'architecture en 4 vues lues dans les YAML versionnés, puis le lecteur de specs. La validation de `spec.json` (structure, et synchro de ses onglets avec la sidebar et l'index des specs) tourne en CI à chaque push touchant `jarvis/spec.json`, `docs/specs/index.json` ou `cockpit/nav.js` (`.github/workflows/validate-spec.yml`).
+Comprendre comment le cockpit est fait, et pourquoi, sans ouvrir le dépôt. Rien n'est recopié ni résumé : chaque page est lue dans le fichier du projet qui fait foi, donc corriger le fichier corrige la page. L'affichage le met en page (titres en clair, listes, paragraphes plus courts) sans en changer un mot. Les schémas montrent en plus l'état réel des collectes : on voit à quel endroit une donnée s'arrête. « Jarvis » est ici le nom du cockpit, pas l'assistant local retiré en novembre 2026.
 
 ## Parcours utilisateur
-1. Clic sidebar "Jarvis Lab" (groupe Coulisses) : le panel charge le catalogue des onglets.
-2. Lecture du header : source du catalogue + date de dernière mise à jour.
-3. Lecture du catalogue des onglets : nombre d'onglets et de groupes, puis les onglets groupés (Aujourd'hui / Veille / Apprentissage / Business / Personnel / Coulisses) avec description, sources de données, fréquence de mise à jour et fichier du panel. Clic sur le corps d'une carte amène au lecteur de spec tout en bas ; clic sur "Ouvrir ↗" quitte Jarvis Lab pour basculer sur le vrai onglet.
-4. Scroll vers la section **Architecture** pour explorer l'architecture en 4 vues : Couches, Flux par domaine, Timeline crons, Dépendances. Clic sur un onglet charge la vue correspondante (chaque fichier est chargé à la demande, puis gardé en mémoire).
-5. En vue **Couches**, lecture du diagramme en trois bandes horizontales Front / Middle / Back avec le rail orange à droite pour les sauts de couche et les flèches internes dans les couloirs. Légende en pied de diagramme.
-6. En vue **Flux par domaine**, clic sur une pastille (veille-ia, perso-strava, perso-withings, perso-steam) pour afficher le diagramme linéaire gauche→droite de ce domaine (source API → pipeline → tables → panels).
-7. En vue **Timeline crons**, lecture de la bande 24 heures UTC avec chaque cron quotidien positionné à son heure, libellés étagés sur trois lignes pour éviter le chevauchement, plus un rappel des crons hebdomadaires.
-8. En vue **Dépendances**, clic sur un panel à gauche pour voir à droite les tables qu'il lit, écrit, ses RPCs éventuelles, ses appels externes et ses sources statiques, avec pastille RLS (authenticated / service_role / public) sur chaque table.
-9. Lecture des specs détaillées en pied de page : colonne gauche avec les onglets groupés par scope (Pro / Perso / Mixte), document central en rendu Markdown riche, table des matières à droite avec scroll fluide vers chaque section au clic. Les specs des onglets retirés n'y figurent pas.
-10. Clic sur "Rafraîchir" dans le header pour vider le cache local et recharger le catalogue sans recharger la page.
+1. En tête de liste, « Vue d'ensemble » ; dessous, quatre rayons : Onglets, Schémas, Guides, Décisions. Sur PC et sur le téléphone ouvert en largeur, la vue d'ensemble est déjà ouverte à côté, et sa ligne est allumée.
+2. Un geste sur une ligne ouvre sa page, à côté de la liste ou dans une fenêtre selon la place. Avec de la place, changer de rayon ouvre sa première page ; au téléphone, rien ne s'ouvre sans un geste.
+3. Dans la liste, chaque onglet dit en une phrase à quoi il sert. Sa fiche dit à quel rythme il se met à jour et comment vont ses collectes, puis son parcours et ses fonctions. Les parties techniques sont repliées.
+4. « Ouvrir l'onglet » y mène. « Sommaire » saute à une partie du document ; sur un très grand écran, il reste affiché à droite.
+5. Dans la vue d'ensemble, toucher une pièce isole ses liaisons et la décrit. Dans un trajet ou dans les horaires, toucher une collecte ouvre sa fiche dans Santé.
+6. Un mot tapé dans la recherche est cherché dans tous les documents. Le résultat choisi s'ouvre au bon passage, mots surlignés.
+7. Un renvoi à une décision ou à un autre document s'ouvre sur place, comme les décisions voisines listées à côté ou au bas d'une décision. « Revenir à » ramène à la page d'avant, là où on la lisait.
+8. Dans un guide, « Copier » prend une commande d'un geste.
+9. L'icône « Relire les documents », en tête de l'onglet, va chercher les dernières versions sans recharger le cockpit.
 
 ## Fonctionnalités
-- **Catalogue des onglets du cockpit** : section qui liste tous les onglets groupés (Aujourd'hui / Veille / Apprentissage / Business / Personnel / Coulisses), chaque carte indiquant sa description, ses sources de données et sa fréquence de mise à jour. Clic sur le corps amène au lecteur de spec ; bouton « Ouvrir ↗ » navigue vers le vrai onglet.
-- **Section Architecture en 4 vues** : un bloc dédié expose l'architecture du projet sous forme de quatre onglets sélectionnables : Couches (diagramme Front / Middle / Back avec rail droit pour les sauts de couche), Flux par domaine (diagrammes linéaires par flux fonctionnel, par exemple veille-ia), Timeline crons (24 h UTC avec les crons quotidiens positionnés), Dépendances (matrice panel ↔ table avec pastille RLS et compteurs lecture/écriture). Les contenus sont lus depuis des fichiers YAML versionnés, donc éditer un fichier recharge la vue au prochain reload sans toucher au code. Les flux des pipelines retirés ne sont plus proposés.
-- **Lecteur Markdown des specs** : en bas de page, un lecteur trois colonnes : liste par scope Pro / Perso / Mixte (stubs relégués en fin de groupe), document central (rendu Markdown sécurisé), table des matières collante à droite avec scroll fluide vers chaque section. Les specs archivées des onglets retirés ne sont ni listées, ni comptées, ni ouvrables.
-- **Badge de statut des specs** : indique clairement si l'onglet est « documenté » ou si le spec est encore un stub (un message explicite remplace le contenu dans ce dernier cas).
-- **Bouton « Rafraîchir »** : en header, vide le cache local et recharge le catalogue pour voir immédiatement les modifications récentes sans recharger la page.
+- **Fiche d'un onglet** : son rythme, l'état de chaque collecte qui l'alimente, la date de la dernière révision, puis le texte sous des titres en clair (« À quoi il sert », « Comment s'en servir », « Ce qu'il fait », « Ce qui manque »). Tout en bas, les tables lues et écrites et les appels extérieurs. Un onglet retiré du cockpit n'apparaît plus.
+- **Fiches vieillies** : la ligne sous le titre compte celles qui ont plus de trois mois de retard sur la dernière revue, et la liste les marque « à revoir ».
+- **La phrase de chaque onglet** : écrite en entier dans la liste, sur tous les écrans.
+- **La liste suit la page** : ce qui est à lire est allumé dans la liste. Au téléphone, refermer la fenêtre ramène à la ligne de départ.
+- **Vue d'ensemble** : les pièces du cockpit et ce qui les relie, avec le nombre de collectes à l'arrêt ou en échec. Toucher une pièce éteint le reste ; la liste « Qui appelle qui » dit comment chaque liaison se fait.
+- **Trajet d'une donnée** : sept parcours, de la source à l'onglet qui la montre. Les tuyaux prennent la couleur des collectes : rouge là où ça ne passe plus, ambre quand un passage échoue sans rien figer, vert si toutes sont à jour, gris sinon (au repos, en pause, inconnu). Une table que le parcours ne fait que lire nomme qui l'écrit ; à partir de trois, elles tiennent dans une seule case, et le détail se lit dessous. Ensuite, les étapes, puis ce qu'il faut savoir.
+- **Les mots de Santé** : une collecte porte ici le même nom, le même état et le même compte que dans Santé. Celle que le dernier contrôle ne connaît pas le dit, et ne s'ouvre pas.
+- **Horaires des collectes** : les passages du jour sur un ruban de 24 heures, l'heure du prochain, puis la liste à l'heure de l'appareil. Celles qui partent sans heure fixe et celles qui ne passent plus sont à part.
+- **Tables** : pour chaque table, qui l'écrit et quels onglets la lisent, avec une recherche par table, onglet ou collecte. Les tables hors service sont repliées, avec la raison de leur retrait.
+- **Guides** : brancher une source, tenir les routines distantes, faire évoluer le cockpit. Les commandes se copient d'un geste. La fiche d'une panne, dans Santé, ouvre directement le bon guide, et un bouton y ramène.
+- **Journal des décisions** : toutes les décisions du projet, de la plus récente à la plus ancienne, par mois. Chacune se lit par parties (contexte, décision, conséquences), ses points numérotés en liste, puis celles qui la citent et celles qu'elle cite. Une décision remplacée est estompée et mène à celle qui la remplace.
+- **Recherche** : dans les titres et le texte entier des quatre rayons, noms de tables et de collectes des schémas compris, avec un extrait du passage. Le nombre de pages trouvées s'écrit sous le titre. Six résultats par rayon, le reste à la demande. Chercher une table ouvre la liste des tables déjà filtrée.
+- **Reprendre sa lecture** : quitter Jarvis Lab et y revenir dans les dix minutes rend la même recherche et la même page, au même endroit. Plier ou déplier le téléphone les garde aussi.
+- **Fichier absent, mal écrit ou non lu** : seule sa page est touchée. Elle nomme le fichier, dit pourquoi, et propose de réessayer.
+- **Hors ligne** : un document déjà ouvert sur l'appareil reste lisible.
 
-## Front — structure UI
-Fichier : [cockpit/panel-jarvis-lab.jsx](cockpit/panel-jarvis-lab.jsx), 1143 lignes. Stylesheet : [cockpit/styles-jarvis-lab.css](cockpit/styles-jarvis-lab.css), préfixe `.jl-*`.
+## Front : structure UI
+Fichiers : [cockpit/panel-jarvis-lab.jsx](../../cockpit/panel-jarvis-lab.jsx), [cockpit/styles-jarvis-lab.css](../../cockpit/styles-jarvis-lab.css) (préfixe `jl-`). Route `"jarvis-lab"`.
 
-Structure DOM :
-- `<section id="jarvis-lab" class="jl-root">` — racine (même container pour états loading/error/ready)
-  - `.jl-header` : titre + sub "Source : jarvis/spec.json · Dernière MAJ : {date}" + `.jl-refresh-btn`
-  - `.jl-specs` : catalogue cockpit (`JLCockpitSpecs`)
-    - `.jl-specs-head` : eyebrow « Specs cockpit » + titre « Catalogue des onglets » + sub « N onglets · M groupes · {summary} »
-    - Pour chaque groupe : `.jl-tab-group > .jl-tab-group-header + .jl-tab-grid > .jl-tab-card`
-  - `.jl-arch-section#jarvis-lab-architecture` : architecture (`JLArchitectureViewer`), 4 onglets `.jl-arch-tab`
-  - `.jl-specs-viewer` : lecteur de specs (`JLSpecsViewer`) avec `.jl-specs-sidebar` (ou `.jl-specs-mobile-select`), `.jl-specs-doc`, `.jl-specs-toc`
+`UI.Split` : la liste sur la tôle, la page sur papier dans le volet (dès 800 px de zone utile) ou dans une fenêtre. Les schémas (`UI.Glass`) sont en verre noir.
 
-Retirés le 2026-11-24 (ADR-57) : la roadmap `.jl-roadmap` (chips de phase `.jl-node`), le résumé de phase `.jl-summary`, la barre de filtres statut × scope `.jl-filter-bar`, la grille `#jarvis-lab-features` / `.jl-features-grid`, le tiroir `.jl-drawer` + `.jl-overlay`, et environ 580 lignes de CSS associées.
+| Zone | Contenu |
+|---|---|
+| en-tête | `Head` et l'icône « Relire les documents », puis `Search` |
+| `.jl-top`, `.jl-rayons` | hors recherche : « Vue d'ensemble », puis le `Seg` des rayons |
+| `.jl-list` | `Shelf` (onglets, schémas, guides), `Journal` (décisions), ou `Results` (recherche) |
+| `.jl-page` | `.jl-head` (retour, titre, chapeau ou date), `.jl-side` (données clés, sommaire dès 1 500 px ; pour une décision, ses voisines, à droite dès 1 500 px et sous le texte ailleurs), `.jl-body` (texte) ; ou un schéma, dont les blocs de texte passent sur deux colonnes (`.jl-calls` et les horaires dès 1 080 px, `.jl-pair` dès 1 500 px) |
+| pied | « Ouvrir l'onglet », et le sommaire en liste déroulante à partir de quatre parties |
 
-**Panel non-Tier 2** : absent de `TIER2_PANELS`. Pas de loader générique : le panel gère son propre loading/error via la logique fetch interne.
+- Une page a une clé « rayon:nom » : `tab:jobs`, `map:hours`, `map:flow/veille-ia`, `doc:secrets`, `adr:69`. Un autre onglet peut en demander une par `localStorage["jarvis-lab-open"]`, sous la forme `{ page, from }` pour qu'on puisse y revenir (la clé seule est acceptée) ; Santé reçoit de même `sante-open`.
+- État de l'onglet : `open` (page choisie), `view` (rayon), `home` (la vue d'ensemble tient la page tant qu'on n'a touché à rien), `words` (mots à surligner), `trail` (pages quittées par un lien, avec leur position). `UI.useKept` le garde dix minutes quand on quitte l'onglet, avec la recherche, la position de lecture et les listes dépliées ; une page demandée par un autre onglet repart de zéro.
+- Les schémas n'allument aucune case : l'alarme se dit une fois, dans Santé. Ils sont seulement teintés, et rien n'est vert qui ne soit à jour et mesuré.
+- Une phrase d'onglet a jusqu'à quatre lignes ; sa rangée garde au moins 75 px, pour que la liste ne bouge pas quand les phrases arrivent.
+- À l'affichage, `soft()` remplace les tirets longs, les points médians et les dates ISO des documents, et lie un nombre à son unité. `PARTS` traduit les titres du modèle de fiche ; les ancres gardent le titre écrit. Les fichiers ne changent pas.
+- Dans la vue d'ensemble, une pièce n'est jamais plus étroite que son nom ; sous 1 080 px, celle des collectes prend plus de place.
 
-## Front — fonctions JS
-| Fonction / Composant | Rôle | Fichier/ligne |
-|----------------------|------|---------------|
-| `__fetchJarvisSpec(force)` | Fetch `./jarvis/spec.json` avec cache module-level + `cache: "no-store"` | [panel-jarvis-lab.jsx:69](cockpit/panel-jarvis-lab.jsx:69) |
-| `__fetchSpecsIndex(force)` / `__fetchSpecMd(slug)` / `__parseSpecMd(src)` | Index des specs, corps Markdown d'une spec, rendu `marked` + DOMPurify + TOC H2 | [panel-jarvis-lab.jsx:17-66](cockpit/panel-jarvis-lab.jsx:17) |
-| `PanelJarvisLab({ onNavigate })` | Composant racine : fetch du catalogue, refresh, focus d'une spec depuis le catalogue. Ne lit plus `spec.phases` | [panel-jarvis-lab.jsx:1045](cockpit/panel-jarvis-lab.jsx:1045) |
-| `JLCockpitTabCard({ tab, onFocusSpec, onNavigate })` | Carte d'onglet : clic corps → spec, bouton « Ouvrir ↗ » → `onNavigate(tab.id)` | [panel-jarvis-lab.jsx:90](cockpit/panel-jarvis-lab.jsx:90) |
-| `JLCockpitSpecs({ spec, onFocusSpec, onNavigate })` | Section catalogue (groupes × cards), compte les onglets et les groupes | [panel-jarvis-lab.jsx:141](cockpit/panel-jarvis-lab.jsx:141) |
-| `JLSpecsViewer({ onOpenTab, selectedSlug, onSelectSlug, forwardRef })` | Lecteur de specs. Le mémo `tabs` écarte les entrées `status: "archived"` de l'index avant tri : elles ne sont ni listées (sidebar, sélecteur mobile), ni comptées, ni ouvrables | [panel-jarvis-lab.jsx:336](cockpit/panel-jarvis-lab.jsx:336) |
-| `JLArchitectureViewer()` | Section Architecture, 4 onglets, YAML chargés à la demande | [panel-jarvis-lab.jsx:987](cockpit/panel-jarvis-lab.jsx:987) |
-| `__ARCH_FLOW_SLUGS` | Flows proposés en vue Flux : `veille-ia`, `perso-strava`, `perso-withings`, `perso-steam`. Les flows `status: archived` (`jarvis-rag`, `perso-lastfm`, `tft`, `business-opps`, `activity-briefs`) n'y figurent plus | [panel-jarvis-lab.jsx](cockpit/panel-jarvis-lab.jsx) |
-| `ArchTimelineView()` | Timeline 24 h des crons de `pipelines.yaml` : quotidiens positionnés, hebdomadaires en rappel. La mention « toutes les 2 h » (compteur du sous-titre et ligne de note) n'est rendue que s'il en existe, plus aucune depuis le retrait de TFT | [panel-jarvis-lab.jsx:769](cockpit/panel-jarvis-lab.jsx:769) |
+## Front : fonctions JS
 
-Retirés le 2026-11-24 : `JLRoadmapNode`, `JLPhaseSummary`, `JLFeatureCard`, `JLFilterChip`, `JLFilterBar`, `JLFeaturesGrid`, `JLBadges`, `JLDependencyLink`, `JLDrawerContent`, `JLDrawer`, les états de phase / filtres / tiroir et l'auto-sélection de phase.
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelJarvisLab({ data, onNavigate })` | L'onglet : page ouverte, rayon, recherche, relecture | panel-jarvis-lab.jsx |
+| `MAPS`, `GUIDES`, `__ARCH_FLOW_SLUGS`, `tabGroups()` | Ce que le Lab range. Les onglets viennent de `COCKPIT_NAV` | panel-jarvis-lab.jsx |
+| `read(path)`, `load(path)`, `reread()` | Lire un fichier (une fois par session), tout relire sans effacer ce qui ne répond pas | panel-jarvis-lab.jsx |
+| `useFile(path)`, `useData(path)`, `Missing` | Texte, puis YAML ou JSON ; page d'un fichier absent, mal écrit ou non lu | panel-jarvis-lab.jsx |
+| `askedPage()`, `startAt(asked)`, `placeOf()`, `putBack()` | Page demandée par un autre onglet ; état de départ ; garder et rendre la position, les parties dépliées et le lien suivi | panel-jarvis-lab.jsx |
+| `readDoc(src, kind)` | Markdown (`marked`) filtré par `DOMPurify`, puis découpé par titres : renvois `ADR-NN`, liens entre documents, tableaux à défilement, commandes à copier, parties techniques d'une fiche repliées. `kind` : `"tab"`, `"doc"` ou `"adr"` | panel-jarvis-lab.jsx |
+| `soft(text)`, `partName(title)`, `dayOf(iso)` | Ponctuation, nombres et dates à la française ; titre en clair d'une partie de fiche | panel-jarvis-lab.jsx |
+| `readDecisions(text)`, `kinOf(d, list)` | Découpe `decisions.md`, une décision par titre `## ADR-NN` ; celles qui la citent et celles qu'elle cite | panel-jarvis-lab.jsx |
+| `shaped(body)`, `pointed(text)`, `aired(text)` | Une décision en parties titrées, ses « (1) … (2) … » en liste, ses longs paragraphes coupés en fin de phrase, sans changer un mot | panel-jarvis-lab.jsx |
+| `Overview`, `route(host, edges)` | Vue d'ensemble ; tracé des liaisons mesuré sur les pièces, avec le moins de croisements possible | panel-jarvis-lab.jsx |
+| `Flow`, `Hours`, `Tables`, `writersOf()` | Trajet, horaires (crons UTC à l'heure de l'appareil), tables ; qui écrit une table, d'après `dependencies.yaml` | panel-jarvis-lab.jsx |
+| `healthOf(rows, now)` | État et comptes des collectes, tirés de `santeView.boardModel` et `TILE_NAMES` | panel-jarvis-lab.jsx |
+| `find(query)`, `searchable(text, tab)`, `shownIn(path, text)`, `useFound(query, turn)`, `Results`, `useMarks()` | Recherche plein texte ; le texte cherché est celui qu'on lit, titres en clair compris ; ce qu'un schéma montre, tiré de son YAML ; mots surlignés par l'API CSS Highlight | panel-jarvis-lab.jsx |
+| `cutAt(total, wanted)` | Où couper une liste : quarante lignes (décisions, tables) ou six résultats par rayon, jamais pour une seule ligne de plus. La suite vient par `UI.Rest` | panel-jarvis-lab.jsx |
+| `PanelJarvisLab.guides`, `PanelJarvisLab.part(name, title)` | Les guides que Santé peut ouvrir ; une partie de l'un d'eux en HTML filtré, que Santé écrit dans sa fiche | panel-jarvis-lab.jsx |
 
-## Back — sources de données
+Tests : `node tests/test_jarvis_lab.mjs` (mise en page des décisions et des fiches, sur le vrai journal compris, rythme d'un onglet et texte de la recherche).
 
-| Source | Type | Volumétrie |
-|--------|------|------------|
-| [jarvis/spec.json](jarvis/spec.json) | Fichier JSON statique servi par GitHub Pages / dev server | 28 onglets en 6 groupes, `phases: []` (au 2026-11-24) |
-| [docs/specs/index.json](index.json) | Sommaire des specs | 33 entrées dont 5 `archived` (jarvis, recos, challenges, opps, music) |
-| `docs/specs/tab-<slug>.md` | Corps des specs | 28 specs actives ; les 5 archivées vivent dans `docs/specs/_archive/` |
-| `docs/architecture/*.yaml` | `layers.yaml`, `pipelines.yaml`, `dependencies.yaml`, `flows/*.yaml` | Chargés à la demande par vue |
-| Cache navigateur | `__jarvisLabSpecCache`, `__jlSpecsIndexCache`, `__jlSpecsMdCache` module-level | Invalidé au reload (le bouton Rafraîchir ne vide que le catalogue) |
+## Back : sources de données
+Aucune table lue par l'onglet : `data.pipeline_health` est déjà chargée au démarrage. Le reste vient de fichiers servis avec le site.
 
-**Aucune table Supabase**. Aucun appel API externe. Le panel est read-only.
+| Fichier | Sert à |
+|--------|--------|
+| `docs/specs/tab-<slug>.md` | la fiche de chaque onglet (28) |
+| [docs/specs/index.json](index.json) | la date de révision des fiches |
+| [jarvis/spec.json](../../jarvis/spec.json) | la phrase de chaque onglet (`description`, recopiée de sa fiche) et son rythme (`frequency`) |
+| [docs/architecture/layers.yaml](../../docs/architecture/layers.yaml) | la vue d'ensemble |
+| [docs/architecture/pipelines.yaml](../../docs/architecture/pipelines.yaml) | les horaires, et la pause d'une collecte que le relevé ne connaît pas |
+| [docs/architecture/dependencies.yaml](../../docs/architecture/dependencies.yaml) | les tables, la partie « Tables et appels » d'une fiche, et l'auteur d'une table seulement lue dans un trajet |
+| `docs/architecture/flows/*.yaml` | les trajets (7 affichés) |
+| [docs/architecture/decisions.md](../../docs/architecture/decisions.md) | le journal des décisions |
+| douze documents de `docs/` | les guides (`GUIDES`) |
 
-Format spec.json (haut niveau) :
-```json
-{
-  "meta": { "version", "updated_at", "description" },
-  "phases": [],
-  "cockpit_tabs": {
-    "summary": "...",  // optionnel
-    "groups": [
-      {
-        "id", "label",
-        "tabs": [
-          { "id", "label", "icon", "description", "panel_file", "data_sources", "frequency", "update_details" }
-        ]
-      }
-    ]
-  }
-}
-```
+Lecture à la demande, un fichier par page, en `cache: "no-cache"` : le serveur dit à chaque fois s'il a changé, et la copie du navigateur sert sans réseau. La première recherche lit les 51 documents.
 
-## Back — pipelines qui alimentent
-- **Aucun pipeline automatique**. Le fichier `jarvis/spec.json` est **édité à la main** (par l'utilisateur ou par Claude Code lors des refactors) ; son `meta.description` le dit.
-- **Validation et synchro en CI** : `.github/workflows/validate-spec.yml` lance `scripts/validate_spec.py` sur tout push ou PR modifiant `jarvis/spec.json`, `docs/specs/index.json`, `cockpit/nav.js` ou le script (et, en push, son `.yml`). Le script vérifie :
-  - Métadonnées (`version`, `updated_at` ISO)
-  - `phases` présent et de type liste (vide depuis le 2026-11-24 ; les contrôles de phases et de features ne portent donc plus sur rien)
-  - `cockpit_tabs.groups[]` (si présent) : ids uniques, 6 champs requis par onglet (`id, label, description, data_sources, frequency, panel_file`), `frequency` ∈ enum, `data_sources` non vide
-  - Synchro des onglets (depuis le 2026-11-24) : les ids de `cockpit/nav.js`, les `dom_id` des entrées actives de `docs/specs/index.json` et les ids de `cockpit_tabs` forment le même ensemble. Sinon le script échoue en listant chaque écart et la correction attendue (archiver l'entrée, l'ajouter, sortir l'onglet du catalogue)
-- **Pipelines backend** : aucun ne touche `spec.json`.
+## Back : pipelines qui alimentent
+- Aucun. Les fichiers sont écrits à la main ; la CI vérifie leur accord (`validate-spec.yml` pour le catalogue des onglets, `validate-arch.yml` pour l'architecture, `lint-specs.yml` pour le vocabulaire des fiches).
 
 ## Appels externes
-- `fetch("./jarvis/spec.json", { cache: "no-store" })`, `fetch("./docs/specs/index.json")`, `fetch("./docs/specs/tab-<slug>.md")`, `fetch("./docs/architecture/<fichier>.yaml")` : chacun mis en cache module.
-- Aucune écriture. Aucun endpoint Supabase. Aucune télémétrie.
+- Aucun en dehors des fichiers du site. Les liens vers l'extérieur contenus dans un document s'ouvrent dans un nouvel onglet.
+- Aucune écriture. Télémétrie : `link_clicked` par la délégation globale, rien de propre à l'onglet.
 
 ## Dépendances
-- **Onglets in** : sidebar group "Coulisses" uniquement.
-- **Onglets out** : le catalogue cockpit (bouton « Ouvrir ↗ ») et le lecteur de specs (« Ouvrir l'onglet → ») appellent `onNavigate`, permettant de sauter vers n'importe quel onglet listé. Un id qui n'est plus dans la sidebar ramène au Brief.
-- **Pipelines** : aucun requis.
-- **Variables d'env / secrets** : aucun — 100% client-side.
-- **Fichiers dépendances** : [jarvis/spec.json](jarvis/spec.json) (obligatoire) ; [scripts/validate_spec.py](scripts/validate_spec.py) + workflow CI (pour garantir l'intégrité).
+- **Onglets** : tous peuvent être ouverts d'ici ; Santé dans les deux sens. Forme y ouvre le mode d'emploi d'une source arrêtée.
+- **Bibliothèques** : `marked`, `DOMPurify`, `js-yaml`. Sans les deux premières, un document s'affiche en texte brut ; sans la troisième, un schéma dit pourquoi il ne s'ouvre pas.
+- **Variables d'env / secrets** : aucune.
 
 ## États & edge cases
-- **Loading** : `{!spec}` → `<div class="jl-loading">Chargement de spec.json…</div>`.
-- **Erreur fetch** (404, JSON invalide, CORS, etc.) : `setErr(e)` + log `[jarvis-lab] spec load failed` → `<div class="jl-error">Impossible de charger spec.json — vérifie que le fichier existe et que le serveur est en cours d'exécution.</div>`.
-- **`cockpit_tabs` absent** : la section catalogue ne rend rien (`return null` dans `JLCockpitSpecs`).
-- **Entrée de catalogue incomplète** : une carte sans `data_sources` s'affiche sans sources plutôt que de lever une erreur.
-- **Spec archivée** : une entrée `status: "archived"` de l'index est filtrée avant tout rendu ; un focus demandé sur son slug (clic sur une carte du catalogue) ne trouve rien et le lecteur reste sur « Aucune spec sélectionnée ».
-- **Unmount pendant fetch** : `cancelled = true` garde bloque le `setSpec` / `setErr`.
-- **`meta.updated_at` absent** : header affiche "Dernière MAJ : —".
-- **Pas d'auth requise** : `spec.json` est livré avec le build GitHub Pages, accessible sans session.
+- **Fichier absent (404), mal écrit ou non lu** : la page le dit, avec le nom du fichier et la ligne fautive si le YAML la donne. La liste et les autres pages marchent.
+- **Sommaire des dates ou catalogue absent** : ni « à revoir » ni phrase dans la liste, pas de rythme sur la fiche ; tout le reste s'affiche.
+- **Relecture incomplète** : un message le dit, l'ancien texte reste.
+- **Recherche sans résultat** : dite comme telle. Les documents qui n'ont pas pu être lus sont comptés à part.
+- **Contrôle de santé arrêté** : ce qui allait bien redevient neutre sur les schémas et le compte dit « état inconnu » ; une panne déjà connue reste teintée. Même mot quand la plupart des collectes n'ont pas pu être mesurées.
+- **Collecte absente du relevé** (ajoutée au catalogue depuis le dernier contrôle) : « pas dans le relevé », sans lien vers Santé.
+- **Page demandée inconnue** : ignorée, l'onglet s'ouvre normalement. Une décision absente du journal le dit et mène à la liste.
+- **Navigateur sans surlignage** : la page s'ouvre en haut, sans mots marqués.
 
 ## Limitations connues / TODO
-- [x] ~~**Duplication spec.json ↔ docs/specs/**~~ → **contrôlée (2026-11-24)** : `scripts/validate_spec.py` fait échouer la CI `validate-spec` dès que les ids de `cockpit/nav.js`, les `dom_id` des entrées actives de `docs/specs/index.json` et les ids de `jarvis/spec.json::cockpit_tabs` divergent. La synchro reste manuelle : les scripts `scripts/sync_specs.py` et `scripts/spec_drift_check.py` annoncés le 2026-04-24, et le mode `--strict`, n'ont jamais été versionnés.
-- [x] ~~**Spec.json édité à la main**~~ → **sans objet pour la roadmap (2026-11-24)** : la détection de dérive des features (`implementation.files[]`, features *stalled*) portait sur `phases`, désormais vide. Le catalogue reste édité à la main, par design.
-- [x] ~~**`cockpit_tabs` tabs non cliquables**~~ → **fixé (2026-04-24)** : `JLCockpitTabCard` est cliquable (`onNavigate(tab.id)`). `PanelJarvisLab` accepte le prop `onNavigate` (cascade via `JLCockpitSpecs`). Focus-visible + hover lift côté CSS.
-- [x] ~~**Pas de refresh manuel**~~ → **fixé (2026-04-24)** : bouton "Rafraîchir" dans le header (`.jl-refresh-btn`). Vide `__jarvisLabSpecCache` + refetch + update state. Disabled pendant le fetch, label switch vers "Rechargement…".
-- [x] ~~**Drawer nav "back"**, **filtres non persistés**, **aria-live absent sur le drawer**, **télémétrie des `key_decisions`**, **`scope` binaire perso/pro des features**~~ → **sans objet (2026-11-24)** : la roadmap, ses filtres et son tiroir sont retirés (ADR-57).
-- [ ] **Pas de recherche / tri** dans le catalogue cockpit : 28 cards, pas de filtre par `frequency` ni par `data_source`.
-- [ ] **Cache module-level non invalidable** : `__jarvisLabSpecCache` n'est pas exposé sur `window` — impossible de le vider depuis la console sans reload.
-- [ ] **Pas de version check** : si `spec.meta.version` bouge, le panel charge mais ne signale rien.
+- [ ] **Listes à la main** : un nouveau guide s'ajoute à `GUIDES`, un nouveau trajet à `__ARCH_FLOW_SLUGS`.
+- [ ] **Synchro des catalogues** : `cockpit/nav.js`, `docs/specs/index.json` et `jarvis/spec.json` restent accordés à la main, sous contrôle de `scripts/validate_spec.py`.
+- [ ] **Dates de révision** : ce sont celles de `docs/specs/index.json`, pas celle écrite dans chaque fiche.
+- [ ] **Titres hors modèle** : une partie de fiche qui n'est pas dans `docs/specs/_template.md` garde son titre écrit ; un nouveau titre du modèle s'ajoute à `PARTS`, sinon le test échoue.
 
 ## Dernière MAJ
-2026-11-24 : le sous-titre de la Timeline n'affiche plus « 0 cron(s) toutes les 2 h ». `scripts/validate_spec.py` vérifie désormais la synchro des onglets entre `cockpit/nav.js`, `docs/specs/index.json` et `jarvis/spec.json`, et la CI `validate-spec` se déclenche aussi sur l'index et sur `nav.js` ; la limitation qui donnait cette synchro pour « fixée » le 2026-04-24 citait deux scripts jamais versionnés.
-2026-11-24 : **retrait de la roadmap du projet local (ADR-57).** La roadmap des phases de l'assistant local (chips P1-P7, résumé de phase, filtres statut × scope, grille de features, tiroir de détail) disparaît avec lui : `jarvis/spec.json` garde `phases: []` et le panel ne la lit plus. Le panel ne montre plus que le catalogue des onglets, l'architecture et les specs. Le lecteur de specs ignore les entrées `status: "archived"` de l'index (Jarvis, Recommandations, Challenges, Opportunités, Musique, archivées dans `docs/specs/_archive/`). La vue Flux ne propose plus que veille-ia, perso-strava, perso-withings et perso-steam ; les flows jarvis-rag, activity-briefs, perso-lastfm, tft et business-opps passent `status: archived`. Le panel est rangé dans le groupe Coulisses (il l'était déjà ; la spec le plaçait encore « après Jarvis » dans Personnel).
-2026-04-30 — hygiène CSS (round 2), fallbacks hex Obsidian-themed retirés des `var(--token, #fallback)` dans la section Architecture (timeline crons, vue Couches, vue Flux, vue Dépendances). Plus de risque qu'un fallback gris-foncé s'affiche en Dawn si une variable manquait. Seul `#8a74ff` (line 771, border-left "weekly" sur les tab-cards) reste hardcodé — orphelin sans équivalent dans le design system.
-2026-04-30 — hygiène CSS, hex hardcodés du palette `--jl-*` (lignes 7-17 et 433-443) remplacés par alias vers les tokens globaux (`--bg`, `--bg2`, `--bg3`, `--bd`, `--tx`, `--tx2`, `--tx3`, `--brand`, `--neutral`, `--alert`). Le panel respecte désormais Dawn / Obsidian / Atlas. Hex orphelin conservé : `#8a74ff` (line 771, indicateur catégoriel "weekly" — pas d'équivalent dans le design system).
-2026-04-24 — ajout section Architecture (4 vues : Couches / Flux / Timeline / Dépendances) lues depuis docs/architecture/*.yaml.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-24 — retrodoc initial basé sur HEAD `c456ac9`. Correctifs appliqués le même jour :
-- [scripts/sync_specs.py](scripts/sync_specs.py) — sync auto `docs/specs/index.json` ← `jarvis/spec.json::cockpit_tabs` (dry-run / --write / --strict).
-- [scripts/spec_drift_check.py](scripts/spec_drift_check.py) — détection dérives (files manquants, features stalled, spec obsolète).
-- [.github/workflows/validate-spec.yml](.github/workflows/validate-spec.yml) — nouvelles étapes CI (strict sync + warn drift).
-- [cockpit/panel-jarvis-lab.jsx](cockpit/panel-jarvis-lab.jsx) — `JLCockpitTabCard` cliquable (cascade `onNavigate`) + bouton "Rafraîchir" dans le header.
-- [cockpit/styles-jarvis-lab.css](cockpit/styles-jarvis-lab.css) — `.jl-refresh-btn`, `.jl-header-main`, reset button pour `.jl-tab-card`.
+2026-12-23 : **refonte (ADR-69).** Une liste et une page remplacent le catalogue en cartes, le bloc d'architecture et le lecteur empilés. Ajoutés : le journal des décisions, mises en parties et reliées entre elles, les guides et leurs commandes à copier, des titres en clair dans les fiches, la recherche dans tout le texte, les renvois entre documents et le retour à la page d'avant, les liens avec Santé, l'état réel des collectes sur les schémas, trois trajets qui n'étaient pas proposés (Chaîne, Médiathèque, Jeux suivis). Retirés : les cartes du catalogue, que les fiches disaient mieux, le classement par usage (travail ou perso), les étiquettes de droits et les compteurs de la vue des tables.
+
+Avant : voir l'historique git de ce fichier.

@@ -1,73 +1,75 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr" class="is-bare" data-app="mediatheque">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://unpkg.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org; frame-src 'none'; object-src 'none'; base-uri 'self';">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://mrmgptqpflzyavdfqwwv.supabase.co wss://mrmgptqpflzyavdfqwwv.supabase.co https://cdn.jsdelivr.net https://graphql.anilist.co https://api.themoviedb.org; img-src 'self' data: https://*.steamstatic.com https://media.steampowered.com https://cdn.akamai.steamstatic.com https://s4.anilist.co https://image.tmdb.org; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self';">
 <title>Médiathèque</title>
-<!-- Favicon en ligne (même procédé qu'index.html) : sans lui, le navigateur
-     demandait /favicon.ico et recevait un 404. Le triangle de l'icône d'écran
-     d'accueil, sur le fond du thème clair. -->
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><rect width='24' height='24' rx='5' fill='%23F5EFE4'/><path d='M9.5 7.5 L16.5 12 L9.5 16.5 Z' fill='%23C2410C' stroke='%23C2410C' stroke-width='1.6' stroke-linejoin='round'/></svg>">
+<link rel="icon" type="image/svg+xml" href="assets/icon-mediatheque.svg">
 <link rel="manifest" href="manifest-mediatheque.json">
 <link rel="apple-touch-icon" href="assets/icon-mediatheque-180.png">
-<meta name="theme-color" content="#F5EFE4">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#7db6ac">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1b4740">
+<meta name="color-scheme" content="light dark">
+<!-- Bloquant et avant les feuilles de style : le thème est posé avant le premier affichage -->
+<script src="cockpit/lib/theme.js?v=99942701"></script>
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Médiathèque">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="cockpit/styles.css?v=36">
-<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=10">
-<link rel="stylesheet" href="cockpit/styles-mobile.css?v=6">
-<!-- viewport-fit=cover + barre d'état translucide : la page s'étend sous
-     l'heure et la batterie. Sans cette marge, le titre passait dessous.
-     Vaut 0 hors iPhone installé. -->
-<style>#root{padding-top:env(safe-area-inset-top,0px)}</style>
+<!-- Écrans de lancement de l'iPhone Duo (fermé, ouvert) : un aplat de la couleur
+     du fond, sinon l'application s'ouvre sur 1,5 s de blanc. Lus une seule fois,
+     quand on ajoute l'icône à l'écran d'accueil. Pas de device-height dans les
+     conditions : ignoré par iOS 27. -->
+<link rel="apple-touch-startup-image" href="assets/lancement-ferme-jour.png">
+<link rel="apple-touch-startup-image" href="assets/lancement-ouvert-jour.png">
+<link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark)" href="assets/lancement-ferme-nuit.png">
+<link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark)" href="assets/lancement-ouvert-nuit.png">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/b612-400.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/b612-700.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/fonts/archivo-600.woff2">
+<link rel="stylesheet" href="cockpit/tokens.css?v=87adbff8">
+<link rel="stylesheet" href="cockpit/ui.css?v=5c11821a">
+<link rel="stylesheet" href="cockpit/shell.css?v=e6ae828a">
+<link rel="stylesheet" href="cockpit/styles-mediatheque.css?v=340f720f">
 </head>
 <body>
 <div id="root"></div>
+<!-- Écran d'attente : dans la page, donc affiché avant le premier script.
+     Retiré par le script de démarrage quand l'application est montée. -->
+<div id="mdt-loader" class="boot" role="status"><div class="boot-box"><span class="boot-mark" aria-hidden="true"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:4"></i><i style="--n:5"></i><i style="--n:6"></i><i style="--n:7"></i></span><p>Chargement de la médiathèque</p></div></div>
 
 <!-- Libs externes : memes URLs et memes SRI que index.html -->
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" crossorigin="anonymous"></script>
-<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<!-- Babel et son compilateur d'avance : lus par cockpit/lib/jsx-loader.js quand il reste du JSX à compiler -->
+<script type="text/plain" id="babel-lib" src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script type="text/plain" id="jsx-worker" src="cockpit/lib/jsx-worker.js?v=f9e11e54"></script>
+<script src="cockpit/lib/jsx-loader.js?v=81978aee"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js" integrity="sha384-l8ah+VgaWtk1mvOe9VC+OirC6qHFF4yH7l7mKRidV9MSti3E9F463bMp6ZVN4kuC" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.3/dist/purify.min.js" integrity="sha384-osZDKVu4ipZP703HmPOhWdyBajcFyjX2Psjk//TG1Rc0AdwEtuToaylrmcK3LdAl" crossorigin="anonymous"></script>
 
-<!-- nav.js AVANT data-loader.js : ce dernier lit window.COCKPIT_NAV (data-loader.js:1167) -->
-<script src="cockpit/nav.js?v=4"></script>
-<script src="cockpit/themes.js?v=2"></script>
+<!-- nav.js avant data-loader.js, qui lit window.COCKPIT_NAV -->
+<script src="cockpit/nav.js?v=343279ec"></script>
+<script src="cockpit/lib/supabase.js?v=575d0161"></script>
+<script src="cockpit/lib/mobile-view.js?v=b64a7470"></script>
+<script src="cockpit/lib/telemetry.js?v=d50fef34"></script>
+<script src="cockpit/lib/auth.js?v=c32ad0c1"></script>
+<script src="cockpit/lib/dialog.js?v=18e6a998"></script>
+<script src="cockpit/lib/data-loader.js?v=7709c426"></script>
+<script src="cockpit/lib/anilist.js?v=27bf6387"></script>
+<script src="cockpit/lib/tmdb.js?v=fc7549ef"></script>
+<script src="cockpit/lib/mediatheque-view.js?v=803fd35e"></script>
 
-<script src="cockpit/lib/supabase.js?v=2"></script>
-<script src="cockpit/lib/mobile-view.js?v=1"></script>
-<script src="cockpit/lib/telemetry.js?v=2"></script>
-<script src="cockpit/lib/auth.js?v=3"></script>
-<script src="cockpit/lib/dialog.js?v=2"></script>
-<script src="cockpit/lib/data-loader.js?v=47"></script>
-<script src="cockpit/lib/anilist.js?v=3"></script>
-<script src="cockpit/lib/tmdb.js?v=2"></script>
-<script src="cockpit/lib/mediatheque-view.js?v=4"></script>
-
-<!-- Formes de repli (le fetch Tier 2 les ecrase) -->
-<script src="cockpit/data-mediatheque.js?v=1"></script>
-<script src="cockpit/data-profile.js?v=4"></script>
-
-<!-- Les DEUX seuls scripts que Babel doit transpiler. 71 ko contre 859 pour
+<!-- Les trois seuls fichiers compilés de cette page, contre une trentaine pour
      index.html : c'est toute la justification de cette page. Ne rien ajouter
      ici sans mesurer. -->
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/icons.jsx?v=4"></script>
-<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-mediatheque.jsx?v=14"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/icons.jsx?v=1d297034"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/ui.jsx?v=4299bcad"></script>
+<script type="text/babel" data-presets="react" data-plugins="" src="cockpit/panel-mediatheque.jsx?v=468ffa39"></script>
 
-<script src="cockpit/lib/boot-mediatheque.js?v=5"></script>
+<script src="cockpit/lib/boot-mediatheque.js?v=ca0f7dd4"></script>
 
-<script>
-  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    });
-  }
-</script>
+<!-- Service worker et nouvelles versions -->
+<script src="cockpit/lib/version.js?v=d0c76839"></script>
 </body>
 </html>

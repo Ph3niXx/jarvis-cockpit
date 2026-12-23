@@ -27,6 +27,7 @@ permissions:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +36,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install requests google-genai
+        run: pip install requests "google-genai>=2.34,<4"
 
       - name: Extract Japanese vocabulary
         env:

@@ -4,147 +4,132 @@
     {
       "slug": "brief",
       "title": "Brief du jour",
-      "order": 1,
       "group": "Aujourd'hui",
       "dom_id": "brief",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "evening",
       "title": "Miroir du soir",
-      "order": 2,
       "group": "Aujourd'hui",
       "dom_id": "evening",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "review",
       "title": "Revue du jour",
-      "order": 3,
       "group": "Aujourd'hui",
       "dom_id": "review",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-04-26"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "top",
       "title": "Top du jour",
-      "order": 4,
       "group": "Aujourd'hui",
       "dom_id": "top",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "week",
       "title": "Ma semaine",
-      "order": 5,
       "group": "Aujourd'hui",
       "dom_id": "week",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "search",
       "title": "Recherche",
-      "order": 6,
       "group": "Aujourd'hui",
       "dom_id": "search",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "updates",
       "title": "Veille IA",
-      "order": 7,
       "group": "Veille",
       "dom_id": "updates",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "claude",
       "title": "Claude",
-      "order": 8,
       "group": "Veille",
       "dom_id": "claude",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "veille-outils",
       "title": "Veille outils",
-      "order": 9,
       "group": "Veille",
       "dom_id": "veille-outils",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "sport",
       "title": "Sport",
-      "order": 10,
       "group": "Veille",
       "dom_id": "sport",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "gaming-news",
-      "title": "Gaming (news)",
-      "order": 11,
+      "title": "Gaming",
       "group": "Veille",
       "dom_id": "gaming_news",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "anime",
-      "title": "Anime / Ciné / Séries",
-      "order": 12,
+      "title": "Anime et séries",
       "group": "Veille",
       "dom_id": "anime",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "news",
       "title": "Actualités",
-      "order": 13,
       "group": "Veille",
       "dom_id": "news",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-04-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "radar",
       "title": "Radar compétences",
-      "order": 14,
       "group": "Apprentissage",
       "dom_id": "radar",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "recos",
       "title": "Recommandations",
-      "order": 15,
       "group": "Apprentissage",
       "dom_id": "recos",
       "scope": "pro",
@@ -154,7 +139,6 @@
     {
       "slug": "challenges",
       "title": "Challenges",
-      "order": 16,
       "group": "Apprentissage",
       "dom_id": "challenges",
       "scope": "pro",
@@ -164,37 +148,33 @@
     {
       "slug": "wiki",
       "title": "Wiki IA",
-      "order": 17,
       "group": "Apprentissage",
       "dom_id": "wiki",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "signals",
       "title": "Signaux faibles",
-      "order": 18,
       "group": "Apprentissage",
       "dom_id": "signals",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "atlas",
       "title": "Atlas",
-      "order": 19,
       "group": "Apprentissage",
       "dom_id": "atlas",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "opps",
       "title": "Opportunités",
-      "order": 20,
       "group": "Business",
       "dom_id": "opps",
       "scope": "pro",
@@ -204,37 +184,33 @@
     {
       "slug": "ideas",
       "title": "Carnet d'idées",
-      "order": 21,
       "group": "Business",
       "dom_id": "ideas",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "jobs",
-      "title": "Jobs Radar",
-      "order": 22,
+      "title": "Jobs",
       "group": "Business",
       "dom_id": "jobs",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "creator",
-      "title": "Once Upon a Nerd",
-      "order": 23,
+      "title": "Chaîne",
       "group": "Business",
       "dom_id": "creator",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "jarvis",
       "title": "Jarvis",
-      "order": 24,
       "group": "Personnel",
       "dom_id": "jarvis",
       "scope": "mixte",
@@ -244,37 +220,33 @@
     {
       "slug": "jarvis-lab",
       "title": "Jarvis Lab",
-      "order": 25,
       "group": "Coulisses",
       "dom_id": "jarvis-lab",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "profile",
       "title": "Mon profil",
-      "order": 26,
       "group": "Personnel",
       "dom_id": "profile",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "perf",
       "title": "Forme",
-      "order": 27,
       "group": "Personnel",
       "dom_id": "perf",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "music",
       "title": "Musique",
-      "order": 28,
       "group": "Personnel",
       "dom_id": "music",
       "scope": "perso",
@@ -284,52 +256,47 @@
     {
       "slug": "gaming",
       "title": "Mes jeux",
-      "order": 29,
       "group": "Personnel",
       "dom_id": "gaming",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "mediatheque",
       "title": "Médiathèque",
-      "order": 30,
       "group": "Personnel",
       "dom_id": "mediatheque",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "stacks",
-      "title": "Stacks & Limits",
-      "order": 31,
+      "title": "Stacks et limites",
       "group": "Coulisses",
       "dom_id": "stacks",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "history",
       "title": "Historique",
-      "order": 32,
       "group": "Veille",
       "dom_id": "history",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     },
     {
       "slug": "sante",
       "title": "Santé",
-      "order": 33,
       "group": "Coulisses",
       "dom_id": "sante",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-11-24"
+      "last_updated": "2026-12-23"
     }
   ]
 }

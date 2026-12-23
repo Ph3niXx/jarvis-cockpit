@@ -1,66 +1,78 @@
 # Atlas
 
-> Porte d'entrée vers Atlas, l'app de révisions personnelle : un clic pour ouvrir la séance du jour, le parcours d'un sujet ou les progrès.
+> La porte vers l'application de révision : la séance du jour en un geste, et ses pages Parcours, Progrès et Profil.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Atlas est l'app de révisions de l'utilisateur (japonais, leasing auto, MILES, direction de programme…), hébergée à part avec sa propre connexion. Le cockpit étant le point d'entrée quotidien, l'onglet évite d'avoir à retrouver l'adresse d'Atlas : il le range avec le reste de l'apprentissage et y mène en un clic.
+Atlas est une application de révision à part, avec son propre domaine et sa propre connexion. Le cockpit étant le point d'entrée de la journée, l'onglet évite d'en chercher l'adresse et mène en un geste à la séance du jour. Il ne fait rien d'autre.
 
 ## Parcours utilisateur
-1. L'utilisateur clique "Atlas" dans la sidebar (groupe Apprentissage).
-2. Une carte rappelle ce qu'on trouve dans Atlas : flashcards, quiz, examens blancs et une séance du jour qui mêle les sujets actifs.
-3. Il clique "Ouvrir Atlas" : Atlas s'ouvre dans un nouvel onglet du navigateur, sur sa page d'accueil.
-4. Ou il va droit au but avec un des raccourcis : Séance du jour, Parcours ou Progrès.
-5. À la première visite, Atlas demande sa propre connexion (Google ou mot de passe), puis la mémorise.
-6. Si l'adresse d'Atlas manque dans son profil, la carte le dit et explique comment l'ajouter.
+1. À l'ouverture, une touche domine : « Ouvrir la séance du jour ».
+2. Un clic ouvre la séance dans un nouvel onglet, sans quitter le cockpit.
+3. À côté, « Autres pages » mène droit à Parcours, Progrès ou Profil, eux aussi dans un nouvel onglet.
+4. À la première visite, Atlas demande sa propre connexion, puis la garde.
+5. Si l'adresse d'Atlas manque dans le profil, l'écran le dit et explique comment la faire ajouter. Si c'est le profil qui n'a pas pu être lu, il propose de réessayer.
 
 ## Fonctionnalités
-- **Bouton Ouvrir Atlas** : ouvre Atlas dans un nouvel onglet, sans quitter le cockpit.
-- **Raccourcis** : trois liens mènent directement à la séance du jour, à la liste des parcours ou à la page Progrès d'Atlas.
-- **Rappel du contenu** : une phrase dit ce qu'Atlas propose et prévient qu'il a sa propre connexion, pour qu'un écran de connexion ne surprenne pas.
-- **Adresse privée** : l'adresse d'Atlas vient du profil de l'utilisateur, visible seulement une fois connecté ; si elle manque, la carte explique quoi ajouter.
+- **Séance du jour** : la touche principale ouvre directement la séance, qui mêle les sujets actifs.
+- **Parcours, Progrès, Profil** : les trois autres pages d'Atlas, sous leurs noms. Les étapes par sujet, la maîtrise par sujet, puis le rythme des séances et les sujets actifs dont elles se servent.
+- **Connexion annoncée** : l'en-tête dit qu'Atlas s'ouvre à part, pour qu'un écran de connexion ne surprenne pas.
+- **Adresse privée** : l'adresse vient du profil, visible seulement une fois connecté ; elle n'apparaît nulle part à l'écran.
 
-## Front — structure UI
-Fichier : [cockpit/panel-atlas.jsx](cockpit/panel-atlas.jsx). Monté par le router dans [app.jsx](cockpit/app.jsx) sur la route `"atlas"` (URL hash `#atlas`).
+## Front : structure UI
+Fichiers : [cockpit/panel-atlas.jsx](../../cockpit/panel-atlas.jsx) et, dans [cockpit/styles-signals.css](../../cockpit/styles-signals.css), les règles au préfixe `atlas-`. Route `"atlas"`.
 
-Réutilise les classes de l'écran vide de la Revue (`.review-empty`, `-eyebrow`, `-title`, `-body`) et les boutons `.btn--primary` / `.btn--ghost`. Ce sont des `<button>` qui appellent `window.open(…, "_blank", "noopener,noreferrer")`, pas des `<a target="_blank">` : le suivi global `link_clicked` enregistre l'URL des liens externes dans `usage_events`, et l'adresse d'Atlas n'a pas à s'y retrouver. Aucun `event_type`.
+Deux bandes (`Page` en `is-split`) :
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelAtlas()` | Carte + bouton + raccourcis vers Atlas, ou carte « adresse introuvable » | `cockpit/panel-atlas.jsx` |
-| `atlasBaseUrl()` | Lit `PROFILE_DATA._values.atlas_url`, n'accepte qu'une origine `https:` | `cockpit/panel-atlas.jsx` |
-| `openAtlas()` | Ouvre Atlas (ou un de ses écrans) dans un nouvel onglet, sans referrer | `cockpit/panel-atlas.jsx` |
+| Bande | Matière | Contenu |
+|---|---|---|
+| gauche | tôle | `Head`, puis la séance du jour : un `Btn` plein en grande touche (`.atlas-session`), noire le jour, claire la nuit |
+| droite | fiche | « Autres pages » : une `List` de trois `Row` (`.atlas-doors`) |
 
-## Back — sources de données
+- Dès 800 px de zone utile, côte à côte ; sur le Duo ouvert couché, la séparation tombe sur le pli.
+- En dessous, l'une sous l'autre. De 540 à 800 px (Duo fermé couché, ou ouvert debout), les trois accès tiennent sur une ligne et restent dans le premier écran.
+
+Ce sont des boutons qui appellent `window.open(…, "_blank", "noopener,noreferrer")`, pas des liens : le suivi global `link_clicked` enregistre l'URL des liens externes dans `usage_events`, et l'adresse d'Atlas n'a pas à s'y retrouver. Aucun événement de télémétrie.
+
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelAtlas({ data })` | La touche de la séance et les trois accès, ou l'écran qui dit pourquoi ils manquent | panel-atlas.jsx |
+| `isUnread(data)` | Vrai quand le profil n'a pas été lu, seul ou avec tout le démarrage : l'adresse n'est alors pas dite absente | panel-atlas.jsx |
+| `atlasOrigin()` | Lit `atlas_url` dans le profil et n'en garde que l'origine, en https seulement | panel-atlas.jsx |
+| `DOORS` | Les trois autres pages : `#/subjects`, `#/progress`, `#/profile` ; la séance est à `#/` | panel-atlas.jsx |
+
+## Back : sources de données
 | Table | Clé | Rôle |
 |-------|-----|------|
-| `user_profile` | `atlas_url` | Adresse d'Atlas (origine https). Chargée en Tier 1 avec le reste du profil, RLS `authenticated` : invisible sans connexion. Masquée de l'onglet Profil et de son payload Claude via `PROFILE_HIDDEN_KEYS`. |
+| `user_profile` | `atlas_url` | Adresse d'Atlas (origine https). Chargée au démarrage avec le reste du profil, RLS `authenticated` : invisible sans connexion. Masquée de l'onglet Profil et de son export par la liste `HIDDEN` de `panel-profile.jsx`. |
 
-Pas de Tier 2 : `loadPanel("atlas")` retourne `null`.
+**Pourquoi pas dans le code** : le dépôt est public, Atlas ne l'est pas. Un test vérifie qu'aucune adresse n'entre dans le panel ni dans cette spec ([tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tools.mjs)).
 
-**Pourquoi pas dans le code** : le dépôt est public, Atlas ne l'est pas. Garder son adresse dans le profil évite de la publier.
-
-## Back — pipelines qui alimentent
-- Daily pipeline → aucun
+## Back : pipelines qui alimentent
+Aucun.
 
 ## Appels externes
-Aucun appel : un nouvel onglet vers l'adresse lue dans `user_profile.atlas_url` (Atlas est une app séparée, Vercel + Supabase, dépôt privé). Pas d'iframe : la CSP du cockpit interdit `frame-src`, et Atlas refuse d'être encadré (`X-Frame-Options: DENY`).
+Aucun appel : un nouvel onglet vers l'adresse du profil. Pas d'iframe : la CSP du cockpit interdit `frame-src`, et Atlas refuse d'être encadré (`X-Frame-Options: DENY`).
 
 ## Dépendances
 - Onglets : aucun
 - Pipelines : aucun
-- Variables d'env / secrets : aucun (l'adresse est une donnée du profil, pas un secret d'Actions)
+- Variables d'env / secrets : aucun (l'adresse est une donnée du profil)
 
 ## États & edge cases
-Pas d'état de chargement : le profil est déjà chargé au boot. Clé `atlas_url` absente ou adresse qui n'est pas en https : carte « Adresse d'Atlas introuvable » qui explique quoi ajouter. Si Atlas est indisponible, c'est le nouvel onglet qui le montre, pas le cockpit.
+- **Pas de chargement** : le profil est déjà là au démarrage. Si la base tombe ensuite, tout marche encore.
+- **Profil pas lu au démarrage**, même quand c'est toute la base qui n'a pas répondu : l'onglet garde son propre écran, « Ton profil n'a pas pu être lu », avec « Réessayer », qui recharge la page. L'adresse y est peut-être : l'écran ne demande pas de l'ajouter.
+- **Adresse absente, mal écrite ou sans https** : « Adresse d'Atlas introuvable ». L'écran propose de demander à Claude de l'ajouter, puis « Recharger ».
+- **Atlas indisponible** : c'est le nouvel onglet qui le montre, pas le cockpit.
 
 ## Limitations connues / TODO
-- [ ] Afficher la série et l'objectif du jour d'Atlas dans la carte demanderait une API Atlas ouverte au cockpit (CORS + jeton) : pas fait, volontairement.
+- [ ] Afficher ici la série et l'objectif du jour demanderait une API d'Atlas ouverte au cockpit : pas fait, volontairement.
+- [ ] Les quatre adresses suivent le routeur d'Atlas : une page renommée là-bas casse son accès ici.
 
 ## Dernière MAJ
-2026-11-24 : retrait des renvois à l'assistant local et à l'analyse hebdo, supprimés (ADR-57, ADR-58) : la comparaison avec `jarvis_tunnel_url` et les lignes « Weekly pipeline » / « Jarvis (local) ». L'onglet ne change pas.
+2026-12-23 : **refonte (ADR-69).** La séance du jour devient la touche principale, sur la tôle ; les autres pages passent sur une fiche à côté. « Ouvrir Atlas » disparaît : sans dièse, Atlas ouvre déjà la séance du jour, les deux boutons menaient au même endroit. « Profil » prend sa place. Un profil qui n'a pas pu être lu ne se fait plus passer pour une adresse absente. Plus de style en ligne ni de classes empruntées à la Revue.
 
-2026-10-05 — adresse d'Atlas déplacée du code vers `user_profile.atlas_url`
+2026-10-05 : adresse d'Atlas déplacée du code vers le profil.

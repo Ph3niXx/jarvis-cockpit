@@ -1,100 +1,59 @@
-# Gaming (news)
+# Gaming
 
-> Feed éditorial actualités gaming : sorties, à venir, e-sport, industrie. Même composant que Veille IA/Sport, corpus dédié `GAMING_DATA`.
+> L'actualité des jeux vidéo : les sujets du moment, puis tout le reste par rubrique.
 
 ## Scope
 perso
 
 ## Finalité fonctionnelle
-Prolongement gaming du système de feed unifié. Actualités jeux vidéo fetchées via RSS sur des sources spécialisées (JeuxVideo.com, Gamekult, IGN, Eurogamer, PC Gamer, Dexerto, GamesIndustry.biz, etc.). Partage `PanelVeille` avec toutes les routes Veille — voir [tab-updates.md](tab-updates.md) pour la mécanique, [tab-sport.md](tab-sport.md) pour le pattern "panel sans acteurs suivis + catégories".
+Savoir de quoi parle la presse du jeu vidéo aujourd'hui, en français et en anglais, sans ouvrir neuf sites. L'onglet partage tout avec [Veille IA](tab-updates.md) (liste, fiche, lecture, filtres, clavier) ; cette page ne décrit que ses différences. Les jeux joués et suivis sont dans [Mes jeux](tab-gaming.md).
 
 ## Parcours utilisateur
-Identique à Sport (loader, hero, feed filtrable, actions par article) avec :
-- Filtre principal par **Rubrique** : Sorties récentes / À venir / E-sport / Industrie.
-- Filtre secondaire par **Format** : Critique / Patch / Trailer / Interview / Rumeur / Deal / Sortie / Annonce / Actu, détecté automatiquement depuis le titre.
-- Pas de section "Acteurs suivis" — les sources sont fondues dans la pastille de chaque item.
-- Pas de section "Cas prod" — l'onglet gaming n'a pas de grille de cas prod.
+1. Ouvre « Gaming » depuis la navigation. La phrase sous le titre compte les sujets repris par plusieurs sources depuis hier.
+2. Lit « À lire d'abord » : jusqu'à neuf sujets et leurs sources, de préférence en français, avec un extrait de chacun sur grand écran.
+3. Choisit une rubrique (jeux, à venir, industrie, e-sport, divers), les bandes-annonces ou les critiques pour resserrer la liste.
+4. Ouvre un article ; « Aussi traité par » donne la version des autres sites.
 
 ## Fonctionnalités
-Identiques à Sport (hero + tendances + feed filtrable), plus les spécificités gaming :
-- **Filtre Rubrique** : un bandeau de pills (Sorties récentes / À venir / E-sport / Industrie) pour cibler un type de contenu d'un clic.
-- **Filtre Format** : un deuxième bandeau (Critique / Patch / Trailer / Rumeur / Deal / Sortie / Annonce / Actu) déduit automatiquement du titre.
-- **Regroupement E-sport L'Équipe** : les sous-marques L'Équipe orientées gaming sont fusionnées sous un seul acteur « L'Équipe E-sport ».
-- **Tableau de bord rubrique** : quatre indicateurs en tête de page — articles sur 24h, articles sur 7j, rubrique la plus active cette semaine, nombre de sources distinctes.
-- **Couleurs de marque curées** : JeuxVideo.com, Gamekult, ActuGaming, IGN, Eurogamer, PC Gamer, GamesIndustry.biz, Dexerto et L'Équipe E-sport gardent leur couleur brand dans les pastilles ; les autres sources sont coloriées automatiquement.
-- **Tendances par rubrique** : chaque rubrique est remontée en carte de tendance selon son volume de la semaine, pour voir si l'industrie supplante les sorties.
+- **À lire d'abord** : les sujets des deux derniers jours que le plus de sites ont repris depuis hier, avec la liste de ces sites.
+- **Rubriques** : jeux, à venir, industrie, e-sport et divers, toujours dans cet ordre. « Jeux » réunit les tests, les sorties et tout ce qui n'entre pas ailleurs. « E-sport » ne garde que les compétitions : le reste des articles de Dexerto, qui y arrivent presque tous, rejoint les jeux, l'industrie ou, s'il ne parle pas de jeux, « Divers ».
+- **Bandes-annonces et critiques** : les deux formats qu'un titre annonce sans ambiguïté se filtrent à côté des rubriques.
 
-## Front — structure UI
-Fichier : [cockpit/panel-veille.jsx](cockpit/panel-veille.jsx) (partagé). Props distinctives :
-```jsx
-<PanelVeille
-  corpus="GAMING_DATA"
-  title="Gaming"
-  showActors={false}
-  categoryLabel="Rubrique"
-  typeLabel="Format"
-  prodSection={null}
-/>
-```
-Les pills "Rubrique" viennent désormais de `GAMING_DATA.categories` (populé par le loader). Color-map `GAMING_CATEGORY_COLORS` gardé côté loader pour les 4 rubriques connues (`releases #3a2a1a`, `upcoming #006fcd`, `esport #d13639`, `industry #555`).
-Route id = `"gaming_news"`, URL hash `#gaming_news`. **Panel Tier 2**.
+## Front : structure UI
+Composant partagé : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx), structure dans [tab-updates.md](tab-updates.md). Route `gaming_news`, `corpus="GAMING_DATA"`. Dans `TABS` : `kinds` (bandes-annonces et critiques, `KINDS`), l'ordre des rubriques (`order`) et `sort: sortGaming`. Sans `showCat`, la rubrique n'est pas écrite sur la ligne ; l'article ouvert la donne.
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelVeille(...)` | Composant partagé — voir [tab-updates.md](tab-updates.md) | [panel-veille.jsx:175](cockpit/panel-veille.jsx:175) |
-| `T2.gaming_news()` | `GET gaming_articles?order=date_published.desc.nullslast,date_fetched.desc&limit=200` mémoïsé sous `gaming_articles` | [data-loader.js:1243](cockpit/lib/data-loader.js:1243) |
-| `transformGamingFeed(articles)` | Mappe article → shape feed (id, actor normalisé, category, type inféré, date_h, title, summary ≤260, tags, unread, url) | [data-loader.js:2690](cockpit/lib/data-loader.js:2690) |
-| `normalizeGamingSource(src)` | Regroupe "L'Equipe/L'Équipe" sous "L'Équipe E-sport" | [data-loader.js:2673-2677](cockpit/lib/data-loader.js:2673) |
-| `guessGamingType(title)` | Regex FR+EN sur le titre → 8 types possibles | [data-loader.js:2678-2689](cockpit/lib/data-loader.js:2678) |
-| `loadPanel("gaming_news")` case | Appelle `T2.gaming_news()`, remplace feed en toutes circonstances puis enrichit headline + actors + trends si articles.length>0 | [data-loader.js:3771-3857](cockpit/lib/data-loader.js:3771) |
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `sortGaming(cat, source, said)` | Remet à sa place un article rangé en e-sport d'après sa source seule | panel-veille.jsx |
+| `T2.gaming_news()`, `GAMING_DATA.categories` | Lecture, noms des rubriques (`releases` se dit « Jeux ») | lib/data-loader.js |
+| `FEEDS.gaming_news`, `buildFeed(articles, { source, rest })` | Forme commune du fil ; un article sans rubrique rejoint `releases` | lib/data-loader.js |
 
-## Back — sources de données
-
+## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `gaming_articles` | `id, title, summary, source, category, url, date_published, fetch_date` | 200 lignes max |
+| `gaming_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : environ trois jours |
 
-Table dédiée, schéma aligné sur `sport_articles`.
-
-## Back — pipelines qui alimentent
-- **Gaming sync** ([pipelines/gaming_sync.py](pipelines/gaming_sync.py)) — GitHub Actions cron `45 6 * * *` (quotidien 6h45 UTC) via [gaming-sync.yml](.github/workflows/gaming-sync.yml) :
-  - Fetch RSS des sources gaming spécialisées
-  - Classification par `category` côté pipeline (releases / upcoming / esport / industry selon le feed ou heuristique)
-  - Déduplication par `url` via `on_conflict=url`
-  - Upsert dans `gaming_articles`
-- **Aucune interaction** avec les autres pipelines.
+## Back : pipelines qui alimentent
+- **Gaming sync** ([pipelines/gaming_sync.py](../../pipelines/gaming_sync.py), cron `45 6 * * *` UTC, [gaming-sync.yml](../../.github/workflows/gaming-sync.yml)) : neuf flux français et anglais, quinze articles au plus par flux. La rubrique est devinée par mots-clés dans le titre et le résumé, sinon celle du flux.
 
 ## Appels externes
-- **Supabase REST** : `T2.gaming_news()` via `q("gaming_articles", ...)`. Mémoïsé sous la clé `gaming_articles`.
-- **localStorage** : `read-articles`, `veille-read-state` (cross-corpus).
-- **`window.open(url, "_blank")`** : ouverture article.
+Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé `read-articles`.
 
 ## Dépendances
-- **Onglets frères** : `PanelVeille` partagé avec `updates`, `sport`, `anime`, `news`.
-- **Pipelines** : `gaming-sync.yml` obligatoire (sinon table vide).
-- **Variables d'env / secrets** : `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` (côté pipeline uniquement).
+- **Onglets liés** : les cinq autres onglets d'actualités, par le composant partagé.
+- **Variables d'env / secrets** : côté pipeline seulement, voir [secrets.md](../secrets.md).
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` Tier 2.
-- **Empty corpus** : OK depuis le fix `208774d` — feed replacé par `[]`, pas de fake stale.
-- **Article sans `category`** : fallback `"releases"` dans `transformGamingFeed` ([data-loader.js:2698](cockpit/lib/data-loader.js:2698)).
-- **Article sans `source`** : `normalizeGamingSource` retourne `"—"`, acteur `—` avec couleur `#555` par défaut.
-- **`guessGamingType` titre étranger** : regex FR+EN couvre `review` et `critique`, mais un titre purement JP ou DE tombe sur `Actu`.
-- **Corpus introuvable** : `"Corpus GAMING_DATA introuvable."` si `cockpit/data-gaming.js` pas chargé.
+- **Quelques jours chargés seulement** : deux périodes, « 1 jour » et « Tout », et rien n'est comparé au rythme habituel.
+- Le reste comme dans [tab-updates.md](tab-updates.md).
 
 ## Limitations connues / TODO
-- [x] ~~Palette acteurs encore manuelle~~ → **fixé** : 9 sources gardent leur couleur brand, le reste via `nameHashColor` (partagé avec Veille IA + Sport). Plus de gris `#555` monotone.
-- [x] ~~Catégories hardcoded côté route~~ → **auto-détectées** depuis le corpus. `GAMING_CATEGORY_COLORS` vit côté loader, la liste se remplit dynamiquement depuis `article.category`. `app.jsx` ne passe plus `categories={...}`.
-- [x] ~~Pas de "Sorties à venir" en table~~ → **décision logique** : on garde `prodSection={null}`. Les dates de sortie gaming sont trop fuzzy ("Summer 2025", "Q3 2026", "TBD") pour alimenter un `ProdTable` utile. Le filtre rubrique "À venir" fait le job.
-- [ ] **`guessGamingType`** : pas de type "E-sport" explicite (seulement via la catégorie). Un titre "G2 gagne les worlds" tombe sur `Actu` faute de mot-clé.
-- [ ] **Trends seuils** : `rising ≥15`, `stable ≥8` — pensé sur le volume quotidien. À ajuster si les sources ralentissent.
-- [ ] **`tags` non calculés** : `transformGamingFeed` construit `tags: ["#" + (a.category || "releases")]` — une seule tag, monotone. Pas de vraies tags thématiques.
-- [ ] **Pas de distinction E-sport équipe vs jeu** : "G2 vs T1" et "LoL patch 14.3" ont la même rubrique "esport" ou "releases", peu utile pour filtrer.
-- [ ] **Trends construits sur `catCounts7d`** (7 jours) alors que `categories` utilise `byCategoryAll` (30 jours). Divergence possible — à uniformiser selon l'intention (trends = momentum récent, categories = volume total).
-- [ ] **`GAMING_CATEGORY_COLORS` hardcoded** : nouvelle catégorie du pipeline (ex: "retro") tombe sur gris `#888`. Ajouter une entrée au map = 1 ligne.
+- [ ] La lecture est bornée à 200 lignes : pas de vue sur la semaine.
+- [ ] Une bande-annonce ou une critique dont le titre ne dit pas le mot n'est pas reconnue.
+- [ ] La collecte range par défaut dans `releases` ce qu'elle ne reconnaît pas : une vraie rubrique « sorties » demanderait de revoir ses mots-clés.
+- [ ] Les articles de Dexerto sont reclassés par mots-clés, à l'écran : à corriger à la source, dans la collecte.
+- [ ] Un sujet traité seulement en anglais garde son titre anglais.
 
 ## Dernière MAJ
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — migration gaming_news vers hash-colors + catégories dynamiques + vérif pipeline classification (local, non pushé)
+2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs sites remplacent le bandeau, les cartes de tendances, les pastilles de couleur et six des huit formats devinés. « Sorties récentes » devient « Jeux » : la plupart de ces articles n'annonçaient aucune sortie. Détail commun dans [tab-updates.md](tab-updates.md).

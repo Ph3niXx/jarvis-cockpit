@@ -1,111 +1,49 @@
-/* ═══════════════════════════════════════════════════════════════
-   COCKPIT · MIROIR DU SOIR
-   Récap réflexif quotidien, écrit le soir et relu le lendemain.
-   Mise en page douce, lecture lente.
-   ═══════════════════════════════════════════════════════════════ */
+/* cockpit/styles-evening.css
+   Miroir du soir (cockpit/panel-evening.jsx). Un texte à lire sur la fiche, la
+   date et les soirs précédents sur la tôle. */
 
-.evening {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 64px 48px 96px;
-  background: var(--bg2);
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
+.evening-page { grid-template-areas: "head" "read" "past"; }
+.evening-head { grid-area: head; }
+.evening-read { grid-area: read; }
+.evening-past { grid-area: past; }
+.evening-page > .evening-head { padding-block-end: 0; }
+.evening-page > .evening-read { padding: 0; }
+/* Sans soirs à lister, la fiche va jusqu'au bas de la fenêtre. */
+.evening-page.is-bare { grid-template-rows: auto 1fr; }
+@container main (max-width: 799px) {
+  .evening-read > .u-pane-scroll { padding: 20px var(--gutter) var(--s-5); }
+  /* Le soir affiché est juste au-dessus : inutile de le répéter. */
+  .evening-past .u-strip.is-on { display: none; }
+}
+@container main (min-width: 800px) {
+  .evening-page { grid-template-areas: "head read" "past read"; grid-template-rows: auto 1fr; }
+  .evening-page > .evening-past { padding-block-start: var(--s-2); }
 }
 
-.evening--loading,
-.evening--empty {
-  justify-content: center;
-  align-items: flex-start;
-  text-align: left;
+/* ── Le texte ───────────────────────────────────────────────────────────── */
+.evening-text { font-size: var(--t-read); line-height: 1.6; }
+.evening-text, .evening-story { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-content: start; }
+.evening-text p { max-inline-size: var(--measure); }
+/* L'entrée en matière, puis le corps ; la question pour demain ferme la page. */
+.evening-story > p:first-child { font-size: 19px; line-height: 1.5; }
+.evening-next { display: grid; gap: 20px; align-content: start; padding-block-start: var(--s-4); border-block-start: 1.5px solid var(--line-2); }
+.evening-next > p { font-weight: var(--w-strong); }
+@container main (min-width: 620px) and (max-width: 799px) { .evening-story > p:first-child { font-size: 21px; line-height: 1.42; } }
+@container main (min-width: 1080px) {
+  .evening-text, .evening-story { gap: 20px; }
+  .evening-story > p:first-child { font-size: 24px; line-height: 1.38; }
+}
+/* Grand écran : la question et la suite à côté du récit, à la même hauteur. */
+@container main (min-width: 1500px) {
+  .evening-text { grid-template-columns: minmax(0, var(--measure)) minmax(320px, 1fr); column-gap: 72px; }
+  .evening-next { padding-block-start: 0; border-block-start: 0; }
 }
 
-.evening-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--tx3);
-  margin-bottom: 18px;
-}
-
-.evening-head {
-  margin-bottom: 36px;
-}
-
-.evening-title {
-  font-family: var(--font-display);
-  font-size: 36px;
-  font-weight: 500;
-  line-height: 1.15;
-  letter-spacing: -0.015em;
-  color: var(--tx);
-  margin: 0;
-}
-
-.evening-sub {
-  font-size: 12px;
-  color: var(--tx3);
-  margin: 8px 0 0;
-}
-
-.evening-body {
-  font-size: 15.5px;
-  line-height: 1.7;
-  color: var(--tx);
-  letter-spacing: -0.003em;
-}
-
-.evening-body p {
-  margin: 0 0 18px;
-}
-
-.evening-body p:last-child {
-  margin-bottom: 0;
-}
-
-.evening-body strong {
-  font-weight: 600;
-  color: var(--tx);
-}
-
-/* Journée silencieuse : le gabarit de la routine, affiché en retrait. */
-.evening--silent .evening-body {
-  color: var(--tx2);
-  font-style: italic;
-}
-
-.evening-loading-text,
-.evening-body-text {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--tx2);
-  margin: 0 0 24px;
-}
-
-.evening-foot {
-  margin-top: 48px;
-  padding-top: 24px;
-  border-top: 1px solid var(--bd);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.evening-foot .btn {
-  font-size: 13px;
-}
-
-@media (max-width: 720px) {
-  .evening {
-    padding: 40px 20px 80px;
-  }
-  .evening-title {
-    font-size: 28px;
-  }
-  .evening-body {
-    font-size: 15px;
-  }
-}
+/* ── Les soirs ──────────────────────────────────────────────────────────── */
+.evening-tile { display: grid; justify-items: center; gap: 1px; }
+.evening-tile > b { font-weight: inherit; }
+.evening-tile > span { font: var(--w-text) 13px/1.2 var(--font-text); font-stretch: normal; letter-spacing: 0; }
+/* Un début de texte, pas un titre : il reste en maigre, sauf le soir affiché. */
+.evening-past .u-strip:not(.is-on) .u-strip-title { font-weight: var(--w-text); }
+.evening-past .u-strip-meta > :first-child { white-space: normal; }
+.evening-quiet { padding: 6px var(--gutter); color: var(--tx2); font-size: var(--t-small); line-height: 1.4; }

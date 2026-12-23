@@ -1,139 +1,87 @@
-/* Onglet Santé — reprend le vocabulaire visuel de la liste Pipelines de
-   Stacks & Limits (pastilles, couleurs de statut) pour que l'utilisateur ne
-   réapprenne rien. */
+/* cockpit/styles-sante.css
+   Santé (cockpit/panel-sante.jsx) : un tableau d'annonciateurs. Quatre cases
+   par rangée sur tous les écrans : une case ne change jamais de place, on la
+   retrouve de mémoire. */
 
-/* Marges latérales du gabarit commun (--panel-pad-x : 64, 40 puis 24 px) :
-   sans elles, la page collait à la sidebar sur ordinateur et au bord de
-   l'écran sur téléphone. */
-.sa-panel { padding: var(--space-6) var(--panel-pad-x, 24px) var(--space-8); }
+.sa-text { max-inline-size: var(--measure); }
 
-.sa-hero { margin-bottom: var(--space-6); }
-.sa-hero-eyebrow {
-  font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .08em;
-  color: var(--tx3); margin-bottom: var(--space-2);
-}
-.sa-hero-title { font-size: var(--text-2xl); color: var(--tx); margin: 0 0 var(--space-2); }
-.sa-hero-sub { font-size: var(--text-sm); color: var(--tx2); margin: 0; max-width: 62ch; }
+/* ── Tableau ────────────────────────────────────────────────────────────── */
+.sa-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px 4px; padding: 6px 6px 8px; }
+/* Deux domaines côte à côte ont des cases de même hauteur, sous des intitulés
+   alignés : la place en trop va aux cases, pas à l'intitulé. */
+.sa-group { display: grid; grid-column: span 2; grid-template: auto / subgrid; grid-auto-rows: 1fr; gap: 4px; }
+.sa-group.is-wide { grid-column: 1 / -1; }
+.sa-domain { grid-column: 1 / -1; padding-inline-start: 2px; }
 
-/* ── Verdict global ─────────────────────────────────────── */
-.sa-verdict {
-  border: 1px solid var(--bd); border-radius: var(--radius);
-  padding: var(--space-4); margin-bottom: var(--space-6);
-}
-.sa-verdict.is-alert { border-color: var(--alert); background: var(--alert-tint); }
-.sa-verdict.is-warn  { border-color: var(--neutral); background: var(--neutral-tint); }
-/* Le seul repère de la page un jour normal : sans règle, « Tout tourne » se
-   rendait exactement comme un bandeau neutre. Discret — c'est une bonne
-   nouvelle, pas une alarme — mais reconnaissable au premier coup d'œil. */
-.sa-verdict.is-ok    { border-color: var(--positive); background: var(--positive-tint); }
-.sa-verdict.is-empty { border-style: dashed; }
-.sa-verdict-head { display: flex; align-items: center; gap: var(--space-2); }
-.sa-verdict-kicker {
-  font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em;
-  font-weight: 600; color: var(--tx);
-}
-.sa-verdict.is-alert .sa-verdict-kicker { color: var(--alert); }
-.sa-verdict.is-ok    .sa-verdict-kicker { color: var(--positive); }
-.sa-verdict-count { margin-left: auto; font-size: var(--text-xs); color: var(--tx3); }
-.sa-verdict-lede { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--tx2); }
-.sa-verdict-warn { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--alert); }
+/* Une case éteinte s'efface : son nom, et un mot s'il apprend quelque chose.
+   Toutes ont la hauteur de la plus remplie : une panne ne déplace rien. */
+.sa-tile.u-lamp { grid-template-rows: 1fr auto auto; min-block-size: 67px; padding: 5px 2px 6px 4px; }
+.sa-tile > :is(.u-lamp-label, .u-lamp-note) { font-size: var(--t-small); }
+.sa-tile > .u-lamp-label { letter-spacing: -.02em; line-height: 1.25; align-self: start; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal; }
+.sa-tile > .u-lamp-value { font: var(--w-text) var(--t-small)/1.3 var(--font-text); letter-spacing: 0; color: var(--tx2); }
+.sa-tile > .u-lamp-value:empty { display: none; }
+.sa-tile > .u-lamp-note { line-height: 1.25; }
+.sa-tile:is(.is-bad, .is-warn, .is-lost, .is-known) > .u-lamp-label { color: inherit; font-weight: var(--w-strong); }
+.sa-tile:is(.is-bad, .is-warn, .is-lost, .is-known) > .u-lamp-value { font-weight: var(--w-strong); }
+.sa-tile:is(.is-bad, .is-warn, .is-lost, .is-known):not(.is-word) > .u-lamp-value { font: var(--w-num) 20px/1.15 var(--font-title); font-stretch: var(--wd-num); letter-spacing: var(--ls-num); }
+.sa-tile:is(.is-bad, .is-warn) > .u-lamp-value { color: inherit; }
+.sa-tile.is-lost > :is(.u-lamp-value, .u-lamp-note) { color: var(--bad); }
+.sa-tile.is-known > .u-lamp-value { color: var(--warn); }
+.sa-tile.is-on:not(:focus-visible) { outline: 2px solid var(--tx); outline-offset: 1px; }
+.sa-tile > .u-lamp-note:has(> .sa-at) { display: none; }
+@container main (min-width: 1080px) { .sa-tile > .u-lamp-note:has(> .sa-at) { display: block; } }
 
-/* ── Section ────────────────────────────────────────────── */
-.sa-section { border-top: 1px solid var(--bd); }
-.sa-section-head {
-  display: flex; align-items: center; gap: var(--space-2); width: 100%;
-  padding: var(--space-3) 0; background: none; border: none; cursor: pointer;
-  text-align: left; color: inherit;
-}
-.sa-section-title { font-size: var(--text-md); font-weight: 600; color: var(--tx); margin: 0; }
-.sa-section-state {
-  margin-left: auto; font-size: var(--text-xs); color: var(--tx3);
-  text-transform: uppercase; letter-spacing: .04em;
-}
-.sa-section.is-degraded .sa-section-state { color: var(--alert); font-weight: 600; }
-.sa-section-summary {
-  margin: 0 0 var(--space-3); padding-left: calc(14px + var(--space-2));
-  font-size: var(--text-sm); color: var(--tx2); max-width: 68ch;
-}
-.sa-section-body { padding: 0 0 var(--space-4) calc(14px + var(--space-2)); }
+/* ── Fiche ──────────────────────────────────────────────────────────────── */
+.sa-sheet { max-inline-size: var(--measure); display: grid; gap: var(--s-5); }
+.sa-sheet > .u-section { margin: 0; }
+/* Dans la fenêtre du téléphone, le nom est déjà dans l'en-tête. */
+.sa-name:is(.u-sheet *) { display: none; }
+.sa-state { font-weight: var(--w-strong); font-size: 17px; line-height: 1.4; }
+.sa-name + .sa-state { margin-block-start: 4px; }
+.sa-state.is-bad { color: var(--bad); }
+.sa-state.is-warn { color: var(--warn); }
+.sa-state.is-good { color: var(--good); }
+.sa-state + .sa-text { margin-block-start: 4px; }
+.sa-sheet :is(.sa-text, .u-lines) + .u-actions { margin-block-start: var(--s-3); }
+.sa-steps { margin-block-start: var(--s-3); padding-inline-start: 1.5em; list-style: decimal; display: grid; gap: var(--s-4); }
+.sa-steps > li::marker { font-weight: var(--w-strong); }
+.sa-steps > li > .u-actions { margin-block-start: var(--s-2); }
+.sa-sheet .sa-text + :is(.sa-guide, .u-skel) { margin-block-start: var(--s-3); }
+.sa-command { display: block; inline-size: fit-content; max-inline-size: 100%; margin-block: 6px; padding: 6px 10px; overflow-wrap: anywhere; }
 
-/* ── Ligne ──────────────────────────────────────────────── */
-.sa-row { padding: var(--space-2) 0; }
-.sa-row + .sa-row { border-top: 1px solid var(--bd2, var(--bd)); }
-.sa-row-head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
-.sa-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--positive); }
-.sa-row.is-failing .sa-dot { background: var(--alert); }
-.sa-row.is-stale   .sa-dot { background: var(--neutral); }
-.sa-row.is-resting .sa-dot,
-.sa-row.is-unknown_freshness .sa-dot,
-.sa-row.is-unknown .sa-dot { background: var(--tx3); }
-/* Run rouge, données à jour : un anneau rouge, pas une pastille pleine. La
-   panne existe, mais rien n'est figé à l'écran. */
-.sa-row.is-degraded .sa-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--alert); }
-/* Pause déclarée : un anneau neutre. Une décision, pas une alarme. */
-.sa-row.is-paused .sa-dot { background: transparent; box-shadow: inset 0 0 0 2px var(--tx3); }
-.sa-name { color: var(--tx); font-weight: 500; }
-.sa-state {
-  font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: .04em; color: var(--tx2);
-}
-.sa-row.is-failing .sa-state { color: var(--alert); font-weight: 600; }
-.sa-row.is-stale   .sa-state { color: var(--neutral); font-weight: 600; }
-.sa-row.is-degraded .sa-state { color: var(--alert); }
-.sa-row.is-paused  .sa-state { color: var(--tx3); }
-.sa-age { margin-left: auto; font-size: var(--text-xs); color: var(--tx3); font-variant-numeric: tabular-nums; }
-.sa-link { flex: none; color: var(--tx3); text-decoration: none; }
-.sa-link:hover { color: var(--tx); }
-.sa-link.is-empty { width: 13px; }
+/* ── Mes données ────────────────────────────────────────────────────────── */
+.sa-mine .u-section-text { flex-basis: 300px; }
+.sa-copy { display: grid; justify-items: start; gap: 10px; }
+.sa-sheet .sa-copy { margin-block-start: 10px; }
+.sa-copy > .u-meter { inline-size: 100%; }
+.sa-copy-status:empty { display: none; }
+.sa-copy-status { font-size: var(--t-control); line-height: 1.45; }
+.sa-copy-status:is(.is-done, .is-partial, .is-error) { font-weight: var(--w-strong); }
+.sa-copy-status.is-done { color: var(--good); }
+.sa-copy-status.is-error { color: var(--bad); }
 
-.sa-cause, .sa-effect, .sa-fix {
-  margin: var(--space-1) 0 0; padding-left: calc(7px + var(--space-2));
-  font-size: var(--text-sm); max-width: 68ch;
+@container main (min-width: 620px) {
+  .sa-tile.u-lamp { min-block-size: 72px; padding: 7px 8px 8px; }
+  .sa-tile > .u-lamp-label { font-size: var(--t-small); }
 }
-.sa-cause  { color: var(--tx2); }
-.sa-effect { color: var(--tx2); }
-.sa-fix    { color: var(--tx); }
-.sa-fix-arrow { color: var(--brand); font-weight: 600; }
-.sa-fix-label { font-weight: 600; }
-
-/* Section dont la seule alerte est un run rouge à données fraîches. */
-.sa-section.is-watch .sa-section-state { color: var(--tx); font-weight: 600; }
-
-/* ── Mes données, chez moi ──────────────────────────────── */
-.sa-export {
-  border: 1px solid var(--bd); border-radius: var(--radius);
-  background: var(--bg2);
-  padding: var(--space-4); margin-bottom: var(--space-6);
+@container main (min-width: 1080px) {
+  /* Le tableau est la pièce maîtresse : il prend plus de place que la fiche. */
+  .sante.is-list { grid-template-columns: minmax(0, 1.5fr) minmax(400px, 1fr); }
+  .sa-board { gap: 14px 6px; padding: 12px 14px 14px; }
+  .sa-group { gap: 6px; }
+  .sa-tile.u-lamp { min-block-size: 87px; padding: 9px 12px 10px; }
+  .sa-tile > .u-lamp-label { font-size: var(--t-control); }
+  .sa-tile:is(.is-bad, .is-warn, .is-lost, .is-known):not(.is-word) > .u-lamp-value { font-size: 28px; }
+  /* Un seul bouton au pied : le nom d'un site y tient en entier. */
+  .sante .u-pane-foot > .u-btn { flex: 0 1 auto; min-inline-size: 260px; max-inline-size: 100%; }
 }
-/* Dernière copie trop vieille : le cadre passe à l'ambre, le texte reste
-   lisible (l'ambre sur fond clair n'a pas le contraste d'un texte). */
-.sa-export.is-due { border-color: var(--neutral); background: var(--neutral-tint); }
-.sa-export-head { display: flex; align-items: center; gap: var(--space-2); color: var(--tx); }
-.sa-export-title { font-size: var(--text-md); font-weight: 600; color: var(--tx); margin: 0; }
-.sa-export-lede { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--tx2); }
-.sa-export-last { margin: var(--space-2) 0 0; font-size: var(--text-sm); color: var(--tx); }
-.sa-export.is-due .sa-export-last { font-weight: 600; }
-.sa-export-actions {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-3);
-}
-.sa-export-btn { cursor: pointer; }
-.sa-export-btn:disabled { opacity: .55; cursor: not-allowed; }
-.sa-export-status { font-size: var(--text-sm); color: var(--tx2); min-width: 0; }
-.sa-export-status.is-done { color: var(--positive); }
-.sa-export-status.is-partial { color: var(--tx); font-weight: 500; }
-.sa-export-status.is-error { color: var(--alert); }
-.sa-export-bar {
-  margin-top: var(--space-3); height: 4px; border-radius: 2px;
-  background: var(--bd); overflow: hidden;
-}
-.sa-export-fill { height: 100%; background: var(--brand); transition: width 200ms ease; }
-
-@media (max-width: 720px) {
-  .sa-row-head { flex-wrap: wrap; }
-  .sa-age { margin-left: 0; width: 100%; }
-}
-@media (max-width: 760px) {
-  /* Cible tactile : 44 px, comme le reste du cockpit sur téléphone. */
-  .sa-export-btn { min-height: 44px; }
-  .sa-export-status { flex-basis: 100%; }
+@container main (min-width: 1500px) {
+  /* Un grand écran se lit de plus loin : le tableau prend la hauteur, les mots
+     grandissent. */
+  .sa-domain { font-size: var(--t-control); }
+  .sa-tile.u-lamp { min-block-size: max(87px, 10cqh); padding: 11px 14px 12px; }
+  .sa-tile > .u-lamp-label { font-size: 17px; }
+  .sa-tile > .u-lamp-value { font-size: var(--t-control); }
+  .sa-tile > .u-lamp-note { font-size: var(--t-small); }
+  .sa-tile:is(.is-bad, .is-warn, .is-lost, .is-known):not(.is-word) > .u-lamp-value { font-size: 36px; }
 }

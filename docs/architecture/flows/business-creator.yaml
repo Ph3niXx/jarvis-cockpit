@@ -2,28 +2,28 @@
 # Voir pipelines.yaml::creator_sync.
 
 id: business-creator
-label: "Once Upon a Nerd (posts Buffer + chiffres)"
+label: "Chaîne (posts Buffer et chiffres)"
 domain: business
 status: active
 
 source_api:
-  - name: "Buffer GraphQL API"
-    detail: "posts (statut, dates, lien, métriques relues une fois par jour par Buffer) + channels (pages des chaînes)"
-  - name: "Pages publiques TikTok / YouTube"
-    detail: "Abonnés de la chaîne, lus dans la page (Buffer ne les donne pas). Instagram refuse sans connexion."
+  - name: "Buffer"
+    detail: "Les posts (statut, date, lien et chiffres, que Buffer met à jour une fois par jour) et l'adresse des chaînes"
+  - name: "Pages publiques TikTok et YouTube"
+    detail: "Compteurs des posts des 14 derniers jours, plus frais que ceux de Buffer, et abonnés, que Buffer ne donne pas. Instagram refuse sans connexion."
 
 pipeline:
   id: creator_sync
   workflow: ".github/workflows/creator-sync.yml"
   script: "pipelines/creator_sync.py"
   cron: "17 4 * * *, 43 6 * * *, 23 11 * * *, 37 15 * * *, 53 17 * * *, 23 19 * * *, 41 21 * * *, 53 23 * * *"
-  trigger: "Huit passages par jour à des minutes creuses, calés sur les publications (TikTok, YouTube, Instagram), le matin et la soirée de Paris. Aussi workflow_dispatch par le bouton Rafraîchir de l'onglet, via supabase/functions/creator-refresh (ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)"
+  trigger: "Huit passages par jour à des minutes creuses, calés sur les publications (TikTok, YouTube, Instagram), le matin et la soirée de Paris. Aussi workflow_dispatch par le bouton « Rafraîchir les chiffres » de l'onglet, via supabase/functions/creator-refresh (ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)"
   steps:
-    - "Lit tous les posts Buffer (repli sur 31 jours si l'offre gratuite refuse le reste)"
-    - "Retrouve l'épisode de chaque post : base, URL de la vidéo hébergée, post frère du même jour à New York"
-    - "Upsert creator_episodes, creator_posts (posts non publiés disparus de Buffer → missing ; un post publié n'est jamais rétrogradé), creator_post_readings (un relevé par passage de Buffer)"
-    - "Relit les compteurs publics des posts TikTok / YouTube des 14 derniers jours → creator_public_readings (ADR-55) ; compteurs formatés acceptés (1,022), pages illisibles comptées par réseau dans le journal"
-    - "Lit les abonnés TikTok / YouTube → creator_audience (un relevé par jour de Paris)"
+    - "Lit les posts de Buffer dus depuis 40 jours (au-delà, il ne les relit plus), ou depuis 30 jours si l'offre gratuite refuse le reste."
+    - "Retrouve l'épisode de chaque post : par la base, par l'adresse de la vidéo, ou par le post d'un autre réseau parti le même jour."
+    - "Enregistre d'abord les épisodes, les posts et un relevé de leurs chiffres : une page publique muette ne les fait pas perdre. Un post programmé qui a disparu de Buffer est marqué comme tel, jamais un post publié."
+    - "Relit les compteurs publics des posts TikTok et YouTube des 14 derniers jours (ADR-55) et les enregistre aussitôt : l'onglet les attend pour se recharger."
+    - "Relève les abonnés TikTok et YouTube : une ligne par jour, réécrite à chaque passage."
 
 tables:
   - name: creator_episodes
@@ -48,5 +48,7 @@ tables:
     write: false
 
 panels:
+  - id: brief
+    detail: "Le dernier épisode sur chaque réseau, et ce que la chaîne demande : un post pas diffusé ou pas parti, une suite à programmer"
   - id: creator
-    detail: "Onglet Once Upon a Nerd : vues tous réseaux et par réseau, vues gagnées par jour, démarrage des épisodes au même âge, tableau des épisodes dépliable, programmation et alertes. Calculs purs dans cockpit/lib/creator-view.js : verdicts à J+1 (poussé, test, non diffusé), décollages, alertes de diffusion, liste à republier, bande des démarrages précédents, classement des franchises, idées d'épisodes (titres de l'actualité croisés avec les licences suivies). À l'ouverture (une fois par 2 min), une sonde d'une ligne lit le updated_at le plus récent de creator_posts : plus récent que la mémoire, l'onglet se recharge ; un post devenu dû relance la collecte (creatorView.autoRefresh). L'attente d'une collecte vit au niveau du module et survit au changement d'onglet"
+    detail: "Vues par jour et par réseau, dernier épisode, verdict de chaque post au lendemain, posts à republier, programmation, démarrages comparés, franchises et idées d'épisodes. À l'ouverture, un post sorti depuis le dernier relevé relance la collecte, au plus une fois toutes les 30 minutes (ADR-64)."

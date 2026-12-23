@@ -79,7 +79,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # sans ORDER BY, PostgREST ne garantit pas la stabilité des pages et un offset
 # peut sauter ou dupliquer des lignes.
 #
-# Ce périmètre est AUSSI celui de l'export « Mes données, chez moi » de
+# Ce périmètre est AUSSI celui de la « Copie de tes données » de
 # l'onglet Santé (cockpit/lib/sante-view.js::EXPORT_TABLES) : un seul critère,
 # deux transports. tests/test_sante_view.mjs vérifie que les deux listes
 # restent identiques.

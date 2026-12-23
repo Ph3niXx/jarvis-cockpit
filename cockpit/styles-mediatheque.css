@@ -1,756 +1,255 @@
-/* ═══════════════════════════════════════════════════════════════
-   MÉDIATHÈQUE — tracker anime / séries / films
-   Theme-driven via --bg / --tx / --brand etc. (themes.js).
-   Pas de max-width : le cockpit utilise toute la largeur (CLAUDE.md).
-   ═══════════════════════════════════════════════════════════════ */
+/* cockpit/styles-mediatheque.css
+   La Médiathèque (cockpit/panel-mediatheque.jsx), dans l'onglet comme dans la
+   page mediatheque.html. À gauche sur la tôle, ce qu'on regarde ; à droite sur
+   la fiche, la collection. Le DOM ne dépend pas de la largeur. */
 
-.panel-mediatheque { padding: 40px 48px 80px; font-family: var(--font-sans); color: var(--tx); }
+.mdt-find { inline-size: var(--tap); padding: 0; }
+.mdt-find > .u-btn-text { display: none; }
+/* La collection est déjà à l'écran : son champ de recherche aussi. */
+@container main (min-width: 800px) { .mdt :is(.mdt-find, .mdt-to-shelf) { display: none; } }
 
-.mdt-kicker { font-family: var(--font-mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--tx3); }
-.mdt-title { font-family: var(--font-display); font-weight: 500; font-size: 40px; line-height: 1.1; margin: 4px 0 20px; }
+/* Toute la surface d'une affiche ouvre sa fiche ; les boutons passent devant. */
+.mdt-open { position: absolute; inset: 0; border-radius: var(--r-1); }
+.mdt :is(.mdt-hero, .mdt-other, .mdt-goon) { position: relative; }
+.mdt :is(.mdt-go, .mdt-say, .mdt-play, [data-plus]) { position: relative; z-index: 1; }
 
-/* Hero cinématique — bannière + voile dark-over-image, adaptatif aux 3 thèmes */
-.mdt-hero { position: relative; margin: 0 0 28px; border-radius: var(--radius-lg, 12px);
-  overflow: hidden; min-height: clamp(280px, 34vw, 440px); display: flex; align-items: flex-end;
-  background-size: cover; background-position: center 30%; background-color: var(--bg2); }
-.mdt-hero-scrim { position: absolute; inset: 0;
-  background:
-    linear-gradient(to top, var(--bg) 2%, rgba(0,0,0,.55) 34%, rgba(0,0,0,.05) 78%),
-    linear-gradient(to right, rgba(0,0,0,.72) 0%, rgba(0,0,0,.28) 42%, rgba(0,0,0,0) 72%); }
-.mdt-hero-inner { position: relative; z-index: 1; padding: 32px 36px; max-width: 720px; }
-.mdt-hero-kicker { font-family: var(--font-mono); font-size: 11px; letter-spacing: .16em;
-  text-transform: uppercase; color: #fff; opacity: .82; margin-bottom: 8px; }
-.mdt-hero-title { font-family: var(--font-display); font-weight: 600; color: #fff;
-  font-size: clamp(28px, 4vw, 46px); line-height: 1.05; margin: 0 0 8px;
-  text-shadow: 0 2px 18px rgba(0,0,0,.4); }
-.mdt-hero-meta { font-size: 14px; color: rgba(255,255,255,.9); margin: 0 0 12px; }
-.mdt-hero-bar { height: 5px; width: min(320px, 60%); border-radius: 3px; background: rgba(255,255,255,.25);
-  overflow: hidden; margin-bottom: 16px; }
-.mdt-hero-bar > div { height: 100%; background: var(--brand); }
-.mdt-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.mdt-hero-cta { background: #fff; color: #111; border-color: #fff; }
-.mdt-hero-quick { color: #fff; border-color: rgba(255,255,255,.6); background: rgba(0,0,0,.35); }
-.mdt-hero--empty { background: var(--bg2); }
-.mdt-hero--empty .mdt-hero-kicker,
-.mdt-hero--empty .mdt-hero-title,
-.mdt-hero--empty .mdt-hero-meta { color: var(--tx); }
-.mdt-hero--empty .mdt-hero-kicker { color: var(--tx3); }
-.mdt-hero--empty .mdt-hero-meta { color: var(--tx2); }
+/* Une phrase et son geste (« Annuler », « Réessayer ») sur la même ligne : le
+   texte ne bouge pas, la cible fait 44 px. */
+.mdt-say > .u-link { position: relative; color: var(--tx); }
+.mdt-say > .u-link::after { content: ""; position: absolute; inset: -12px -10px; }
 
-/* Toolbar discrète : recherche + filtres + tri (sous le hero) */
-.mdt-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 22px; }
-.mdt-search { flex: 0 1 340px; padding: 8px 14px 8px 34px; font: inherit; font-size: 13.5px;
-  color: var(--tx); background: color-mix(in srgb, var(--tx) 4%, transparent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23888' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") no-repeat 11px center;
-  border: 1px solid color-mix(in srgb, var(--tx) 12%, transparent); border-radius: 999px; }
-.mdt-search:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
-.mdt-filters { display: flex; gap: 6px; flex-wrap: wrap; }
-.mdt-chip { padding: 6px 13px; font-family: var(--font-mono); font-size: 11.5px; border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--tx) 14%, transparent); background: transparent; color: var(--tx2); cursor: pointer;
-  transition: border-color .15s ease, color .15s ease; }
-@media (hover: hover) {
-  .mdt-chip:hover { color: var(--tx); border-color: color-mix(in srgb, var(--tx) 30%, transparent); }
-}
-.mdt-chip.is-active { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-.mdt-select { padding: 6px 10px; font-family: var(--font-mono); font-size: 11.5px; color: var(--tx3);
-  background: transparent; border: 1px solid color-mix(in srgb, var(--tx) 12%, transparent); border-radius: 999px; }
+/* ── Quoi regarder ─────────────────────────────────────────────────────── */
+.mdt-glass { padding: 10px; }
+.mdt-hero { display: grid; gap: 12px; }
+.mdt-hero-shot { inline-size: 100%; aspect-ratio: 2.3; max-block-size: 34cqb; }
+.mdt-hero-shot.is-cover { object-position: 50% 22%; }
+/* La nuit, une bannière claire serait le point le plus lumineux de l'écran. */
+:root[data-theme="nuit"] .mdt-hero-shot { filter: brightness(.78); }
+.mdt-hero-text { display: grid; gap: 8px; align-content: center; min-inline-size: 0; }
+.mdt-hero-text > .u-meter { block-size: 4px; }
+.mdt-where > p:first-child { font-weight: var(--w-strong); line-height: 1.4; }
+.mdt-where > .u-note { min-block-size: 1.45em; }
+.mdt-go { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 4px; }
+.mdt-go > * { flex: 1 1 0; min-inline-size: max-content; }
+.mdt-go > .u-note { align-self: center; }
+.mdt-glass > .u-empty { padding: 14px 0 10px; }
 
-/* Onglets de section (Anime / Séries / Films) — navigation primaire du panel.
-   Volontairement PAS un .mdt-viewtoggle : le contrôle segmenté est réservé aux
-   bascules locales (ma bibliothèque / en ligne), et donner la même forme à deux
-   niveaux différents les mettrait à égalité. Une barre soulignée se lit comme
-   de la navigation, un pill comme un filtre.
-   Le compteur est dans l'onglet parce qu'une section vide doit se voir AVANT
-   le clic : sinon « Films » promet un rayon et livre un écran vide. */
-.mdt-sections { display: flex; gap: 4px; margin: 0 0 26px; overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--tx) 12%, transparent); }
-.mdt-sections::-webkit-scrollbar { display: none; }
-.mdt-section-tab { display: inline-flex; align-items: center; gap: 7px;
-  padding: 9px 14px; margin-bottom: -1px; font-family: var(--font-sans); font-size: 13.5px;
-  border: none; border-bottom: 2px solid transparent; background: transparent;
-  color: var(--tx3); cursor: pointer; white-space: nowrap; }
-@media (hover: hover) {
-  .mdt-section-tab:hover { color: var(--tx2); }
-}
-.mdt-section-tab.is-active { color: var(--tx); border-bottom-color: var(--brand); }
-.mdt-section-tab-count { font-family: var(--font-mono); font-size: 10.5px; line-height: 1;
-  padding: 3px 6px; border-radius: 999px; color: var(--tx3);
-  background: color-mix(in srgb, var(--tx) 8%, transparent); }
-.mdt-section-tab.is-active .mdt-section-tab-count { color: var(--bg); background: var(--brand); }
+.mdt-time { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-block-start: 12px; padding: 10px 0 0; border-block-start: 1.5px solid var(--line); }
+.mdt-time > .u-note { flex: 1 1 100%; }
+.mdt-others { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); column-gap: 24px; margin-block-start: 8px; }
 
-/* Bascule vue bibliothèque / résultats de recherche (contrôle segmenté) */
-.mdt-viewtoggle { display: inline-flex; gap: 2px; margin-bottom: 22px; padding: 3px;
-  border: 1px solid color-mix(in srgb, var(--tx) 15%, transparent); border-radius: 999px;
-  background: color-mix(in srgb, var(--tx) 4%, transparent); }
-.mdt-viewtoggle-btn { padding: 6px 14px; font-family: var(--font-mono); font-size: 11.5px;
-  border: none; border-radius: 999px; background: transparent; color: var(--tx2); cursor: pointer; white-space: nowrap; }
-@media (hover: hover) {
-  .mdt-viewtoggle-btn:hover { color: var(--tx); }
-}
-.mdt-viewtoggle-btn.is-active { background: var(--tx); color: var(--bg); }
-
-/* Bandeau Sorties — slim, discret */
-.mdt-releases { margin-bottom: 22px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--brand) 28%, transparent);
-  border-radius: var(--radius-lg, 12px); background: color-mix(in srgb, var(--brand) 5%, transparent); }
-.mdt-releases-head { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--tx2); margin-bottom: 8px; }
-.mdt-release { display: flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 13.5px; }
-.mdt-release-date { font-family: var(--font-mono); font-size: 11px; color: var(--tx3); margin-left: auto; white-space: nowrap; }
-.mdt-release-ack { border: none; background: transparent; color: var(--tx3); cursor: pointer; font-size: 14px; padding: 2px 6px; }
-@media (hover: hover) {
-  .mdt-release-ack:hover { color: var(--brand); }
-}
-/* En-têtes de section (rail, semainier, collection) */
-.mdt-section { margin-bottom: 6px; }
-.mdt-section-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 26px 0 10px; }
-.mdt-section-title { font-family: var(--font-display); font-weight: 600; font-size: 17px; margin: 0; }
-.mdt-section-count { font-family: var(--font-mono); font-size: 11px; color: var(--tx3); }
-
-/* Rail « Continuer à regarder » — cartes bannière 16:9 à défilement horizontal */
-.mdt-rail { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x proximity;
-  padding-bottom: 8px; scrollbar-width: thin; }
-/* min-width: 0 est OBLIGATOIRE, pas cosmétique : un flex item a min-width: auto
-   par défaut, soit sa largeur min-content. Le titre étant en white-space: nowrap,
-   sa largeur min-content est celle du titre entier — une franchise au titre long
-   imposait donc 465 px à sa carte là où une autre en faisait 240. flex-basis ne
-   peut rien contre un minimum de contenu. */
-.mdt-rail-card { flex: 0 0 240px; min-width: 0; scroll-snap-align: start; }
-.mdt-rail-shot { display: block; width: 100%; padding: 0; border: none; background: none; cursor: pointer;
-  position: relative; border-radius: var(--radius-lg, 12px); overflow: hidden; box-shadow: var(--shadow-sm);
-  transition: transform .18s ease, box-shadow .18s ease; }
-.mdt-rail-shot img, .mdt-rail-ph { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover;
-  background: color-mix(in srgb, var(--tx) 8%, transparent); }
-/* Le focus reste actif partout : la navigation clavier en depend. */
-.mdt-rail-card:focus-within .mdt-rail-shot {
-  transform: translateY(-4px);
-  box-shadow: 0 16px 32px rgba(0,0,0,.26), 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent);
-}
-@media (hover: hover) {
-  .mdt-rail-card:hover .mdt-rail-shot {
-    transform: translateY(-4px);
-    box-shadow: 0 16px 32px rgba(0,0,0,.26), 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent);
-  }
-}
-.mdt-rail-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.45); }
-.mdt-rail-bar > div { height: 100%; background: var(--brand); }
-.mdt-rail-body { padding: 9px 2px 0; }
-.mdt-rail-title { font-size: 13.5px; font-weight: 600; line-height: 1.25; margin: 0 0 2px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdt-rail-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--tx3); margin: 0 0 8px; }
-
-/* Cette semaine — agenda. Une ligne par jour qui diffuse : le gros chiffre du
-   jour sert d'ancre au balayage vertical, la jaquette identifie la série avant
-   même qu'on lise le titre. Les jours creux tiennent sur une ligne en pied. */
-.mdt-agenda { list-style: none; margin: 0; padding: 0; }
-.mdt-agenda-day { display: flex; align-items: flex-start; gap: 18px; padding: 12px 0;
-  border-top: 1px solid color-mix(in srgb, var(--tx) 9%, transparent); }
-.mdt-agenda-date { flex: 0 0 96px; padding-top: 2px; }
-.mdt-agenda-wd { display: block; font-family: var(--font-mono); font-size: 9.5px;
-  letter-spacing: .11em; text-transform: uppercase; color: var(--tx3); margin-bottom: 2px; }
-.mdt-agenda-num { display: block; font-family: var(--font-display); font-size: 30px;
-  line-height: 1; color: var(--tx2); font-variant-numeric: tabular-nums; }
-.mdt-agenda-day.is-today .mdt-agenda-wd,
-.mdt-agenda-day.is-today .mdt-agenda-num { color: var(--brand); }
-
-.mdt-agenda-items { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.mdt-agenda-item { display: flex; align-items: center; gap: 10px; min-width: 0;
-  flex: 1 1 250px; max-width: 380px; padding: 6px 14px 6px 6px; text-align: left;
-  font: inherit; color: var(--tx); cursor: pointer; border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--tx) 10%, transparent);
-  background: color-mix(in srgb, var(--tx) 2%, transparent);
-  transition: border-color .15s ease, background-color .15s ease; }
-@media (hover: hover) {
-  .mdt-agenda-item:hover { border-color: color-mix(in srgb, var(--brand) 55%, transparent);
-    background: color-mix(in srgb, var(--brand) 5%, transparent); }
-  .mdt-agenda-item:hover .mdt-agenda-name { color: var(--brand); }
-}
-.mdt-agenda-thumb { flex: 0 0 auto; display: block; width: 34px; aspect-ratio: 2/3;
-  object-fit: cover; border-radius: 5px;
-  background: color-mix(in srgb, var(--tx) 8%, transparent); }
-.mdt-agenda-txt { min-width: 0; }
-.mdt-agenda-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-  overflow: hidden; font-size: 12.5px; font-weight: 600; line-height: 1.3; }
-.mdt-agenda-ep { display: block; margin-top: 3px; font-family: var(--font-mono);
-  font-size: 10px; color: var(--tx3); }
-
-.mdt-agenda-quiet { margin: 0; padding: 11px 0 0; line-height: 1.7;
-  border-top: 1px solid color-mix(in srgb, var(--tx) 9%, transparent);
-  font-family: var(--font-mono); font-size: 10px; letter-spacing: .07em;
-  text-transform: uppercase; color: var(--tx3); }
-.mdt-agenda-quiet-days > span + span::before { content: "·"; margin: 0 7px;
-  color: color-mix(in srgb, var(--tx) 22%, transparent); }
-.mdt-agenda-quiet-days > span.is-today { color: var(--brand); }
-.mdt-agenda-quiet--all { font-family: var(--font-sans); font-size: 13px;
-  letter-spacing: 0; text-transform: none; border-top: none; padding-top: 4px; }
-
-/* Plus tard — chaque sortie dans sa pastille : en ligne continue, les titres et
-   les dates se confondaient d'une entrée à l'autre. */
-.mdt-week-later { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-.mdt-week-later-lbl, .mdt-week-later-more { font-family: var(--font-mono); font-size: 10px;
-  letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); }
-.mdt-later-pill { display: inline-flex; align-items: baseline; gap: 8px; padding: 5px 12px;
-  border: 1px solid color-mix(in srgb, var(--tx) 11%, transparent); border-radius: 999px;
-  background: transparent; font: inherit; cursor: pointer; transition: border-color .15s ease; }
-.mdt-later-pill strong { font-size: 11.5px; font-weight: 600; color: var(--tx2); }
-.mdt-later-pill > span { font-family: var(--font-mono); font-size: 10px; color: var(--tx3); white-space: nowrap; }
-@media (hover: hover) {
-  .mdt-later-pill:hover { border-color: color-mix(in srgb, var(--brand) 55%, transparent); }
-  .mdt-later-pill:hover strong { color: var(--brand); }
+/* Une œuvre en ligne : affiche, titre, où on en est, lecture et « +1 ». */
+.mdt-other { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; padding-block: 8px; }
+.mdt-other + .mdt-other { border-block-start: 1px solid var(--line); }
+.mdt-shot { display: contents; }
+.mdt-shot > .u-poster { inline-size: 100%; aspect-ratio: 2 / 2.8; }
+.mdt-item-text { grid-area: 1 / 2; min-inline-size: 0; margin-inline: 12px; }
+.mdt-item-text > h3 { font-weight: var(--w-strong); line-height: 1.3; }
+.mdt-play { grid-area: 1 / 3; inline-size: var(--tap); padding: 0; margin-inline-end: 6px; }
+.mdt :is(.mdt-other, .mdt-goon) > [data-plus] { grid-area: 1 / 4; min-inline-size: var(--tap); }
+.mdt-other .mdt-unit { display: none; }
+/* Dans une ligne étroite (le téléphone, les deux colonnes du grand écran),
+   « Marquer vu » tient en une coche : le nom du film a besoin de la place. */
+@container main (max-width: 619px) or (min-width: 1500px) {
+  .mdt-other.is-film > [data-plus] { inline-size: var(--tap); padding: 0; }
+  .mdt-other.is-film > [data-plus] > .u-btn-text { display: none; }
 }
 
-.mdt-agenda-item:focus-visible, .mdt-later-pill:focus-visible {
-  outline: 2px solid var(--brand); outline-offset: 2px; }
+/* La note, à côté du bouton qu'on vient de toucher, ici ou dans la fiche. */
+.mdt-ask { display: grid; gap: 10px; margin-block-start: 12px; padding: 12px; border-radius: var(--r-2); background: var(--fill); }
+.mdt-ask :is(.u-chip, .u-btn):not(.is-on) { background: var(--fill-2); }
+/* Cinq mots sur une ligne, même au Duo fermé. */
+.mdt-marks { display: flex; flex-wrap: wrap; gap: 8px 4px; }
+.mdt-marks > .u-chip { flex: 1 1 auto; justify-content: center; min-inline-size: 40px; max-inline-size: 132px; padding-inline: 5px; }
 
-/* En-tête repliable de la collection */
-.mdt-collection-toggle { display: flex; align-items: baseline; gap: 8px; border: none;
-  background: transparent; padding: 0; font: inherit; color: var(--tx); cursor: pointer; }
-.mdt-collection-toggle:disabled { cursor: default; opacity: .6; }
-.mdt-chev { font-size: 11px; color: var(--tx3); transition: transform .16s ease; }
-.mdt-collection-toggle[aria-expanded="true"] .mdt-chev { transform: rotate(90deg); }
-.mdt-section-head .mdt-filters { margin-left: auto; }
-@media (max-width: 720px) {
-  .mdt-agenda-day { gap: 12px; }
-  .mdt-agenda-date { flex-basis: 64px; }
-  .mdt-agenda-num { font-size: 24px; }
-  .mdt-agenda-item { flex-basis: 100%; max-width: none; }
+/* ── Continuer ─────────────────────────────────────────────────────────── */
+/* Au téléphone, trois affiches de front au moins, la lecture posée sur l'image
+   et « +1 épisode » sur toute la largeur. */
+.mdt-goons { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(110px, (100% - 20px) / 3), 1fr)); gap: 18px 10px; }
+.mdt-rail > * + :not(.mdt-goons) { margin-block-start: var(--s-3); }
+/* Sous une affiche étroite, ou entre l'affiche et deux boutons, un titre a trois
+   lignes ; ailleurs, deux. */
+.mdt :is(.mdt-goon, .mdt-card) { --lines: 3; }
+.mdt-goon { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; }
+.mdt-goon > .u-meter { block-size: 4px; }
+.mdt-goon .mdt-of { display: none; }
+/* « Annuler » y touche le bouton : sa cible s'étend vers le haut. */
+.mdt-goon .mdt-say > .u-link::after { inset-block: -24px -4px; }
+.mdt-goon > [data-plus] { margin-block-start: auto; padding-inline: 6px; }
+.mdt-goon.is-film > [data-plus]:not(.is-seen) > .icon { display: none; }
+/* « Vu » est un état, plus un bouton. */
+.mdt .is-seen { background: none; opacity: 1; }
+@container main (max-width: 799px) {
+  /* L'affiche laisse passer le doigt jusqu'à la fiche ; la lecture le garde. */
+  .mdt-goon > .mdt-shot { display: block; position: relative; pointer-events: none; }
+  .mdt-goon .u-poster { aspect-ratio: 2 / 2.9; }
+  .mdt-goon .mdt-play { position: absolute; inset: auto 6px 6px auto; inline-size: 40px; min-block-size: 40px; margin: 0; background: var(--glass); color: var(--glass-tx); pointer-events: auto; }
+  .mdt-goon .mdt-item-text { margin: 0; }
+  /* Un film n'a pas de jauge : son nom s'aligne quand même sur les autres. */
+  .mdt-goon.is-film .mdt-item-text { margin-block-start: 8px; }
+}
+.mdt :is(.mdt-goon h3, .mdt-card strong) { font-weight: var(--w-strong); font-size: var(--t-small); line-height: 1.3; }
+.mdt :is(.mdt-item-text h3, .mdt-card strong, .mdt-hero .u-h2) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 2); overflow: hidden; }
+.mdt :is(.mdt-goon, .mdt-card) .u-note { line-height: 1.35; }
+/* À côté de la collection et de ses affiches, « Continuer » passe en lignes :
+   trois reprises et leurs boutons tiennent sous le verre. */
+@container main (min-width: 800px) {
+  .mdt-goons { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .mdt .mdt-goon { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; gap: 0; align-items: center; padding-block: 8px; }
+  .mdt-goon + .mdt-goon { border-block-start: 1px solid var(--line); }
+  .mdt-goon > .u-meter { display: none; }
+  .mdt-goon .mdt-of { display: inline; }
+  .mdt-goon .mdt-unit { display: none; }
+  .mdt-goon > [data-plus] { margin: 0; padding-inline: 12px; }
+  .mdt-goon.is-film > [data-plus] > .icon { display: block; }
+  .mdt .mdt-goon h3 { font-size: inherit; }
+  .mdt-goon .mdt-say > .u-link::after { inset-block: -12px; }
 }
 
-/* Grille bibliothèque */
-.mdt-badge { display: inline-block; font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em;
-  text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid; }
-.mdt-badge--to_watch { color: var(--tx2); border-color: color-mix(in srgb, var(--tx) 25%, transparent); }
-.mdt-badge--seen { color: var(--tx3); border-color: color-mix(in srgb, var(--tx) 18%, transparent); }
-.mdt-badge--shelved { color: var(--tx3); border-color: color-mix(in srgb, var(--tx) 15%, transparent); opacity: .75; }
+/* ── Avant l'épisode ───────────────────────────────────────────────────── */
+.mdt-words { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 6px; }
+.mdt-word { min-block-size: 60px; border-radius: var(--r-2); background: var(--fill); font-size: 24px; line-height: 1.2; }
+button.mdt-word { inline-size: 100%; padding: 8px 4px; text-align: center; }
+.mdt-word.is-open { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 14px; align-items: center; padding: 12px; }
+.mdt-word-text { display: grid; font-size: var(--t-control); line-height: 1.35; }
+.mdt-word.is-open > :is(.u-actions, .u-note) { grid-column: 1 / -1; }
+.mdt-word .u-btn { background: var(--fill-2); }
+@media (hover: hover) { button.mdt-word:hover { background: var(--fill-2); } }
 
-/* Grille bibliothèque — posters généreux, style Apple TV+ */
-.mdt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 20px 16px; }
-.mdt-card { position: relative; }
-.mdt-card-poster { display: block; width: 100%; padding: 0; border: none; background: none;
-  cursor: pointer; position: relative; border-radius: var(--radius-lg, 12px); overflow: hidden;
-  box-shadow: var(--shadow-sm); transition: transform .18s ease, box-shadow .18s ease; }
-.mdt-card-cover { width: 100%; aspect-ratio: 2/3; object-fit: cover; display: block;
-  background: color-mix(in srgb, var(--tx) 8%, transparent); }
-.mdt-card-badge { position: absolute; top: 8px; left: 8px; font-family: var(--font-mono);
-  font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px;
-  border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; border: none; backdrop-filter: blur(6px); }
-.mdt-badge--watching, .mdt-badge--up_to_date { background: color-mix(in srgb, var(--brand) 85%, black); color: #fff; }
-.mdt-card-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0,0,0,.4); }
-.mdt-card-bar > div { height: 100%; background: var(--brand); }
-.mdt-card-meta { padding: 8px 2px 0; }
-.mdt-card-title { font-size: 13.5px; font-weight: 600; line-height: 1.25; margin: 0 0 2px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdt-card-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--tx3); margin: 0; }
+/* ── À venir, nouvelles ────────────────────────────────────────────────── */
+.mdt-next .u-poster { inline-size: 40px; aspect-ratio: 2 / 2.8; }
+/* Même hauteur d'en-tête avec ou sans bouton : côte à côte, les deux listes
+   partent de la même ligne. */
+.mdt :is(.mdt-rail, .mdt-week, .mdt-news) > .u-section-head { min-block-size: var(--tap); margin-block-end: var(--s-1); }
+.mdt-rail > .mdt-goons { margin-block-start: 0; }
+.mdt-more { margin-block-start: var(--s-2); }
+@container main (max-width: 619px) { .mdt-week .is-cut > :nth-child(n + 4) { display: none; } }
+@container main (min-width: 620px) { .mdt-more { display: none; } }
+/* Le titre a toute la largeur ; dessous, de quoi il s'agit et quand. */
+.mdt-week .u-row-main { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-content: center; }
+.mdt-week .u-row-lead { grid-row: 1 / span 2; }
+.mdt-week .u-row-text { display: contents; }
+.mdt-week .u-row-title { grid-column: 2 / -1; align-self: end; }
+/* Un titre anglais sur deux lignes, ou un mot tout seul dessous : coupé au milieu. */
+.mdt-week .u-row-title, .mdt-entry-text > * { text-wrap: balance; }
+.mdt-week :is(.u-row-meta, .u-row-trail) { align-self: start; line-height: 1.4; }
+.mdt-week .u-row-trail > strong { color: var(--tx); }
+.mdt-gone { min-block-size: var(--tap); justify-content: space-between; }
+.mdt-gone > .u-btn { margin-inline-end: -10px; }
 
-/* Survol : le poster se soulève (la progression se déclare dans la fiche) */
-@media (hover: hover) {
-  .mdt-card:hover .mdt-card-poster { transform: translateY(-6px) scale(1.03);
-    box-shadow: 0 18px 40px rgba(0,0,0,.28), 0 0 0 1px color-mix(in srgb, var(--brand) 40%, transparent); }
+/* ── Collection ────────────────────────────────────────────────────────── */
+/* Un écran de haut au moins : passer de 50 animes à 2 films ne fait pas sauter
+   la page sous le doigt. */
+/* On y arrive le bord de la fiche en haut de l'écran, sans reste de tôle. */
+.mdt > .mdt-shelf { min-block-size: 100cqb; scroll-margin-block-start: -12px; }
+.mdt-shelf :is(.u-section, .mdt-panel) > * + * { margin-block-start: var(--s-3); }
+.mdt-tools { display: flex; gap: var(--s-2); }
+.mdt-tools > .u-search { flex: 1 1 0; min-inline-size: 0; }
+.mdt-tools > .u-select { flex: none; }
+/* Les sections restent sous le pouce pendant qu'on descend : au téléphone, la
+   grille fait six écrans. Les affiches passent dessous. */
+.mdt-shelf .u-section > .mdt-sections { position: sticky; inset-block-start: var(--safe-t); z-index: 3; margin: 6px calc(-1 * var(--gutter)) 0; padding: 6px var(--gutter); background: var(--bg); }
+.mdt-shelf .u-section > .mdt-sections + * { margin-block-start: 6px; }
+.mdt-sections > .u-seg { display: flex; }
+.mdt-sections .u-seg-btn { padding-inline: 8px; }
+.mdt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(98px, (100% - 20px) / 3), 1fr)); gap: 18px 10px; }
+.mdt-shelf .mdt-panel > .mdt-grid { margin-block-start: var(--s-4); }
+.mdt-card > button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; inline-size: 100%; align-content: start; }
+.mdt-card .u-poster { inline-size: 100%; aspect-ratio: 2 / 2.9; }
+.mdt-card .u-meter { block-size: 4px; }
+.mdt-card.is-dim strong { font-weight: var(--w-text); }
+/* « 30 Vus » : l'intertitre tient dans la case d'une affiche. */
+.mdt-part > h3 { display: grid; align-content: end; aspect-ratio: 2 / 2.9; padding: 10px; border-radius: var(--r-1); background: var(--fill); font-weight: var(--w-strong); line-height: 1.3; }
+.mdt-part .u-value { font-size: 26px; }
+/* Avec ou sans jauge, les titres d'une rangée partent de la même ligne. */
+.mdt-grid .mdt-card:not(:has(.u-meter)) strong { margin-block-start: 8px; }
+.mdt-shelf .u-section > .mdt-found { margin-block-start: var(--s-4); }
+.mdt-shelf .u-section > .mdt-found + .mdt-found { margin-block-start: var(--s-5); }
+.mdt-found > * + * { margin-block-start: var(--s-1); }
+/* Le clavier s'y pose sans rien avoir à actionner. */
+.mdt-shelf :is(h2, .mdt-found):focus { outline: none; }
+.mdt-found .u-poster { inline-size: 44px; aspect-ratio: 2 / 2.8; }
+@media (hover: hover) { .mdt :is(.mdt-hero, .mdt-other, .mdt-goon):has(> .mdt-open:hover) :is(h2, h3), .mdt-card > button:hover strong { text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; } }
+
+/* Téléphone couché, Duo ouvert en portrait : l'image passe à gauche du texte. */
+@container main (min-width: 560px) and (max-width: 799px) {
+  .mdt-hero { grid-template-columns: minmax(0, 1.15fr) minmax(256px, 1fr); gap: 16px; }
+  .mdt-hero-shot { aspect-ratio: 1.7; max-block-size: none; }
+}
+/* Duo ouvert en portrait : l'agenda à droite de ce qui est en cours ; la
+   recherche, qui a sa ligne, s'y étale. */
+@container main (min-width: 620px) and (max-width: 799px) {
+  .mdt-find { inline-size: 100%; padding-inline: 12px; justify-content: flex-start; font-weight: var(--w-text); }
+  .mdt-find > .u-btn-text { display: block; }
+  .mdt-now { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  .mdt-now > :is(.u-head, .mdt-glass) { grid-column: 1 / -1; }
+  /* L'agenda seul à droite ; les nouvelles remplissent la gauche. */
+  .mdt-now > .mdt-next { display: contents; }
+  .mdt-now > .mdt-next > .mdt-week { grid-area: 3 / 2 / span 4; }
+  .mdt-now > :is(.mdt-rail, .mdt-jp, .mdt-ask), .mdt-now > .mdt-next > .mdt-news { grid-column: 1; }
+  .mdt-now > .mdt-next > * { margin-block-start: var(--s-5); }
+  .mdt-now:not(:has(> .mdt-rail, > .mdt-jp, .mdt-news)) .mdt-week { grid-column: 1 / -1; }
+  .mdt-now:not(:has(.mdt-week)) :is(.mdt-rail, .mdt-jp, .mdt-news) { grid-column: 1 / -1; }
+}
+@container main (min-width: 1080px) {
+  .mdt-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); column-gap: 14px; }
+}
+/* Grand écran : la bande de gauche a la place de tout mettre côte à côte. */
+@container main (min-width: 1500px) {
+  .mdt-grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+  .mdt-hero { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; }
+  .mdt-hero-shot { aspect-ratio: 1.9; }
+  .mdt-next:has(> * + *) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  .mdt-next > .u-section + .u-section { margin-block-start: 0; }
+}
+@container main (min-width: 2100px) {
+  .mdt-goons { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .mdt-goon:nth-child(2) { border-block-start: 0; }
 }
 
-/* Résultats recherche */
-.mdt-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.mdt-result { display: flex; gap: 12px; padding: 10px; border: 1px solid color-mix(in srgb, var(--tx) 12%, transparent);
-  border-radius: 10px; cursor: pointer; background: transparent; text-align: left; font: inherit; color: inherit; }
-@media (hover: hover) {
-  .mdt-result:hover { border-color: var(--brand); }
+/* ── Fiche d'une œuvre ─────────────────────────────────────────────────── */
+/* Les autres titres : le japonais se coupe entre deux noms, pas au milieu d'un mot. */
+.mdt-fiche .u-sheet-text > .u-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
+.mdt-fiche .u-section { margin-block-start: var(--s-5); }
+.mdt-fiche-top { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mdt-fiche-top > .u-poster { inline-size: 100%; aspect-ratio: 2 / 2.9; }
+.mdt-fiche-text { display: grid; gap: 8px; align-content: start; }
+.mdt-fiche-text > .u-meter { block-size: 4px; }
+.mdt-fiche-top > .mdt-genres { grid-column: 1 / -1; }
+.mdt-fiche-text .mdt-go > * { flex: 1 1 auto; }
+.mdt-entries { display: grid; }
+.mdt-entry { border-block-end: 1px solid var(--line); }
+.mdt-entry-line { display: flex; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 52px; padding-block: 8px; text-align: start; }
+.mdt-entry-text { flex: 1 1 auto; min-inline-size: 0; display: grid; }
+.mdt-entry-value { flex: none; display: flex; align-items: center; gap: 6px; max-inline-size: 56%; font-weight: var(--w-strong); text-align: end; }
+.mdt-entry-value > .u-note { font-weight: var(--w-text); margin-inline-end: 6px; }
+.mdt-entry.is-open .u-fold-mark { rotate: 180deg; }
+.mdt-entry-edit { display: grid; gap: 14px; justify-items: start; }
+.mdt-entry > .mdt-entry-edit { padding-block: 4px 18px; }
+.mdt-entry-edit > * { inline-size: 100%; }
+.mdt-entry-edit > .u-btn { inline-size: auto; }
+.mdt-fiche :is(.mdt-count, .mdt-rating) { display: grid; gap: 8px; }
+.mdt-fiche .mdt-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mdt-fiche .mdt-stepper > .u-btn:not(.is-sm) { inline-size: var(--tap); padding: 0; font-size: 20px; }
+.mdt-stepper > .mdt-all { margin-inline-start: auto; }
+.mdt-stepper > .mdt-all:disabled { visibility: hidden; }
+.mdt-fiche input[type="number"] { inline-size: 68px; padding-inline: 8px; text-align: center; appearance: textfield; }
+.mdt-fiche input[type="number"]::-webkit-inner-spin-button { display: none; }
+/* Un nombre tapé puis validé : le focus attend sur le groupe, sans cadre autour. */
+.mdt-fiche :is(.mdt-count, .mdt-rating):focus { outline: none; }
+.mdt-exact { display: flex; align-items: center; gap: 20px; }
+.mdt-exact > label { display: flex; align-items: center; gap: 8px; }
+/* Le lien sur sa ligne, puis les deux autres gestes de front ; au large, tout côte à côte. */
+.mdt-fiche-end { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block-start: var(--s-5); }
+.mdt-fiche-end > .u-btn { padding-inline: 10px; }
+.mdt-fiche-end > :first-child { grid-column: 1 / -1; }
+@container main (min-width: 420px) {
+  .mdt-fiche-end { grid-template-columns: repeat(3, auto); justify-content: start; }
+  .mdt-fiche-end > :first-child { grid-column: auto; }
 }
-.mdt-result img { width: 56px; aspect-ratio: 2/3; object-fit: cover; border-radius: 6px; }
-.mdt-result-title { font-size: 13.5px; font-weight: 600; margin: 0; }
-.mdt-result-sub { font-size: 11.5px; color: var(--tx3); margin: 2px 0 4px; }
-.mdt-result-genres { font-family: var(--font-mono); font-size: 10.5px; color: var(--tx2); }
-.mdt-inlib { font-family: var(--font-mono); font-size: 10px; color: var(--brand); }
-
-/* Fiche franchise (modale) */
-.mdt-modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 16px; overflow-y: auto; }
-.mdt-modal { --mdt-modal-px: 26px; --mdt-modal-pt: 24px;
-  width: min(760px, 100%); background: var(--bg); border: 1px solid color-mix(in srgb, var(--tx) 15%, transparent);
-  border-radius: 14px; padding: var(--mdt-modal-pt) var(--mdt-modal-px) 28px; }
-.mdt-fiche-head { position: relative;
-  margin: calc(-1 * var(--mdt-modal-pt)) calc(-1 * var(--mdt-modal-px)) 4px;
-  min-height: 200px; display: flex;
-  align-items: flex-end; background-size: cover; background-position: center 28%; background-color: var(--bg2);
-  border-radius: 14px 14px 0 0; overflow: hidden; }
-.mdt-fiche-scrim { position: absolute; inset: 0;
-  background: linear-gradient(to top, var(--bg) 3%, rgba(0,0,0,.6) 40%, rgba(0,0,0,.1) 85%); }
-.mdt-fiche-head-inner { position: relative; z-index: 1; padding: 22px 24px; }
-.mdt-fiche-head-inner h2 { font-family: var(--font-display); font-size: 28px; margin: 0 0 2px; color: #fff; text-shadow: 0 2px 14px rgba(0,0,0,.4); }
-.mdt-fiche-native { font-size: 13px; color: rgba(255,255,255,.82); margin: 0 0 6px; }
-.mdt-fiche-meta { font-family: var(--font-mono); font-size: 11px; color: rgba(255,255,255,.75); }
-.mdt-fiche-synopsis { font-size: 13px; line-height: 1.55; color: var(--tx2); margin: 14px 0 0; }
-.mdt-section-label { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--tx3); margin: 18px 0 8px; }
-.mdt-entry { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--tx) 8%, transparent); font-size: 13.5px; }
-.mdt-entry-info { flex: 1; min-width: 0; }
-.mdt-entry-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--tx3); }
-.mdt-stepper { display: flex; align-items: center; gap: 4px; }
-.mdt-stepper button { width: 26px; height: 26px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--tx) 18%, transparent);
-  background: transparent; color: var(--tx); cursor: pointer; font-size: 14px; line-height: 1; }
-.mdt-stepper button:disabled { opacity: .35; cursor: default; }
-.mdt-stepper-count { font-family: var(--font-mono); font-size: 12px; min-width: 58px; text-align: center; cursor: pointer; }
-/* Le compteur est un bouton (focus clavier, Entrée pour saisir) : deux classes
-   pour passer devant `.mdt-stepper button`, qui en ferait un carré de 26 px. */
-.mdt-stepper .mdt-stepper-count { width: auto; height: auto; padding: 2px 6px; border: none; border-radius: 6px;
-  background: transparent; color: var(--tx); font-family: var(--font-mono); font-size: 12px; }
-.mdt-stepper .mdt-stepper-count:disabled { opacity: 1; color: var(--tx2); }
-/* « ✓ vue » est une pastille, pas un carré : sans cette règle, `.mdt-stepper
-   button` la ramenait à 26 px de large et « vue » débordait sous la case. */
-.mdt-stepper .mdt-chip { width: auto; height: 26px; padding: 0 10px; white-space: nowrap; font-size: 11px; }
-.mdt-stepper button:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-.mdt-stepper-count input { width: 44px; font: inherit; text-align: center; color: var(--tx); background: transparent;
-  border: 1px solid var(--brand); border-radius: 4px; }
-.mdt-rating { display: inline-flex; align-items: center; margin-left: 4px; }
-.mdt-rating-pill { font-family: var(--font-mono); font-size: 11px; padding: 4px 9px; border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--tx) 18%, transparent); background: transparent; color: var(--tx3); cursor: pointer; }
-.mdt-rating-pill.is-rated { color: var(--brand); border-color: var(--brand); }
-.mdt-rating input { width: 46px; font: inherit; font-family: var(--font-mono); font-size: 12px; text-align: center;
-  color: var(--tx); background: transparent; border: 1px solid var(--brand); border-radius: 6px; }
-.mdt-btn { padding: 9px 16px; border-radius: 8px; border: 1px solid var(--tx); background: var(--tx); color: var(--bg);
-  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
-.mdt-btn--ghost { background: transparent; color: var(--tx2); border-color: color-mix(in srgb, var(--tx) 20%, transparent); }
-.mdt-btn:disabled { opacity: .5; cursor: default; }
-.mdt-fiche-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px; }
-.mdt-error { color: var(--danger, #c0392b); font-size: 13px; margin-top: 10px; }
-.mdt-empty { padding: 60px 20px; text-align: center; color: var(--tx3); font-size: 14px; }
-.mdt-spinner { padding: 40px; text-align: center; color: var(--tx3); font-family: var(--font-mono); font-size: 12px; }
-
-/* Encart Brief du jour */
-/* Voisin de l'encart Jeux (.gmb-brief) dans le Brief : même cadre, même
-   marge horizontale que .ph (var(--space-6)). Sans cette marge les deux
-   encarts collaient au bord alors que tout le reste de la page est calé. */
-.mdt-brief { margin: 0 var(--space-6) var(--space-5); padding: var(--space-4) var(--space-5);
-  border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent);
-  border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 6%, transparent); }
-.mdt-brief-head { font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: .12em; text-transform: uppercase; color: var(--tx2); margin-bottom: var(--space-3); }
-.mdt-brief-list { margin: 0 0 var(--space-3); padding-left: 18px; font-size: var(--text-md); }
-.mdt-brief-list li { margin: 3px 0; }
-.mdt-brief-cta { border: none; background: transparent; color: var(--brand); font: inherit; font-size: var(--text-md); cursor: pointer; padding: 0; }
-.mdt-brief-cta:hover { text-decoration: underline; text-underline-offset: 2px; }
-@media (max-width: 720px) { .mdt-brief { margin: 0 var(--space-4) var(--space-4); } }
-
-/* « Ce soir » — remplace le hero de 18 h à 2 h. Trois cartes au plus, souvent
-   moins : la grille se contente de ce qu'elle reçoit (auto-fit) plutôt que
-   d'imposer trois colonnes qui laisseraient des trous quand un rôle est vide. */
-.mdt-tonight { margin: 0 0 28px; }
-.mdt-tonight-head { display: flex; align-items: baseline; justify-content: space-between;
-  gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
-.mdt-tonight-title { font-family: var(--font-display); font-weight: 600; font-size: 26px;
-  line-height: 1.1; margin: 0; color: var(--tx); }
-.mdt-tonight-budgets { display: flex; gap: 6px; }
-/* Même grammaire que .mdt-chip : ce sont des filtres, ils doivent se lire comme tels. */
-.mdt-budget { padding: 6px 13px; font-family: var(--font-mono); font-size: 11.5px; border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--tx) 14%, transparent); background: transparent;
-  color: var(--tx2); cursor: pointer; transition: border-color .15s ease, color .15s ease; }
-@media (hover: hover) {
-  .mdt-budget:hover { color: var(--tx); border-color: color-mix(in srgb, var(--tx) 30%, transparent); }
-}
-.mdt-budget.is-active { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-
-.mdt-tonight-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-  gap: 16px; list-style: none; margin: 0; padding: 0; }
-.mdt-tonight-card { display: flex; gap: 14px; align-items: flex-start; background: var(--bg2);
-  border: 1px solid color-mix(in srgb, var(--tx) 9%, transparent);
-  border-radius: var(--radius-lg, 12px); padding: 12px; min-width: 0;
-  transition: border-color .18s ease, transform .18s ease; }
-/* Le focus reste actif partout : la navigation clavier en depend. */
-.mdt-tonight-card:focus-within {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
-}
-@media (hover: hover) {
-  .mdt-tonight-card:hover {
-    transform: translateY(-2px);
-    border-color: color-mix(in srgb, var(--brand) 40%, transparent);
-  }
-}
-.mdt-tonight-cover { flex: 0 0 78px; padding: 0; border: none; background: none; cursor: pointer; }
-.mdt-tonight-cover img, .mdt-tonight-nocover { display: block; width: 78px; height: 110px;
-  object-fit: cover; border-radius: 8px; }
-.mdt-tonight-nocover { background: color-mix(in srgb, var(--tx) 8%, transparent); }
-/* min-width: 0 obligatoire — même piège que .mdt-rail-card : un flex item vaut
-   min-content par défaut, et le titre en nowrap imposerait sa largeur entière
-   à toute la carte. */
-.mdt-tonight-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.mdt-tonight-role { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .11em;
-  text-transform: uppercase; color: var(--brand); }
-.mdt-tonight-name { font-size: 14px; font-weight: 600; line-height: 1.25;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdt-tonight-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--tx3); }
-.mdt-tonight-cta { margin-top: 6px; align-self: flex-start; padding: 6px 14px; border-radius: 999px;
-  font-family: var(--font-mono); font-size: 11.5px; cursor: pointer;
-  background: var(--tx); color: var(--bg); border: 1px solid var(--tx); }
-.mdt-tonight-cta:disabled { opacity: .45; cursor: default; }
-.mdt-tonight-cta:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-/* +1 et « Regarder » côte à côte, repliés à la ligne quand la carte est étroite. */
-.mdt-tonight-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
-.mdt-tonight-actions .mdt-tonight-cta { margin-top: 0; }
-.mdt-rail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mdt-chip:disabled { opacity: .45; cursor: default; }
-.mdt-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-
-/* « Regarder » : un lien vers le diffuseur, habillé en pastille. La couleur de
-   marque le distingue du +1, qui écrit, alors que lui ne fait qu'ouvrir. */
-.mdt-watch { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 6px 12px;
-  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
-  font-family: var(--font-mono); font-size: 11.5px; line-height: 1.2; text-decoration: none;
-  color: var(--brand); background: transparent; transition: background-color .15s ease; }
-.mdt-watch-site { color: var(--tx2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdt-watch--compact { padding: 5px 10px; font-size: 11px; }
-.mdt-watch:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-@media (hover: hover) {
-  .mdt-watch:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
-}
-
-.mdt-tonight-empty { padding: 22px; border-radius: var(--radius-lg, 12px);
-  border: 1px dashed color-mix(in srgb, var(--tx) 16%, transparent); color: var(--tx2); }
-.mdt-tonight-empty p { margin: 0; }
-.mdt-tonight-widen { margin-top: 12px; padding: 6px 13px; border-radius: 999px;
-  font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; background: transparent;
-  color: var(--tx); border: 1px solid color-mix(in srgb, var(--tx) 30%, transparent); }
-
-/* Résultats de recherche multi-sources. La pastille de provenance reste
-   discrète : elle désambiguïse, elle ne hiérarchise pas. */
-.mdt-result-src { margin-left: 8px; padding: 1px 7px; border-radius: 999px;
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .06em;
-  text-transform: uppercase; color: var(--tx3); vertical-align: middle;
-  border: 1px solid color-mix(in srgb, var(--tx) 14%, transparent); }
-/* Une source muette ne masque pas l'autre : on le dit en pied de liste plutot
-   qu'en ecran d'erreur, tant qu'il reste des resultats a montrer. */
-.mdt-results-partial { grid-column: 1 / -1; margin: 4px 0 0;
-  font-family: var(--font-mono); font-size: 10.5px; color: var(--tx3); }
-
-@media (max-width: 720px) {
-  .panel-mediatheque { padding: 24px 16px 60px; }
-  .mdt-tonight-head { flex-direction: column; align-items: flex-start; gap: 10px; }
-}
-
-/* ═══ « Avant l'épisode » — vocabulaire japonais ══════════════
-   Bande compacte sous la mise en avant. Doit rester secondaire :
-   la décision « quoi regarder » prime, ceci n'est qu'un échauffement
-   de 60 s. D'où l'échelle typo réduite et l'absence de fond marqué.
-   ────────────────────────────────────────────────────────── */
-.mdt-jp {
-  margin: var(--space-5) 0;
-  padding: var(--space-4);
-  border: 1px solid var(--bd);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.mdt-jp-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-
-.mdt-jp-kicker {
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: .08em;
-  color: var(--brand);
-  font-weight: 600;
-}
-
-.mdt-jp-sub {
-  font-size: var(--text-xs);
-  color: var(--tx3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.mdt-jp-words {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-/* Carte retournable : le mot seul (un bouton), puis lecture, sens et réponse.
-   La carte garde sa place après la réponse : rien ne disparaît sous le doigt. */
-.mdt-jp-card {
-  flex: 1 1 180px;
-  min-width: 0;
-  border: 1px solid var(--bd);
-  border-radius: var(--radius);
-  background: var(--bg2);
-}
-.mdt-jp-card.is-answered { border-style: dashed; }
-
-.mdt-jp-face {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  width: 100%;
-  min-height: 76px;
-  padding: var(--space-3);
-  border: none;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--tx);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.mdt-jp-face .mdt-jp-kanji { font-size: 26px; }
-.mdt-jp-hint { font-size: var(--text-2xs); color: var(--tx3); }
-.mdt-jp-face:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-
-.mdt-jp-back { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); }
-
-.mdt-jp-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
-
-.mdt-jp-say {
-  align-self: center;
-  width: 30px; height: 30px;
-  padding: 0;
-  border: 1px solid var(--bd);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--tx2);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-.mdt-jp-say:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-
-.mdt-jp-answers { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1); }
-.mdt-jp-answers .mdt-jp-btn { margin-top: 0; }
-.mdt-jp-btn--known { color: var(--positive); border-color: color-mix(in srgb, var(--positive) 45%, transparent); }
-.mdt-jp-btn:disabled { opacity: .5; cursor: default; }
-.mdt-jp-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.mdt-jp-result { margin: var(--space-1) 0 0; font-size: var(--text-2xs); color: var(--tx3); }
-
-/* Pile de polices japonaises : sans elle, un rendu de secours casse les
-   glyphes et rend la lecture des kana pénible. */
-.mdt-jp-kanji,
-.mdt-jp-reading {
-  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo",
-               "Noto Sans JP", "MS Gothic", sans-serif;
-}
-
-.mdt-jp-kanji {
-  font-size: var(--text-xl);
-  color: var(--tx);
-  line-height: 1.2;
-}
-
-.mdt-jp-reading { font-size: var(--text-sm); color: var(--tx2); }
-
-.mdt-jp-meaning { font-size: var(--text-sm); color: var(--tx2); }
-
-.mdt-jp-btn {
-  align-self: flex-start;
-  margin-top: var(--space-1);
-  padding: 4px 10px;
-  border: 1px solid var(--bd);
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--tx3);
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition: color .15s, border-color .15s;
-}
-@media (hover: hover) {
-  .mdt-jp-btn:hover { color: var(--brand); border-color: var(--brand); }
-}
-
-/* État « tout connu » : présent mais discret. Faire disparaître la bande
-   se lirait comme un bug plutôt que comme une réussite. */
-.mdt-jp--done {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-.mdt-jp-done-text { margin: 0; font-size: var(--text-sm); color: var(--tx3); }
-
-@media (max-width: 720px) {
-  .mdt-jp-card { flex: 1 1 100%; }
-}
-
-/* ═══ Toast du panel ═════════════════════════════════════════
-   « Ép. 9 enregistré · Annuler », la note de fin de saison et « Vu ? +1 »
-   demandent des boutons : le toast partagé du cockpit n'en a pas. Au-dessus de
-   la fiche (z-index 60), sous les dialogues du cockpit (2100). Une largeur
-   bornée est normale pour une surcouche ; la règle « pas de max-width » vaut
-   pour le contenu de la page.
-   ────────────────────────────────────────────────────────── */
-.mdt-toast {
-  position: fixed;
-  z-index: 70;
-  left: 50%;
-  /* Au-dessus de la barre d'onglets mobile du cockpit quand elle existe
-     (--mtb-space, styles-mobile.css : sa hauteur + la zone de sécurité),
-     sinon au-dessus de la barre d'accueil de l'iPhone. */
-  bottom: calc(var(--mtb-space, max(8px, env(safe-area-inset-bottom, 0px))) + 12px);
-  transform: translateX(-50%);
-  width: min(560px, calc(100vw - 32px));
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 10px 10px 10px 16px;
-  background: var(--surface, var(--bg));
-  color: var(--tx);
-  border: 1px solid var(--bd, color-mix(in srgb, var(--tx) 15%, transparent));
-  border-left: 3px solid var(--brand);
-  border-radius: var(--radius-lg, 12px);
-  box-shadow: var(--shadow-lg, 0 16px 40px rgba(0,0,0,.18));
-  animation: mdt-toast-in .2s ease-out;
-}
-.mdt-toast--error { border-left-color: var(--alert, #B54B3B); }
-.mdt-toast--rate { border-left-color: var(--positive, var(--brand)); }
-@keyframes mdt-toast-in {
-  from { opacity: 0; transform: translate(-50%, 8px); }
-  to   { opacity: 1; transform: translate(-50%, 0); }
-}
-@media (prefers-reduced-motion: reduce) { .mdt-toast { animation: none; } }
-
-.mdt-toast-text { flex: 1 1 220px; min-width: 0; margin: 0; font-size: 13.5px; line-height: 1.4; }
-.mdt-toast-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.mdt-toast-btn { padding: 6px 13px; border-radius: 999px; font-family: var(--font-mono); font-size: 11.5px;
-  border: 1px solid color-mix(in srgb, var(--tx) 25%, transparent); background: transparent;
-  color: var(--tx); cursor: pointer; }
-.mdt-toast-btn--primary { background: var(--tx); color: var(--bg); border-color: var(--tx); }
-.mdt-toast-close { width: 30px; height: 30px; padding: 0; border: none; border-radius: 999px;
-  background: transparent; color: var(--tx3); font-size: 13px; cursor: pointer; }
-.mdt-toast-rates { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
-.mdt-rate-chip { padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 12.5px;
-  border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent);
-  background: color-mix(in srgb, var(--brand) 6%, transparent); color: var(--tx); cursor: pointer; }
-.mdt-toast-btn:focus-visible, .mdt-toast-close:focus-visible, .mdt-rate-chip:focus-visible {
-  outline: 2px solid var(--brand); outline-offset: 2px; }
-@media (hover: hover) {
-  .mdt-rate-chip:hover { border-color: var(--brand); }
-  .mdt-toast-close:hover { color: var(--tx); }
-}
-
-/* ═══ MOBILE — cibles tactiles et clavier iOS ════════════════════
-   Deux invariants, tous deux verifiables a l'oeil sur l'appareil :
-
-   1. 44 px de cible tactile (WCAG 2.1 AAA, seuil deja retenu par le
-      projet dans styles-mobile.css:233). Le stepper +1 episode est le
-      geste principal de l'application et faisait 26 px.
-   2. font-size >= 16px sur tout champ focusable. En dessous, Safari iOS
-      ZOOME la page a la mise au point — et les deux champs numeriques
-      portent autoFocus, donc le zoom part tout seul.
-   ────────────────────────────────────────────────────────────── */
-@media (max-width: 760px) {
-  /* Ecart delibere a 40px (pas 44) : .mdt-viewtoggle-btn, .mdt-stepper-count
-     input et .mdt-rating input sont des controles secondaires (bascule de
-     vue, saisie fine chiffree), coherent avec le precedent
-     styles-mobile.css:233-242 (primaires 44px, secondaires 40px). Ne pas
-     "corriger" ces trois-la vers 44px — ce bloc n'est pas une garantie AAA
-     globale. */
-
-  /* — Stepper : le geste principal — */
-  .mdt-stepper { gap: 8px; }
-  .mdt-stepper button { width: 44px; height: 44px; font-size: 18px; }
-  .mdt-stepper-count { min-width: 64px; min-height: 44px; font-size: 16px; display: inline-flex; align-items: center; justify-content: center; }
-  .mdt-stepper .mdt-stepper-count { width: auto; height: auto; min-width: 64px; min-height: 44px; font-size: 16px; }
-  .mdt-stepper .mdt-chip { width: auto; height: auto; min-height: 44px; padding: 0 14px; font-size: 13px; }
-  .mdt-stepper-count input { width: 60px; height: 40px; font-size: 16px; }
-
-  /* Regarder, réponses, toast */
-  .mdt-watch { min-height: 44px; padding: 0 14px; }
-  .mdt-jp-say { width: 44px; height: 44px; font-size: 18px; }
-  .mdt-toast-btn, .mdt-rate-chip { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; }
-  .mdt-toast-close { width: 44px; height: 44px; }
-
-  /* — Note par saison — */
-  .mdt-rating-pill { min-height: 44px; padding: 0 14px; font-size: 13px; }
-  .mdt-rating input { width: 60px; height: 40px; font-size: 16px; }
-
-  /* — Pastilles et filtres — */
-  .mdt-budget,
-  .mdt-chip { min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; }
-  .mdt-viewtoggle-btn { min-height: 40px; padding: 0 16px; }
-  .mdt-select { min-height: 44px; font-size: 16px; }
-
-  /* Navigation primaire, donc 44px (et pas les 40px des secondaires). La barre
-     defile horizontalement plutot que de passer a la ligne : trois onglets
-     empiles mangeraient la moitie de l'ecran avant le premier contenu. */
-  .mdt-section-tab { min-height: 44px; padding: 0 14px; font-size: 15px; }
-
-  /* — Acquittement d'une sortie et « je connais » — */
-  .mdt-release-ack { min-width: 44px; min-height: 44px; font-size: 18px; }
-  .mdt-jp-btn { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; }
-
-  /* — Boutons d'action — */
-  .mdt-btn { min-height: 44px; }
-  .mdt-tonight-cta { min-height: 44px; padding: 0 18px; display: inline-flex; align-items: center; }
-
-  /* — Recherche : pleine largeur, 16px contre le zoom — */
-  .mdt-search { flex: 1 1 100%; font-size: 16px; min-height: 44px; }
-
-  /* — Mise en page — */
-  .mdt-title { font-size: 28px; }
-  .mdt-hero { min-height: 200px; }
-  .mdt-hero-inner { padding: 20px 18px; max-width: none; }
-  .mdt-tonight-title { font-size: 22px; }
-
-  /* Le stepper a 44px ne tient plus sur la meme ligne que le titre. */
-  .mdt-entry { flex-wrap: wrap; gap: 8px 10px; padding: 12px 0; }
-  .mdt-entry-info { flex: 1 1 100%; }
-
-  .mdt-fiche-actions { flex-direction: column-reverse; gap: 8px; }
-  .mdt-fiche-actions .mdt-btn { width: 100%; }
-
-  /* Bas de page : degager la barre d'accueil des iPhone sans bouton. */
-  .panel-mediatheque { padding-bottom: max(60px, env(safe-area-inset-bottom)); }
-}
-
-/* Bouton de fermeture de la fiche. Masque sur desktop, ou le backdrop et le
-   bouton « Fermer » du bas suffisent ; indispensable en feuille plein ecran,
-   ou il n'y a plus de backdrop a taper et ou « Fermer » est a douze saisons
-   de defilement. */
-.mdt-fiche-close { display: none; }
-
-@media (max-width: 760px) {
-  /* Le backdrop ne fait plus que contenir : plus de padding, plus de scroll.
-     Le scroll passe sur la feuille elle-meme, avec overscroll-behavior pour
-     que le corps de page ne bouge pas derriere. */
-  .mdt-modal-backdrop { padding: 0; overflow: hidden; align-items: stretch; }
-
-  .mdt-modal {
-    --mdt-modal-px: 16px;
-    --mdt-modal-pt: 0px;
-    width: 100%;
-    max-height: 100%;
-    border: none;
-    border-radius: 0;
-    padding-bottom: max(28px, env(safe-area-inset-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  /* La banniere garde son debordement lateral, sans decalage vertical
-     puisque --mdt-modal-pt vaut 0. */
-  .mdt-fiche-head { border-radius: 0; min-height: 180px; }
-
-  .mdt-fiche-close {
-    display: flex;
-    position: fixed;
-    top: max(12px, env(safe-area-inset-top));
-    right: 12px;
-    z-index: 2;
-    width: 44px; height: 44px;
-    align-items: center; justify-content: center;
-    border: none; border-radius: 999px;
-    background: rgba(0,0,0,.55);
-    backdrop-filter: blur(6px);
-    color: #fff; font-size: 17px; cursor: pointer;
-  }
-  .mdt-fiche-close:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-}
-
-/* Collection : 3 colonnes plutot que 2 sur telephone — 47 franchises font
-   24 lignes de defilement a 2 colonnes. A confirmer sur l'appareil (Step 6). */
-@media (max-width: 480px) {
-  .mdt-grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 16px 12px; }
-  .mdt-card-title { font-size: 12.5px; }
+@media (hover: hover) { button.mdt-entry-line:hover strong { text-decoration: underline; text-underline-offset: .2em; } }
+@container main (min-width: 620px) {
+  .mdt-fiche-top { grid-template-columns: 150px minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 8px 24px; }
+  .mdt-fiche-top > .u-poster { grid-row: 1 / span 2; }
+  .mdt-fiche-top > .mdt-genres { grid-column: 2; }
 }

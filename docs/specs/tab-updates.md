@@ -1,155 +1,120 @@
 # Veille IA
 
-> Feed unifié des actualités IA : hero release + acteurs suivis + tendances transverses + chronologie filtrable, sur 30 jours d'articles.
+> Ce qui est nouveau en IA depuis hier, et quoi lire d'abord, parmi une quarantaine de sources.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Panel le plus dense du cockpit. Centralise tout ce qui tombe des flux RSS veille IA : releases de labos/éditeurs, frameworks, papiers, deals, régulation, analyses. Transforme les 400 articles des 30 derniers jours (`T2.veille()`) en un feed navigable avec filtres triples (acteur / type / période) + filtre "tendance" cliquable.
+L'onglet répond à une question : qu'est-ce qui est nouveau depuis hier, et que lire ? La liste montre tout ce qui est arrivé, jour par jour ; la fiche dit quoi lire d'abord, puis affiche l'article choisi. Le nombre d'un filtre est celui des lignes qu'on verra en le touchant, et aucune période n'est proposée si les articles chargés ne la couvrent pas.
 
-⚠️ Ce panel **partage le composant** `PanelVeille` avec 4 autres routes (`sport`, `gaming_news`, `anime`, `news`) via un système de props/corpus. Le corpus "updates" pointe sur `window.VEILLE_DATA`.
+Le même composant sert six onglets : Veille IA, [Claude](tab-claude.md), [Sport](tab-sport.md), [Gaming](tab-gaming-news.md), [Anime et séries](tab-anime.md) et [Actualités](tab-news.md). Cette page décrit ce qu'ils ont en commun ; les cinq autres disent seulement ce qui leur est propre.
 
 ## Parcours utilisateur
-1. Clic sidebar "Veille IA" (ou raccourci clavier Ctrl/Cmd+5) : un loader s'affiche pendant deux à trois secondes le temps de charger les 30 derniers jours d'articles.
-2. La page apparaît avec le hero (dernière release mise en avant), la grille d'acteurs suivis, les tendances transverses et le feed chronologique.
-3. L'utilisateur combine les filtres : par acteur (clic sur une carte d'acteur ou une pill), par type (Release / Framework / Cas prod / Papier / Deal / Régulation / Analyse), par période (24h / 7j / 30j).
-4. Clic sur une carte de tendance pour filtrer en plus le feed sur les mots-clés de la tendance.
-5. Par défaut, le feed est groupé par type (sections dépliables) avec prévisualisation de cinq items et bouton "Voir les N autres" pour déplier.
-6. Clic sur un item pour l'ouvrir en onglet externe — l'article est marqué lu automatiquement.
-7. Actions par item : marquer lu/non-lu, archiver (masque l'item du feed), ouvrir en onglet externe.
-8. Bouton "Tout marquer lu" en header du feed tant qu'il reste des non-lus dans la sélection en cours.
-9. Toggle flottant en bas à droite pour basculer entre un affichage éditorial aéré et un affichage dense.
+1. Ouvre « Veille IA » depuis la navigation, la recherche rapide ou Ctrl+5. La phrase sous le titre donne la nouvelle : « 3 articles choisis pour toi hier », ou « Rien de neuf depuis mardi ».
+2. Regarde quoi lire d'abord : la sélection avec la raison de chaque choix, les annonces des labos, les sujets repris par plusieurs sources. Sur téléphone, le premier de ces groupes passe avant la liste, qui ne le redit pas : trois lignes, cinq sur le Duo ouvert debout, et « Voir les 4 autres » pour le reste.
+3. Parcourt la liste, du plus récent au plus ancien, groupée par jour : une ligne par sujet, avec son titre, sa source, sa rubrique et son heure. Un titre non lu est en gras, et le nom du jour reste en vue.
+4. Touche une ligne : l'article passe en lu et s'affiche sur la fiche, à côté de la liste ; sur téléphone, dans une fenêtre en pleine hauteur. « Lire l'article » ouvre la source dans un nouvel onglet.
+5. Depuis l'article, le garde, le remet non lu, l'archive ou passe au suivant. « Aussi traité par » montre les autres sources du même sujet, lues avec lui ; « À lire ensuite » propose la suite.
+6. Resserre la liste : une période, une ou plusieurs rubriques, les non lus, ou une seule source, choisie dans « Sources » ou en touchant son nom sur un article. La liste remonte d'elle-même à sa première ligne.
+7. Touche « Tout marquer lu » une fois le tour fait. « Annuler » prend la place du bouton, et la liste ne bouge pas.
 
 ## Fonctionnalités
-- **Hero release** : en tête de page, la dernière release majeure mise en avant (acteur, version, tagline, résumé et quatre benchmarks clés) pour repérer d'un coup d'œil ce qui vient de sortir.
-- **Acteurs suivis** : une grille de cartes par labo/éditeur, chacune avec son momentum, son dernier contenu et une micro-courbe d'activité sur huit semaines. Un clic filtre le feed sur l'acteur.
-- **Tendances transverses** : quatre à six cartes de tendances (nouvelle / en hausse / stable / débattue) avec un mini-histogramme d'activité. Un clic filtre le feed par mots-clés de la tendance.
-- **Feed chronologique** : tous les articles des 30 derniers jours groupés par type (Release / Framework / Cas prod / Papier / Deal / Régulation / Analyse), triés non-lus en premier, avec prévisualisation de cinq items et bouton « Voir les N autres » pour déplier.
-- **Triple filtre** : trois groupes de pills (acteur / type / période 24h-7j-30j) combinables, avec bouton de réinitialisation quand le filtre vide la vue.
-- **Actions par article** : marquer lu/non-lu, archiver pour masquer définitivement, ouvrir dans un nouvel onglet. Un bouton « Tout marquer lu » vide la pile d'un coup.
-- **Toggle de densité** : un flottant en bas à droite pour basculer entre un affichage éditorial aéré et un affichage dense.
-- **Filtre global "Récent · 24h"** : quand le bouton du filtre est actif (en bas à gauche du contenu sur ordinateur, dans la bande du haut sur téléphone), le feed ne montre que les articles publiés ou récupérés depuis moins de 24 heures ; les autres se masquent silencieusement. Le filtre ne s'active jamais tout seul et garde le choix d'une visite à l'autre. Identique sur les flux de veille Claude, Sport, Gaming (news), Anime et Actualités ; le bouton n'apparaît pas sur Veille outils ni sur les onglets hors veille, le Brief excepté.
+- **Phrase d'état** : la sélection qui reste à lire, sinon le nombre de sujets repris par plusieurs sources, sinon le dernier article arrivé. Si rien n'est arrivé depuis hier, elle le dit et l'onglet s'ouvre sur tout ce qui est chargé.
+- **Périodes** : un jour, sept jours et tout ce qui est chargé, chacun avec son nombre de lignes. Quand les articles chargés ne remontent pas à une semaine, il en reste deux, un jour et tout.
+- **Rubriques** : plusieurs à la fois ; en retoucher une la retire. Leurs nombres tiennent compte des autres filtres en place, et une rubrique vide n'est pas proposée. « Analyses » réunit les magazines qui parlent de tout. Sans résultat, un bouton efface les filtres.
+- **Sources** : la liste des sources, de la plus active depuis hier à la plus calme, avec l'ancienneté de leur dernier article. En toucher une ne garde qu'elle.
+- **En hausse** : la source ou la rubrique qui publie au moins deux fois plus que les jours précédents, avec au moins cinq articles d'écart : « Modèles, 12 contre 3 ». Ces nombres comptent des articles ; un clic les montre, réunis par sujet. Sur grand écran, une rubrique en hausse porte seulement une flèche. Rien ne s'affiche quand rien ne sort du lot.
+- **Sélection** : les articles retenus d'après le profil et les votes, chacun avec sa raison, en bref sur la ligne et entière dans l'article. La fiche la date : « Sélection d'hier ». Un article déjà lu n'y revient pas à la visite suivante.
+- **Chez les labos** : les annonces des éditeurs de modèles, sur une semaine.
+- **Jour calme** : quand les deux derniers jours n'ont plus de sujet repris à lire, « Cette semaine » propose ceux des sept derniers jours.
+- **Une ligne par sujet** : les articles qui parlent du même sujet sont réunis, et la ligne compte les autres sources. « À lire d'abord » range ces sujets du plus repris depuis hier au moins repris ; un billet republié tel quel ne compte pas pour une reprise. Deux paquets publiés ensemble avec presque les mêmes notes ne font qu'une ligne.
+- **Lu et non lu** : ouvrir un article marque son sujet lu dans tout le cockpit, Brief, Top et Revue compris. Un bouton le remet à lire. Avec « Non lus », l'article qu'on vient d'ouvrir reste en place jusqu'au prochain changement de filtre.
+- **Garder** : la ligne porte un signet plein, et « Gardés », à droite du titre avec leur nombre, retrouve les articles mis de côté, même quand ils ont quitté les articles chargés. La marque est la même que dans la Revue. Remettre à lire un article gardé le retire des gardés : le message le dit et permet d'annuler.
+- **Archiver** : le sujet quitte la liste et une ligne « Article archivé, Annuler » tient sa place. « 2 articles archivés », en fin de liste, permet de les retrouver et de les désarchiver.
+- **Tout marquer lu** : porte sur toute la liste filtrée, au-delà des lignes affichées. « Annuler » ne défait que ce geste : un article ouvert ou gardé depuis reste comme on l'a laissé.
+- **Textes nettoyés** : en-têtes et formules d'arXiv, renvois « lire la suite », titres en capitales, mots-clés et sommaires collés au texte. Un extrait finit à la fin d'une phrase, à défaut sur un mot entier et des points de suspension ; les mots restent ceux de la source.
+- **Clavier** : J et K pour l'article suivant ou précédent, O pour ouvrir la source, M pour lu ou non lu, G pour garder, E pour archiver, Échap pour refermer. J et K reprennent là où l'on en était. Haut et Bas passent d'une ligne à l'autre.
 
-## Front — structure UI
-Fichier : [cockpit/panel-veille.jsx](cockpit/panel-veille.jsx), monté par [app.jsx:476-477](cockpit/app.jsx:476) avec props `corpus="VEILLE_DATA"`, `title="Veille IA"`, `actorsLabel="labos + éditeurs"`, `prodSection={null}` (la section "Agents en production" mockée a été supprimée le 2026-04-27).
+## Front : structure UI
+Fichiers : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx), [cockpit/styles-veille.css](../../cockpit/styles-veille.css) (préfixe `vl-`), calculs purs dans [cockpit/lib/veille-view.js](../../cockpit/lib/veille-view.js). Pièces du kit : [design-system.md](../architecture/design-system.md). Route `updates`, chargée à l'ouverture ; props de la route dans la table `PANELS` de [cockpit/app.jsx](../../cockpit/app.jsx) : `corpus="VEILLE_DATA"`.
 
-Structure DOM (`.vl-panel`) :
-- `.vl-hero` (split left/right)
-  - `.vl-hero-left` — kicker + actor + tagline + body + CTAs
-  - `.vl-hero-right` — `.vl-hero-metrics` (4 `.vl-metric`)
-- `.vl-section` **Acteurs suivis** (si `showActors=true`) — `.vl-actors-grid > .vl-actor-card × N`
-- `.vl-section` **Tendances transverses** — `.vl-trends-grid > .vl-trend-card × N`
-- `.vl-section` **Feed chronologique**
-  - `.vl-filters > .vl-filter-group × 3` (acteur/type/période)
-  - `.vl-feed-groups > <details>.vl-feed-group × N` (ou `.vl-feed > .vl-feed-item × N` si flat)
-- `.vl-tone-toggle` flottant en bas à droite
+L'onglet est un `Split` : la liste sur la tôle, la fiche à côté dès 800 px de zone utile, dans une fenêtre en dessous.
 
-Le composant accepte toujours `prodSection` + `prodTableMode` pour la route `anime` (rendu `<ProdTable>` des sorties à venir). La grille mock "agents en production" a été retirée — `prodSection={null}` sur Veille IA.
+| Zone | Matière | Contenu |
+|---|---|---|
+| Liste | tôle | `Head` (phrase d'état, `.vl-saved` à droite du titre) ; `.vl-first` (« À lire d'abord » en bandes, sous 800 px) et `.vl-mid` (« Chez les labos », de 620 à 799 px) ; `.vl-dash` (verre noir, seulement s'il a quelque chose à dire) ; `.vl-all` : `.vl-bar` (périodes, « Sources »), `.vl-filters` (rubriques, puis `.vl-state` : non lus et « Tout marquer lu », ou « Annuler »), un `.vl-day` par jour, `.vl-archived` |
+| Fiche, rien d'ouvert | fiche | `Front` : un bloc par raison de lire, `.vl-story` avec extrait ou lignes `.vl-brief` |
+| Fiche, article ouvert | fiche | `.vl-back` (retour à la première page), puis `Article` : titre, `.vl-from` (rubrique, source à toucher pour ne voir qu'elle, format, heure), raison du choix, texte, « Aussi traité par », « À lire ensuite » ; au pied, « Lire l'article » et les quatre gestes |
 
-Route id = `"updates"`, URL hash `#updates`. **Panel Tier 2** (listé dans `TIER2_PANELS` à [data-loader.js:4251](cockpit/lib/data-loader.js:4251)).
+- La liste s'allonge par paquets de 40 (`UI.Rest`) ; au bout de « Tout », `.vl-end` dit jusqu'où remontent les articles chargés. Le nom du jour colle en haut ; un titre tient sur cinq lignes au plus, assez pour ne pas être coupé. Après un filtre, la liste remonte si sa première ligne est hors de vue.
+- Sous 800 px, une ligne que « À lire d'abord » montre déjà est masquée dans la liste (`.is-told`, et `.is-told-wide` de 620 à 799 px, où cinq sujets tiennent sur deux colonnes). S'il n'en reste aucune, `.vl-rest` dit « Rien d'autre depuis hier ».
+- Les gestes du pied sont des pictogrammes nommés sous 1 180 px, avec leur mot au-delà. Un article gardé a le signet plein, un article lu l'enveloppe ouverte.
+- Sur la fiche, chaque sujet a son extrait dès 1 080 px ; en dessous, seul le premier le garde, et les bandes du téléphone n'en ont pas. La raison d'un choix et les nouveautés d'une version se lisent à toutes les largeurs.
+- « À lire d'abord » passe à deux colonnes dès 1 080 px, à trois dès 1 500 px : le premier sujet montre alors les titres des autres sources ou son résumé, et ce qui se lit en lignes (labos, sorties) prend la troisième colonne.
+- Au doigt, les rubriques tiennent sur une rangée qui défile ; à la souris, elles passent à la ligne et l'état de lecture finit la dernière.
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelVeille({ data, corpus, title, actorsLabel, prodSection, showActors, categoryLabel, categories, typeLabel, prodTableMode })` | Composant racine paramétrique | [panel-veille.jsx:175](cockpit/panel-veille.jsx:175) |
-| `ActorMark({ actor, size })` | Pastille d'acteur coloré avec initiale | [panel-veille.jsx:11](cockpit/panel-veille.jsx:11) |
-| `PulseBars({ pulse, color })` | Mini-histogramme 8 barres (activité hebdo) | [panel-veille.jsx:23](cockpit/panel-veille.jsx:23) |
-| `ProdTable({ prodSection, items })` | Table triée des sorties prévues avec filtres année+mois (mode `prodTableMode`) | [panel-veille.jsx:36](cockpit/panel-veille.jsx:36) |
-| `renderItem(f)` (inline) | Rend une card `.vl-feed-item` avec actor mark + meta + title + summary + tags + actions | [panel-veille.jsx:464-516](cockpit/panel-veille.jsx:464) |
-| `openArticle()` (inline) | `localStorage.read-articles[id] = {ts, kept}` + `markRead` + `window.open(url)` | [panel-veille.jsx:467-476](cockpit/panel-veille.jsx:467) |
-| `markRead(id)` (inline) | Toggle `readState[id]` entre "read" et undefined | [panel-veille.jsx:218](cockpit/panel-veille.jsx:218) |
-| `archive(id)` (inline) | `readState[id] = "archived"` → filtré out | [panel-veille.jsx:219](cockpit/panel-veille.jsx:219) |
-| `markAllRead()` (inline) | Passe tout le feed filtré à `read` en un clic | [panel-veille.jsx:220-224](cockpit/panel-veille.jsx:220) |
-| `useMemoVeille filtered` | Applique actor/type/period/trend avec matching keyword sur le label | [panel-veille.jsx:190-208](cockpit/panel-veille.jsx:190) |
-| `useMemoVeille availableTypes` | Extrait `Set(feed.map(f => f.type))`, préfixe "Tous" | [panel-veille.jsx:211-214](cockpit/panel-veille.jsx:211) |
-| `T2.veille()` | `GET articles?fetch_date=gte.<d-30>&order=fetch_date.desc&limit=400`, mémoïsé via `once()` | [data-loader.js:1195](cockpit/lib/data-loader.js:1195) |
-| `transformVeilleFeed(articles)` | Mappe chaque article → shape feed (id, actor, type, date_h, date_label, title, summary, tags, unread, icon, url) | [data-loader.js:2880](cockpit/lib/data-loader.js:2880) |
-| `loadPanel("updates")` case | Appelle `T2.veille()`, remplace `VEILLE_DATA.feed`, patch headline avec l'article le plus frais | [data-loader.js:3560-3578](cockpit/lib/data-loader.js:3560) |
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelVeille({ data, onNavigate, corpus })` | L'onglet : état (gardé par `UI.useKept`, un nom par corpus), filtres, gestes, `Split` | panel-veille.jsx |
+| `TABS` | Ce qui change d'un corpus à l'autre : lignes d'origine, origine, noms et ordre des rubriques, reclassement des sources mal rangées, premier bloc, formats | panel-veille.jsx |
+| `useRows(key)` | Lignes d'origine déjà lues par le chargeur (heure exacte, résumé entier). Aucune requête | panel-veille.jsx |
+| `modelOf`, `buildModel(v, rows, tab, now)` | Articles nettoyés et triés, sorties à venir, sujets, rubriques, périodes ; gardé en mémoire tant que les lignes et l'heure ne changent pas | panel-veille.jsx |
+| `articleView.read(a)`, `tidy`, `excerpt`, `ended`, `sourceName` | La même mise en ordre des titres, des résumés et des versions que dans tous les onglets de lecture | lib/article-view.js |
+| `findStories(items, now, works)` | Réunit les articles d'un même sujet par les mots rares de leurs titres | lib/veille-view.js |
+| `oneEach`, `keyOf`, `titleOf` | Une ligne par sujet : son article le plus récent parmi ceux qu'on montre | panel-veille.jsx |
+| `firstReads(m, tab, data, read)` | Les blocs de « À lire d'abord », avec les lectures connues à l'arrivée | panel-veille.jsx |
+| `whole`, `gist`, `inShort` | Extraits qui finissent sur une phrase ; raison d'un choix, en bref | panel-veille.jsx |
+| `ids`, `heads` | Un identifiant (« GPT-5.2 ») ne se coupe pas ; un titre en grand ne finit pas sur un mot seul | panel-veille.jsx |
+| `findBusy`, `spansOf`, `newsLine` | Ce qui publie plus que d'habitude, articles contre articles ; périodes couvertes ; phrase d'état | panel-veille.jsx |
+| `useOldKept()` | Reprise, une fois pour toutes, du texte des articles gardés avant la refonte (l'ancienne clé `veille-read-state` est reprise par le kit, `ui.jsx`) | panel-veille.jsx |
+| `Front`, `Story`, `Brief`, `Article`, `Agenda`, `Sources`, `Undo` | Les pièces | panel-veille.jsx |
+| `T2.veille()`, `FEEDS`, `buildFeed(articles, { source, rest })` | Lecture des articles et forme commune du fil ; `loadPanel(id)` suit `FEEDS` pour les six onglets | lib/data-loader.js |
 
-Mapping section → type (hardcoded) dans [data-loader.js:2605-2614](cockpit/lib/data-loader.js:2605) :
-- `updates, llm` → Release
-- `agents, tools` → Framework
-- `energy, biz` → Analyse
-- `finserv` → Deal
-- `reg` → Régulation
-- `papers` → Papier
-- fallback → Analyse
-
-## Back — sources de données
-
+## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `articles` | `id, title, summary, source, section, tags, url, date_published, fetch_date` | 400 lignes / 30j max |
+| `articles` | `id, title, summary, source, section, url, date_published, date_fetched` | 30 jours, 400 lignes au plus : huit à neuf jours au rythme de décembre 2026 |
+| `daily_picks` | lue au démarrage pour le Brief (`data.top`, `data.selection`) | trois lignes au plus |
 
-**Données maintenant branchées** :
-- `VEILLE_DATA.actors` — top 12 sources agrégées depuis `articles` sur 30j avec momentum `7d - 30d/4.3`, latest article, couleur dérivée du nom. Fallback sur le fake data-veille.js si aucun article ([data-loader.js:3593-3624](cockpit/lib/data-loader.js:3593)).
-- `VEILLE_DATA.trends` — top 6 termes de `signal_tracking` (via `__COCKPIT_RAW.signals` chargé en Tier 1). Mapping status : `new → new`, `rising → rising`, `stable → stable`, `declining → debated`. Pulse dérivée de `history` JSONB ([data-loader.js:3627-3657](cockpit/lib/data-loader.js:3627)).
-- `VEILLE_DATA.headline` — patch complet incluant `url` + `id` pour activer les CTAs.
+L'onglet n'écrit rien en base.
 
-**Données toujours fake** :
-- `VEILLE_DATA.headline.metrics` — 4 benchmarks (SWE-bench, τ-bench, prix, contexte) — difficile à auto-générer.
-
-Le `feed` est toujours reconstruit depuis `articles` (même si vide).
-
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)), cron `23 3 * * *` (tous les jours, 03:23 UTC depuis le 2026-11-24 ; avant `0 6 * * *`, parti avec 7 à 9 h de retard en novembre) :
-  - Fetch des 43 flux RSS, délai de 30 s par flux. Aucun enrichissement Gemini des articles : `section` et `tags` viennent du flux déclaré dans `RSS_FEEDS`, `date_published` de l'entrée RSS.
-  - Sauvegarde **avant** tout appel Gemini : `POST articles?on_conflict=url` par batch de 50 (ignore-duplicates). Une panne Gemini ne peut plus coûter la récolte du jour.
-  - Un flux indisponible (429, 5xx, délai, 0 entrée) n'est plus qu'un avertissement du run ; seul un flux réellement mort (404, 410, XML invalide) et nouveau le rougit.
-  - La `section` détermine le `type` affiché via `SECTION_TO_TYPE` côté front
-
-Pas de pipeline qui alimente `actors` ou `trends` : `actors` est dérivé des `articles` (top 12 sources avec momentum), `trends` du `signal_tracking`, dont les chiffres sont depuis le 2026-11-24 des nombres d'articles de la semaine citant le terme en mot entier (RAG : 2 au lieu de 23 sur la semaine du 16 novembre).
+## Back : pipelines qui alimentent
+- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : 43 flux RSS, quatre articles au plus par flux, parus depuis moins de 36 heures. La rubrique vient du flux déclaré, pas du texte. Les articles sont enregistrés avant tout appel à Gemini.
+- **`veille_picks`** ([veille-picks.yml](../../.github/workflows/veille-picks.yml)) : la sélection, à la fin de chaque run du daily.
 
 ## Appels externes
-- **Supabase REST** : `T2.veille()` via `q("articles", ...)`. Partagé avec `history` (même clé de cache via `once()`).
-- **localStorage** : `read-articles` (persistant, pour le "lu" cross-session) et `readState` in-memory (pour "archived").
-- **`window.open(url, "_blank", "noopener")`** : ouverture article.
+- **Supabase REST** : une lecture, faite par le chargeur et gardée en mémoire (`veille_articles`). Une seconde, par identifiants, seulement s'il reste des articles gardés dont on n'a pas le texte.
+- **localStorage** : `read-articles` (`UI.useRead`), par article `{ ts, archived, kept, item }`, plus ce que la Revue y note (`action`). `item` porte de quoi relire un article gardé.
+- **Télémétrie** : `link_clicked`, par la délégation globale.
 
 ## Dépendances
-- **Onglets in** : aucune navigation entrante autre que la sidebar.
-- **Onglets out** : aucune (les clics ouvrent en externe, pas en interne).
-- **Panels frères** (mêmes codepath) : `sport`, `gaming_news`, `anime`, `news` via `PanelVeille` + corpus différents.
-- **Pipelines** : `daily_digest.yml` obligatoire (articles).
+- **Onglet aval** : `sante` (état des sources, quand rien n'est arrivé).
+- **Onglets liés** : `brief`, `evening`, `top`, `review`, `week`, `history` et `search` partagent les articles lus, `review` aussi les articles gardés ; `claude` montre une partie des mêmes articles. `brief` et `wiki` mènent ici.
 - **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Loading** : `<PanelLoader>` pendant `loadPanel("updates")` (Tier 2). [app.jsx:361](cockpit/app.jsx:361).
-- **Corpus introuvable** : fallback `"Corpus VEILLE_DATA introuvable."` ([panel-veille.jsx:177](cockpit/panel-veille.jsx:177)) — ne devrait pas arriver car le corpus est chargé par `data-veille.js` avant le mount.
-- **Empty feed après filtres** : bloc `.vl-empty` avec icône + bouton "Réinitialiser" qui remet actorFilter=all / typeFilter=Tous / period=30j ([panel-veille.jsx:454-461](cockpit/panel-veille.jsx:454)).
-- **Empty après Tier 2** : si `T2.veille()` retourne `[]`, le feed reste celui du fake data (pas de fallback `feed = []`). **Bug potentiel** : la condition `if (window.VEILLE_DATA && articles.length)` signifie qu'avec 0 articles Supabase, le fake feed reste affiché ([data-loader.js:3562](cockpit/lib/data-loader.js:3562)).
-- **Erreur Tier 2** : `PanelError` avec bouton Réessayer ([app.jsx:363](cockpit/app.jsx:363)).
-- **Article sans URL** : la card n'a pas de `cursor: pointer` ; `openArticle` no-op mais `markRead` via le bouton marche quand même.
-- **Article sans section** : `SECTION_TO_TYPE[undefined]` → fallback "Analyse".
-- **Trend filter** : si le label contient uniquement des mots courts (≤3 chars), `trendKeywords` est vide → aucun filtrage effectif ([panel-veille.jsx:192](cockpit/panel-veille.jsx:192)).
-- **Acteur inexistant dans actors** : `actors.find(a => a.name === f.actor)` retourne `undefined` → fallback `<span className="vl-actor-mark vl-actor-mark--neutral">` avec première lettre du source ([panel-veille.jsx:485](cockpit/panel-veille.jsx:485)).
-- **Tone toggle** : reset à `"dense"` à chaque navigation vers le panel.
-- **readState** : reset à `{}` à chaque navigation (in-memory only, perdu).
+- **Chargement et échec** : tenus par la coque. « La base n'a pas répondu » remplace l'onglet, avec « Réessayer » ; déjà affiché, il garde ses articles et un message bref le dit.
+- **Collecte ou sélection en panne** : la coque la nomme sous le titre et mène à Santé. Les derniers articles restent ; la dernière sélection aussi, pendant deux jours.
+- **Aucun article** : « Rien à lire pour l'instant », avec un bouton vers l'état des sources.
+- **Rien depuis 24 heures** : la phrase d'état dit depuis quand, et la période passe à la plus longue.
+- **Tout ce qui est arrivé est déjà dans « À lire d'abord »** (téléphone) : la liste l'écrit, « Rien d'autre depuis hier ».
+- **Sélection qui n'a pas pu être lue** : une alerte le dit sous le titre, avec « Réessayer ».
+- **Pas de sélection** : les sujets repris par plusieurs sources passent en tête ; avec moins de trois sujets à proposer, « Derniers arrivés » ajoute le dernier article de chaque source.
+- **Tout est lu** : la phrase d'état le dit ; à la visite suivante, la fiche aussi (« Rien à lire d'urgence »). Avec « Non lus », la liste propose de revoir les articles lus.
+- **Dernier article gardé ou archivé retiré** : la liste le dit, et « Revenir à la liste » ramène aux articles.
+- **Article sans résumé** : l'écran l'écrit. **Sans lien** : pas de bouton « Lire l'article ».
+- **Événement daté du futur** : il compte à son arrivée, pas à sa date.
+- **Écran plié ou déplié pendant la lecture** : l'article, sa position et la place dans la liste sont gardés.
+- **Retour dans l'onglet** : pendant dix minutes, les filtres, la longueur de la liste et l'article ouvert sont repris ; « À lire d'abord » aussi, avec ce qu'on y a lu, grisé.
 
 ## Limitations connues / TODO
-- [x] ~~`actors`, `trends` = fake data~~ → **fixé** : actors agrégés depuis `articles` (top 12 sources avec momentum), trends depuis `signal_tracking` (top 6 termes). `headline.metrics` reste fake (trop spécifique).
-- [x] ~~Feed reste fake si Supabase vide~~ → **fixé** : `if (window.VEILLE_DATA)` au lieu de `if (window.VEILLE_DATA && articles.length)`. Feed vide quand le corpus l'est.
-- [x] ~~Bouton "Ajouter un acteur" sans onClick~~ → **remplacé** par un hint non-interactif "Auto-détecté · top 12".
-- [x] ~~CTAs hero "Lire le détail" / "Sauvegarder" sans onClick~~ → **wirés** : "Lire le détail" ouvre `headline.url` + marque lu, "Sauvegarder" écrit `kept: true` dans `localStorage.read-articles[headline.id]`. Boutons `disabled` si `url/id` absents.
-- [x] ~~`readState` perdu à la navigation~~ → **persisté** dans `localStorage.veille-read-state` (un seul key cross-corpus, OK car IDs viennent de tables distinctes). Lecture au mount, save à chaque changement via `useEffect`.
-- [ ] **Trend filter naïf** : keyword matching via `split(/\s+/).filter(w => w.length > 3)` sur le label. Les tendances courtes (ex: "MCP", "RAG") ne filtrent rien.
-- [ ] **`SECTION_TO_TYPE` hardcodé** : toute nouvelle section côté pipeline tombera dans "Analyse" par défaut ([data-loader.js:2607](cockpit/lib/data-loader.js:2607)).
-- [ ] **Tone toggle non persistant** : revient à "dense" à chaque navigation.
-- [ ] **`<details>` natifs pour les groupes** : bon pour l'accessibilité mais l'UX est moyen (pas de transition, indicateur basique).
-- [ ] **Pas de pagination au-delà de 400 articles** : un cockpit actif depuis 2 mois perdra les articles plus anciens du corpus visible.
-- [ ] **Hero ne gère pas "pas de release récente"** : `fresh = articles[0]` prend toujours le dernier, même si c'est un vieux article.
-- [x] ~~`prod_cases` (Agents en production) = fake data~~ → **supprimé le 2026-04-27** : la grille mock (BNP / Axa / SG / Allianz) ne reflétait pas l'actualité réelle. Pas de pipeline générique pour la régénérer ; on retire plutôt qu'afficher du faux.
-- [ ] **`headline.metrics` reste fake** — benchmarks (SWE-bench, τ-bench, prix, contexte) demandent une curation manuelle.
-- [ ] **`actors_involved` des trends toujours vide** : nécessiterait une dénormalisation dans `signal_tracking` (liste des sources citant le terme).
-- [ ] **Panels frères partagent le composant** : toute modif sur `updates` affecte aussi `sport`, `gaming_news`, `anime`, `news`. Les helpers `loadVeilleReadState` / `saveVeilleReadState` sont donc globaux cross-corpus.
-- [ ] **Couleurs acteurs dérivées d'un hash** : conflits de couleurs possibles avec beaucoup de sources similaires. Palette de 10 couleurs.
+- [ ] La lecture est bornée à 400 lignes : la profondeur se resserre quand la collecte grossit. Un filtre sur sept jours la rendrait stable.
+- [ ] Les sujets sont réunis par les mots des titres : deux titres sans mot commun restent séparés, et deux langues se rejoignent mal.
+- [ ] Les états lu, gardé et archivé restent sur l'appareil. Lu et archivé s'effacent après quatre mois, les articles gardés restent. Un article ne peut pas être à la fois gardé et non lu.
 
 ## Dernière MAJ
-2026-11-24 : le bouton du filtre « Récent · 24h » quitte le haut à droite du cockpit pour le bas à gauche du contenu sur ordinateur et la bande du haut sur téléphone ; il ne s'affiche que sur le Brief et les six flux de veille (pas sur Veille outils, que la spec citait à tort), et ne s'active plus tout seul.
-2026-11-24 : côté pipeline, collecte planifiée en pleine nuit (cron 03:23 UTC, que GitHub peut encore retarder) et articles sauvegardés avant tout appel Gemini ; un flux indisponible ne rougit plus le run ; tendances alimentées par un comptage en mot entier. Spec corrigée : pas d'enrichissement Gemini des articles, cron quotidien (pas `1-5`).
-2026-11-24 : nouveau raccourci Ctrl/Cmd+5 vers l'onglet (liste des raccourcis 1 à 8 refaite après le retrait des onglets Jarvis et Opportunités, ADR-57 et ADR-58 ; c'était Ctrl/Cmd+3). Retrait des lignes « Weekly pipeline » et « Jarvis (local) », pipelines supprimés.
-2026-04-27 — section "Agents en production" supprimée (grille mock BNP/Axa/SG/Allianz qui ne reflétait pas l'actualité réelle). `prodSection={null}` sur la route, suppression du bloc grille dans `panel-veille.jsx`, du `prod_cases` dans `data-veille.js`, du CSS `.vl-prod-grid/.vl-prod-card/...`. Le mode `prodTableMode` reste utilisé par la route `anime` (sorties à venir, données réelles via Jikan).
-2026-04-26 — feed cards exposent `data-recent="1"` quand `date_h <= 24` ; le filtre global du shell (`:root[data-filter-recent="1"]`) masque en CSS les cards `data-recent="0"`. Pas de re-fetch, pas de re-render, pure CSS.
-2026-04-24 — réécriture Parcours utilisateur en vocabulaire produit.
-2026-04-24 — réécriture Fonctionnalités en vocabulaire produit.
-2026-04-23 — acteurs/tendances dynamiques + fix feed fake + CTAs wirés + persistance readState (local, non pushé)
+2026-12-23 : **refonte (ADR-69).** Une liste par jour et une fiche au lieu d'un mur de cartes. Ajoutés : une ligne par sujet, la sélection dans l'onglet, les articles gardés, la liste des archivés, l'annulation, le clavier. Retirés : le bandeau de tête et ses chiffres d'exemple, les cartes d'acteurs et de tendances, le groupement par type et les formats devinés, le bouton de densité, le filtre « Récent », et les boutons de chaque ligne (lire, archiver, ouvrir), passés sur la fiche et au clavier. Une seule clé de lecture, partagée avec le reste du cockpit.
+
+Avant : voir l'historique git de ce fichier.

@@ -1,147 +1,139 @@
 # Carnet d'idées
 
-> Incubateur à backlog sans deadline : capture éclair (barre, formulaire ou palette Ctrl+K) → kanban 5 colonnes (graine → prête → parquée), suggestions tirées des signaux de la semaine, et rien d'inventé quand le carnet est vide.
+> Noter vite, et retrouver : une ligne pour écrire, puis les idées, de la graine à la prête.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Stocker les idées de produits, side-projects, contenus et vie perso captées au fil de l'eau, les laisser mûrir sans pression de date, et les ranger par stade de maturité (5 colonnes : graine → incubation → maturation → prête → parquée). C'est l'onglet qui écrit le plus dans Supabase depuis le navigateur (INSERT + UPDATE sur `business_ideas`). La routine Miroir du soir lit la table et l'événement `idea_moved` chaque soir.
+L'onglet répond à deux besoins : **noter une idée avant qu'elle s'échappe**, et **la retrouver** des mois plus tard. La ligne où l'on écrit passe donc avant tout le reste. Les idées mûrissent sans échéance ; celles qu'on laisse de côté sont parquées, jamais effacées.
 
-Jusqu'au 2026-11-24, une idée mûre pouvait être « promue en opportunité » (`status='promoted'`) pour rejoindre l'onglet Opportunités ; cet onglet est retiré avec l'analyse hebdo qui l'alimentait (ADR-58), et la promotion avec lui. Les idées au statut historique `promoted` s'affichent dans la colonne « Prête ». Le même jour, les 18 idées de démonstration de `data-ideas.js` ont été retirées : elles s'affichaient comme réelles dans le Carnet et sur le Brief.
+L'écran est fait pour un carnet qui commence, et tient avec cinquante idées : recherche, filtres, groupes et colonnes n'apparaissent qu'à partir de sept. La palette (Ctrl+K), commune à tout le cockpit, cherche dans le carnet et sait y noter une idée : elle est décrite ici.
 
 ## Parcours utilisateur
-1. Clic sidebar "Carnet d'idées" (ou Ctrl/Cmd+7) : l'en-tête dit quand le carnet a été modifié pour la dernière fois (« mis à jour hier à 11h00 »), ou qu'il est vide.
-2. Carnet vide : une phrase explique comment capturer la première idée ; aucune carte d'exemple n'est inventée.
-3. Capture éclair dans la barre du haut : un titre suivi de `#libellés`, puis Entrée, et l'idée est enregistrée. Le bouton "Détails" ouvre le formulaire complet prérempli.
-4. Depuis n'importe quel écran, Ctrl+K puis « Créer une idée : … » enregistre l'idée sans quitter l'écran en cours ; le Carnet la montre dès qu'on l'ouvre (ou se recharge s'il est déjà affiché).
-5. Si des termes sont nouveaux ou en hausse cette semaine dans les Signaux et qu'aucune idée ne les aborde, une section « Suggestions » propose d'en faire des idées ("Ajouter au carnet" ouvre aussitôt la fiche de la nouvelle idée, "Ignorer" la masque).
-6. L'idée phare (la prête la plus récemment travaillée, à défaut la plus récente en maturation) apparaît en grande carte : pitch, description, âge, signaux liés, actions Modifier / Parquer.
-7. Choix entre la vue **Pipeline** (défaut) et la vue **Galerie**, avec filtres par catégorie et par libellés combinables.
-8. En vue **Pipeline**, cinq colonnes (Graine → En incubation → En maturation → Prête → Parquée) ; glisser une carte d'une colonne à l'autre la fait mûrir. Sur téléphone, le déplacement passe par le menu « Déplacer » de la fiche.
-9. Clic (ou Entrée au clavier) sur une carte : la fiche s'ouvre avec le titre, la description et les notes, deux champs distincts, les libellés avec autocomplétion, le stade, l'âge, les signaux liés et le menu « Déplacer vers ».
-10. Un clic sur une pastille de signal ouvre l'onglet Signaux directement sur ce signal.
-11. Après chaque enregistrement, revenir sur l'onglet montre l'état réel de la base : une idée captée ou déplacée ne disparaît plus.
-12. Raccourcis : Alt+N, depuis n'importe quel onglet, ouvre le Carnet et place le curseur dans la barre de capture ; Alt+Maj+N ouvre le formulaire complet quand le Carnet est affiché, et ailleurs la palette en mode « nouvelle idée » ; P / G bascule entre Pipeline et Galerie. Ctrl+N n'est plus utilisé : le navigateur le réserve à une nouvelle fenêtre.
+1. À l'ouverture, la phrase sous le titre dit où en est le carnet : « 14 idées, dont 2 prêtes », « 3 idées, la dernière notée hier », ou « Rien de noté pour l'instant ».
+2. Écrire dans la bande claire du haut, puis Entrée ou « Noter ». Un mot précédé d'un dièse devient un libellé ; dès qu'on écrit, les libellés déjà utilisés se posent d'un toucher.
+3. « Détailler » ouvre la fenêtre complète avec le texte déjà saisi, pour ajouter une description avant de noter.
+4. Toucher une idée ouvre sa fiche : à droite quand l'écran est assez large, par-dessus la liste sinon.
+5. Dans la fiche, toucher une étape du levier y range l'idée. Écrire dans « Notes » suffit : elles s'enregistrent quand on quitte le champ.
+6. « Parquer » met l'idée de côté ; « Reprendre » prend alors sa place. Si la fiche était ouverte par-dessus la liste, elle se referme et un message propose « Annuler » pendant six secondes.
+7. « Modifier » ouvre le titre, la description, les notes et les libellés. « Enregistrer » ou Ctrl+Entrée valide ; fermer avec un texte non enregistré demande d'abord ce qu'on veut en faire.
+8. À partir de sept idées : chercher un mot, filtrer par libellé, ranger par étape (P) ou par date (G).
+9. Sur PC, glisser une idée d'une étape à l'autre à la souris.
+10. En bas, les pistes des signaux, deux au plus, aucune si leur relevé est arrêté : « Noter » en fait une idée, la croix l'écarte.
+11. Depuis un autre onglet, Alt+N ouvre le Carnet, curseur prêt. Alt+Maj+N note sans quitter l'onglet.
+12. Ctrl+K, « Rechercher » dans la colonne de gauche, ou la loupe du menu « Tout » au téléphone : taper quelques lettres, choisir un onglet, une idée, un concept ou un article. « Noter », au pied, garde ce qu'on vient d'écrire.
 
 ## Fonctionnalités
-- **Capture éclair avec hashtags** : barre de saisie en tête de page, un titre suivi de `#libellés` puis Entrée crée l'idée ; les hashtags deviennent des libellés réutilisables.
-- **Capture depuis la palette** : « Créer une idée : … » dans la palette Ctrl+K enregistre l'idée directement ; le Carnet la montre à l'ouverture suivante.
-- **Carnet vide honnête** : sans idée, l'écran le dit et explique comment commencer ; plus aucune idée de démonstration.
-- **Date de dernière modification réelle** : l'en-tête affiche la date de la dernière écriture dans le carnet, jamais une date figée.
-- **Hero 4 chiffres** : idées, captées cette semaine, en maturation, prêtes (accordés au singulier comme au pluriel).
-- **Idée phare** : la prête la plus récemment travaillée mise en avant, avec pitch, description, âge, signaux liés et actions Modifier / Parquer. Les barres Impact et Effort n'apparaissent que si ces valeurs sont renseignées : plus de 3/5 inventé ni de compteur « touchée N fois ».
-- **Pipeline kanban 5 colonnes** : Graine → En incubation → En maturation → Prête (« À lancer ou à parquer ») → Parquée, avec glisser-déposer ; les anciennes idées « promues » apparaissent dans la colonne Prête.
-- **Vue galerie** : mur de post-its colorés par catégorie, les prêtes en premier.
-- **Filtres combinables** : cinq catégories (Business / Side project / Contenu / Jarvisception / Vie perso) et sélection multiple de libellés.
-- **Fiche d'édition** : titre, description et notes éditables séparément (enregistrer ne remplace plus jamais la description par les notes), libellés avec autocomplétion, stade et âge en lecture, menu « Déplacer vers », bouton Parquer ; Ctrl+Entrée enregistre.
-- **Écritures qui tiennent** : une idée captée, modifiée ou déplacée reste visible quand on quitte l'onglet et qu'on y revient.
-- **Suggestions** : termes nouveaux ou en hausse cette semaine (jamais un terme absent de la semaine) pas encore couverts par une idée ; accepter crée l'idée et ouvre sa fiche, ignorer la masque définitivement.
-- **Pastilles de signal ciblées** : un clic ouvre l'onglet Signaux sur le signal concerné, détail déplié.
-- **Accessible au clavier** : cartes, filtres et vues se manipulent au clavier, avec un focus visible.
+- **Noter en une ligne** : une idée et ses libellés, Entrée, c'est noté, et le curseur reste là pour la suivante. Maj+Entrée va à la ligne. Un #libellé commencé ne propose plus que ceux qu'il annonce. Une longue dictée se coupe toute seule : la première phrase fait le titre, le reste la description, et l'écran l'annonce avant de noter.
+- **Texte gardé** : ce qui est écrit sans être noté reste dans la bande, même après la fermeture de l'application. Une modification interrompue (onglet changé, application fermée) est reprise quand on rouvre la même fenêtre, qui le signale. Si l'enregistrement échoue, l'écran le dit et garde le texte.
+- **Cinq étapes** : graine, en incubation, en maturation, prête, parquée. Jusqu'à six idées, une seule liste, les prêtes d'abord, où chaque bande dit son étape. Au-delà, un groupe par étape, sans groupe vide : les prêtes en tête, cinq idées par groupe, la suite à la demande. Au téléphone, les parquées arrivent repliées.
+- **Colonnes** : sur un grand écran, à partir de sept idées réparties sur au moins deux étapes, une colonne par étape, dans l'ordre où une idée mûrit. Son nom reste en vue pendant qu'on descend, et une colonne qui reste seule ne s'étire pas.
+- **Par date** : la même liste, de la dernière idée retouchée à la plus ancienne.
+- **Recherche** : dans le titre, la description, les notes, les libellés et les signaux liés, sans se soucier des accents ni des majuscules.
+- **Libellés** : les six plus utilisés, avec leur nombre, et les autres à la demande. Au doigt, une seule rangée, qu'on fait glisser. En choisir deux montre les idées qui portent l'un ou l'autre.
+- **Fiche d'une idée** : quand elle a été notée puis retouchée, son étape, son texte, ses libellés, les signaux liés avec leur tendance, puis ses notes, à droite du reste sur un très grand écran. Une adresse écrite dans le texte ou les notes devient un lien. Un libellé montre les idées qui le portent ; un signal ouvre l'onglet Signaux sur ce terme.
+- **Notes sur place** : on écrit dans la fiche, sans ouvrir de fenêtre. Elles se lisent comme le reste du texte ; le cadre du champ ne se montre qu'au survol et quand on écrit. Elles partent en base quand on quitte le champ, la fiche ou l'application, avec « Enregistrer » ou Ctrl+Entrée. Si la base ne répond pas, elles restent écrites, avec « Réessayer », et repartent au prochain passage dans l'onglet.
+- **Fenêtre d'édition** : une virgule, Entrée ou Tab valide un libellé, une liste collée est découpée, Retour arrière retire le dernier. Une idée sans titre n'est pas enregistrée, et le champ dit pourquoi.
+- **Pistes des signaux** : les deux premiers termes nouveaux ou en hausse qu'aucune idée n'aborde et qu'on n'a pas écartés. Quand le relevé est arrêté, plus aucune, et un signal lié affiche « Relevé des signaux arrêté ». Une piste notée reste reliée à son signal, que sa fiche montre, sans texte tout fait à effacer ; une piste écartée peut être reprise pendant six secondes, puis ne revient plus.
+- **Palette** : sans rien taper, les onglets les plus ouverts sur cet appareil. Un onglet répond dès la première lettre ; les idées du carnet, les concepts du wiki et les articles, dès la deuxième. La saisie se comprend comme dans l'onglet Recherche : tous les mots, en français ou en anglais. Six articles au plus ; « Tout ce qui parle de… » ouvre alors la Recherche avec les mêmes mots. Flèches ou Tab pour choisir, Entrée pour ouvrir, Échap pour fermer. Au téléphone, elle s'ouvre en haut de l'écran et reste au-dessus du clavier.
+- **Noter depuis la palette** : « Noter » reste au pied, quoi qu'on trouve. Dès qu'un #libellé accompagne le texte, il est choisi d'avance, et la palette ne cherche plus de concepts ni d'articles.
+- **Rien d'inventé** : un carnet vide le dit. Impact et effort n'apparaissent que s'ils sont renseignés.
 
-## Front — structure UI
-Fichier : [cockpit/panel-ideas.jsx](cockpit/panel-ideas.jsx), monté par [app.jsx](cockpit/app.jsx). Cadre (catégories, étapes) : [cockpit/data-ideas.js](cockpit/data-ideas.js), sans idée ni date. Modale : [cockpit/components-ticket.jsx](cockpit/components-ticket.jsx).
+## Front : structure UI
+Fichiers : [cockpit/panel-ideas.jsx](../../cockpit/panel-ideas.jsx) et [cockpit/styles-ideas.css](../../cockpit/styles-ideas.css) (préfixe `idea-`) ; fenêtre d'édition : [cockpit/components-ticket.jsx](../../cockpit/components-ticket.jsx) et [cockpit/styles-ticket.css](../../cockpit/styles-ticket.css) (`tk-`) ; palette : [cockpit/command-palette.jsx](../../cockpit/command-palette.jsx) et [cockpit/styles-palette.css](../../cockpit/styles-palette.css) (`pal-`), rendue par [app.jsx](../../cockpit/app.jsx). Étapes et forme de départ, sans idée ni date : en tête de [cockpit/lib/data-loader.js](../../cockpit/lib/data-loader.js). Route `"ideas"`, raccourci Ctrl+7 ou Cmd+7, panel Tier 2.
 
-Structure DOM :
-- `.panel-page[data-screen-label="Carnet d'idées"]`
-  - `.panel-hero` : eyebrow `Carnet d'idées · mis à jour {IDEAS_DATA.updated}` (ou « vide pour l'instant »), titre, sous-titre (phrase d'accueil si vide), `.id-herometa` (4 stats, masqué si vide)
-  - `.id-capture` : input (`maxLength` 200, `aria-label`), bouton `.id-capture-go`, bouton "Détails", message `.id-capture-msg--ok|--err` (`role="status"` / `"alert"`), aide clavier (masquée sous 600 px)
-  - `.id-suggests` (si au moins une suggestion)
-  - Carnet vide : `.id-empty` à la place de l'idée phare et des vues
-  - Sinon : `.id-flagship` (si une prête ou une en maturation), `.id-viewswitch` (boutons `aria-pressed` + `.id-viewswitch-count`), `.id-cats`, `.id-labfilters` (pastilles cliquables = boutons), puis `.id-pipe > .id-pipe-col × 5` (cartes `role="button"` focusables, `.id-pipe-col-empty`) ou `.id-gallery > .id-note × N`
-  - `<TicketModalSlot>` → `window.TicketModal` avec `withNotes`
-- Retirés le 2026-11-24 : le détail en ligne `IdeaDetail` (état `openId`, `handleSetLabels`, styles `.id-detail*`, `.id-lab-editor`, `.id-lab-input`), le compteur `×N` / `.id-pipe-card-touched`, les styles en ligne remplacés par des classes.
+| Zone (`Split`) | Matière | Contenu |
+|---|---|---|
+| liste | tôle | `Head` et la phrase d'état ; `Capture` (bande claire `.idea-note`) ; `.idea-tools` (`Search`, `Seg` Étape ou Date) et `.idea-labels` ; `Pile` de bandes, en une liste ou dans `.idea-board` ; « Pistes des signaux » |
+| fiche | fiche | `Fiche` : levier d'étape (`.idea-lever`), texte, libellés, signaux liés, puis `Notes`, à la taille de ce qu'on y écrit : cliquer dans le blanc du dessous continue le texte ; au pied (`.idea-acts`), « Modifier » et « Parquer » ou « Reprendre » |
+| fenêtre d'édition | fiche | `window.TicketModal` : `Sheet size="full"`, le bouton qui enregistre en haut, la question avant de fermer au pied |
+| palette | tôle, champ clair, ligne choisie en verre | `window.CommandPalette` : `Sheet` accroché en haut, champ `combobox`, réponses en `listbox` groupées par nature, « Noter » au pied |
 
-Catégories frontend (fixes) : `business | side | content | jarvis | life` ; le mapping DB `sector → category` est dans le loader. Les cartes du pipeline affichent le libellé de la catégorie, plus son identifiant anglais.
+- Deux comptes décident de la forme, jamais le filtre en cours : plus de six idées (`FEW`), et leur répartition sur plusieurs étapes. Les colonnes demandent aussi 1 080 px de zone utile ; la fiche s'ouvre alors dans un `Sheet` de côté. Un petit carnet montre quand même `.idea-tools` s'il est rangé par date, et `.idea-labels` s'il est filtré.
+- De 800 à 1 080 px, et au-delà quand il n'y a pas de colonnes, la fiche tient à droite de la liste. Sous 800 px, elle s'ouvre dans un `Sheet` ; jusqu'à six idées (`.idea.is-few`), chaque bande montre alors trois lignes du texte, huit quand l'idée est seule.
+- Largeurs : dans la fiche d'à côté, tout suit une seule largeur, celle d'une ligne qui se lit bien (`--measure`), du levier aux boutons du pied ; à partir de 1 500 px de zone utile, les notes passent à droite du reste. Une colonne d'étape prend au plus 480 px, ou près d'un quart de la zone quand elle est très large.
+- Jusqu'à six idées, leurs titres dominent et les pistes passent au second plan. Une idée seule ne montre que son étape : la phrase sous le titre donne déjà sa date.
+- Tant que la liste montre une idée, la fiche d'à côté en montre une : d'office la première, gardée si la liste change d'ordre sous elle. Si la recherche ne trouve rien, « Aucune idée ouverte ».
+- Plier le Duo garde le texte, la recherche et la fiche qu'on a choisie, modifiée ou fait défiler (`onHold` de `Split`) ; montrée d'office et pas touchée, elle se referme. Si la fenêtre d'édition est ouverte, la fiche attend qu'elle se ferme (`waits`) : devenue fenêtre à son tour, elle passerait devant.
+- Les étapes sans titre à l'écran apparaissent en bas (`.idea-drops`) le temps d'un glissement.
 
-Route id = `"ideas"`. **Panel Tier 2**.
-
-## Front — fonctions JS
+## Front : fonctions JS
 | Fonction | Rôle | Fichier |
 |----------|------|---------|
-| `PanelIdeas({ data, onNavigate })` | Composant racine : état (vue, catégorie, libellés, capture, modale, pending), carnet vide, idée phare | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `allIdeas` (mémo) | Copie d'affichage de `IDEAS_DATA.ideas` où `promoted` devient `ready_to_promote` avec `status_db: "promoted"` (statut réel gardé pour la télémétrie) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `FlagshipIdea({ idea, onOpenSignal, onDig, onArchive, pending })` | Grande carte de l'idée phare ; `IdeaScores` n'affiche Impact / Effort que s'ils sont renseignés | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `PipelineView({ ideas, stages, categories, onOpen, onMoveStatus, pending })` | 5 colonnes, glisser-déposer HTML5, cartes focusables (Entrée / Espace) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `GalleryView({ ideas, onOpen })` | Mur de post-its, prêtes d'abord | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `SuggestionsSection({ allIdeas, onAccept, onDismiss, dismissedIds })` | Termes `new` / `rising` de `SIGNALS_DATA` (les absents ont `trend: "absent"` et n'y entrent pas), max 5 | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `TicketModalSlot(...)` | Injecte stade, âge, scores (s'ils existent), signaux, menu « Déplacer vers », bouton Parquer ; passe `withNotes` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `IdSignalChip({ name, onClick })` | Pastille de signal (point de tendance) ; le clic pose `signals-focus-name` puis ouvre l'onglet Signaux | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `patchIdea(id, patch)` | `freshHeaders()` puis `PATCH /business_ideas?id=eq.{id}` ; en cas de succès, fusionne le patch dans la ligne brute (`IDEAS_DATA._raw`), rebâtit l'idée par `cockpitDataLoader.ideaFromRow`, puis `afterWrite` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `createIdea({ title, body, notes, labels, signals })` | `freshHeaders()` puis `POST /business_ideas` ; la ligne rendue devient une idée par `ideaFromRow`, puis `afterWrite` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `afterWrite(rawRows, ideas)` | Met à jour `IDEAS_DATA._raw`, `.ideas`, `.updated`, `.updated_iso`, puis `cockpitDataLoader.invalidateCache("ideas")` : le retour sur l'onglet relit la base | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `handleMoveStatus(id, next)` | Glisser-déposer, menu « Déplacer » et Parquer : `patchIdea({status, updated_at})` puis `track("idea_moved", { id, from_status, to_status })` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `handleArchive(id)` | Confirmation, puis `handleMoveStatus(id, "parked")` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `openEditModal(idea)` / `handleModalSave(ticket)` | Fiche : `description` ← `idea.body`, `notes` ← `idea.notes` (plus de remplacement de l'un par l'autre) ; enregistre `{title, description, notes, labels, updated_at}` puis `track("idea_edited")` ; en création, `track("idea_captured")` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `handleCapture()` | Analyse les hashtags, `createIdea`, `track("idea_captured", { id, labels })` | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| Palette (hors panel) | `cockpit/command-palette.jsx::createIdea()` écrit directement dans `business_ideas` (`idea_captured` avec `source:"palette"`), puis `app.jsx::refreshIdeas` invalide le cache `ideas` et recharge le Carnet s'il est affiché ; le panel n'a plus de clé `ideas-prefill` à lire | [command-palette.jsx](cockpit/command-palette.jsx) |
-| `normalizeLabel` / `parseHashtags` / `labelTint` / `daysSince` / `ageLabel` / `idStoreGet` / `idStoreSet` | Utilitaires (libellés, âge, accès `localStorage` protégés) | [panel-ideas.jsx](cockpit/panel-ideas.jsx) |
-| `TicketModal({ …, withNotes })` | Modale générique ; avec `withNotes`, un champ Notes distinct de la Description, renvoyé dans `notes` | [components-ticket.jsx](cockpit/components-ticket.jsx) |
-| `T2.ideas()` | `GET business_ideas?order=created_at.desc&limit=100`, mémoïsé `ideas` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `ideaFromRow(row)` | Ligne → idée : `kicker` (« Idée · date » pour le secteur `other`), `one_liner`, `body`, `notes`, `status`, dates, `impact` / `effort` (null sans donnée), `signals` ; plus de `touched_count`, `alignment`, `origin`, `related_ids` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `buildIdeasFromDB(rows, now)` | Toujours une forme complète, même vide : `ideas` triées (prêtes puis récentes), `stats`, `updated_iso` = max(`updated_at`, `created_at`), `updated` = `ideasUpdatedLabel` | [data-loader.js](cockpit/lib/data-loader.js) |
-| `ideasUpdatedLabel(iso, now)` | « aujourd'hui à 14h30 », « hier à 09h05 », « le 27 avril » (année si différente), heure locale | [data-loader.js](cockpit/lib/data-loader.js) |
-| `loadPanel("ideas")` case | `T2.ideas()` (+ historique des signaux si `SIGNALS_DATA` ne vient que de l'échantillon du démarrage) → remplace toujours `IDEAS_DATA.ideas`, `stats`, `updated`, `updated_iso`, `_raw` | [data-loader.js](cockpit/lib/data-loader.js) |
+| `PanelIdeas({ onNavigate })` | L'onglet : forme de la liste, idée choisie, gestes | panel-ideas.jsx |
+| `readNote(text)` | Texte tapé en `{ title, body, labels }` ; au-delà de 110 caractères, coupe à la première phrase | panel-ideas.jsx |
+| `seat(idea, stages, target)` | Étape d'affichage : `promoted` (ancienne promotion) va avec les prêtes, un statut inconnu avec les parquées ; `status_db` garde celui de la base. `target` : l'étape demandée, pendant l'écriture. Écarte le libellé `other`, secteur par défaut recopié | panel-ideas.jsx |
+| `news(ideas)` | La phrase sous le titre | panel-ideas.jsx |
+| `leadsFrom(ideas, dismissed)`, `signalNews(name)` | Pistes : les termes nouveaux ou en hausse, moins ceux qu'une idée porte ou qu'on a écartés, puis les deux premiers ; aucune si le relevé est arrêté (`stale`). Un signal en clair | panel-ideas.jsx |
+| `createIdea(...)`, `patchIdea(id, fields)`, `afterWrite(raw, ideas)` | `sb.write`, qui échoue si aucune ligne n'est touchée, puis `IDEAS_DATA` à jour et `invalidateCache("ideas")` : le retour sur l'onglet relit la base | panel-ideas.jsx |
+| `handleMoveStatus(id, next, options)`, `handleResume(id)`, `saveNotes(id)` | Étape et notes. Les écritures d'une même idée passent l'une après l'autre (`inTurn`) et la dernière étape demandée gagne ; aux flèches du clavier, on attend une demi-seconde sans frappe. L'étape quittée en parquant est gardée sur l'appareil, pour y revenir | panel-ideas.jsx |
+| `fail(id, where, said, retry)` | Un échec se lit dans la fiche si on la voit encore ; sinon dans un message, avec « Réessayer ». Celui d'une piste se lit sous elle | panel-ideas.jsx |
+| `handleArchive(idea)` | Parque, puis ferme la fenêtre de la fiche, jamais avant une demi-seconde : le second appui d'un double toucher tomberait sur ce qui est derrière | panel-ideas.jsx |
+| `Capture`, `handleModalSave`, `handleAcceptSuggestion` | Les trois façons de créer dans l'onglet ; `handleModalSave` enregistre aussi une modification | panel-ideas.jsx |
+| `window.__ideasFocusCapture`, `window.__ideasOpenCreate` | Posées tant que l'onglet est affiché, appelées par Alt+N et Alt+Maj+N d'app.jsx | panel-ideas.jsx |
+| `window.__ideasShow(id, row)`, `window.__ideasAdd(row)` | De même, pour la palette : ouvrir une idée, ajouter celle qu'elle vient de noter | panel-ideas.jsx |
+| `TicketModal({ mode, initial, title, withNotes, focus, labelSuggestions, draftKey, onSave, onCancel })` | Fenêtre d'édition ; `onSave` lève une erreur au message lisible, la fenêtre l'affiche et garde le texte | components-ticket.jsx |
+| `readDraft(key)`, `writeDraft(key, ticket)` | Texte d'une fenêtre quittée sans enregistrer, gardé sous son nom (`draftKey`) ; effacé une fois enregistré ou abandonné | components-ticket.jsx |
+| `CommandPalette({ open, mode, activePanel, onNavigate, onIdeaCreated, onClose })` | La palette ; `mode="idea"` n'y fait que noter | command-palette.jsx |
+| `readBook()`, `inBook(rows, find, max)` | Le carnet, tel que le chargeur le garde en mémoire ; les idées que retient `find`, un chercheur de `searchWords`, quatre au plus, un titre d'abord. `inBook` est testée par [tests/test_nav_view.mjs](../../tests/test_nav_view.mjs) | command-palette.jsx |
+| `searchWords` : `understand`, `started`, `inFrench`, `where`, `finder` | La saisie, comprise comme dans l'onglet Recherche : tous les mots, leurs équivalents français et anglais, les mots courts entiers ; en filtre pour la base, ou en chercheur dans un texte. Testées par [tests/test_search_words.mjs](../../tests/test_search_words.mjs) | lib/search-words.js |
+| `searchNav`, `topPanels`, `ideaFromText`, `normalizeIdeaLabel`, `ideaRow` | Onglets cherchés, onglets fréquents, idée et ses libellés, ligne à écrire ; testées avec `inBook` | nav.js |
+| `ideaFromRow(row)`, `buildIdeasFromDB(rows)` | Ligne de la base en idée ; tout le carnet, même vide ; testées par [tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tools.mjs), comme `readNote`, `seat`, `news`, `leadsFrom` et `handleMoveStatus` | lib/data-loader.js |
 
-## Back — sources de données
+## Back : sources de données
 
-| Table | Colonnes (schéma live) | Usage |
-|-------|------------------------|-------|
-| `business_ideas` | `id uuid PK, title text NOT NULL, description text, sector text, related_trends text[], related_concepts text[], status text DEFAULT 'seed', market_size_estimate text, competition_level text, timing_score text, notes text, competitors jsonb DEFAULT '[]', created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), labels text[] NOT NULL DEFAULT '{}'` | **Lu** (100 dernières, ordre de création). **Écrit** : INSERT (capture, formulaire, suggestion), PATCH (déplacement, parking, édition). **Jamais DELETE** (aucune policy). `market_size_estimate`, `competition_level`, `timing_score` et `competitors` ne sont écrits par rien aujourd'hui. |
-| `signal_tracking` | via l'onglet Signaux | Suggestions et pastilles de tendance (historique de la fenêtre, chargé par le cas `ideas` si besoin). |
+| Table | Colonnes | Usage |
+|-------|----------|-------|
+| `business_ideas` | lues : `id, title, description, notes, status, labels, related_trends, related_concepts, market_size_estimate, competition_level, created_at, updated_at` ; écrites : `title, description, notes, status, labels, related_trends, created_at, updated_at`, et `sector` toujours à `other` | 100 dernières lues, par l'onglet et par la palette. INSERT (capture, fenêtre, piste, palette, Signaux, Revue), PATCH (étape, notes, modification). Jamais DELETE |
+| `signal_tracking` | les mêmes lignes que l'onglet Signaux, lues au démarrage | pistes, tendance des signaux liés |
+| `articles` | `id, title, summary, url, source, section, date_published, date_fetched` | palette : 6 au plus, cherchées dans `title`, `source` et `summary` |
+| `pipeline_health` | dernier passage de la veille | savoir si le relevé des signaux est arrêté |
+| `wiki_concepts` | `slug, name` ; pour les pistes, la lecture en bref du démarrage | palette : 4 au plus, cherchées dans `name`, `slug` et `summary_beginner` ; pistes : les termes nouveaux |
 
-Volumétrie (2026-11-24) : **1 ligne**, au statut historique `promoted`, affichée dans la colonne Prête.
+**RLS** : `authenticated` peut lire, insérer et modifier `business_ideas` ([sql/006_rls_authenticated.sql](../../sql/006_rls_authenticated.sql)). Aucune politique DELETE : « Parquer » écrit `status = 'parked'`.
 
-**RLS** : 3 politiques sur `authenticated` : `auth_select`, `auth_insert`, `auth_update` ([sql/006_rls_authenticated.sql](sql/006_rls_authenticated.sql)). Aucune politique DELETE : "Parquer" est un UPDATE `status='parked'`.
-
-## Back — pipelines qui alimentent
-- **Aucun** : `main.py` n'écrit pas dans `business_ideas`. Les idées viennent de la capture, du formulaire et des suggestions.
-- **Lecteurs** : la routine distante Miroir du soir (`docs/cowork-routines/daily-mirror.md`) lit les idées du jour et `idea_moved` (`from_status`, `to_status`) ; la Recherche cherche dans les idées.
-- **Retirés le 2026-11-24** : l'indexeur RAG de l'assistant local (ADR-57) et le bouton « Envoyer au Carnet » des Opportunités (ADR-58).
+## Back : pipelines qui alimentent
+- **Aucun** : les idées viennent toutes du cockpit.
+- **Lecteurs** : la routine Miroir du soir (`docs/cowork-routines/daily-mirror.md`) lit les idées du jour et `idea_moved` ; la Recherche cherche dans les idées.
 
 ## Appels externes
-- **Supabase REST** :
-  - `GET /rest/v1/business_ideas?order=created_at.desc&limit=100` (`T2.ideas()`, mémoïsé, invalidé après chaque écriture).
-  - `POST /rest/v1/business_ideas` (`createIdea`), `PATCH /rest/v1/business_ideas?id=eq.{id}` (`patchIdea`), précédés de `window.sb.freshHeaders()`.
-- **localStorage** : `idea.view`, `idea.cat`, `idea.labels`, `idea.suggestDismissed` (préférences) ; `signals-focus-name` (écrite au clic sur une pastille de signal).
-- **Télémétrie** (`docs/telemetry.md`) : `idea_captured` `{id, labels}`, `idea_moved` `{id, from_status, to_status}` (aussi pour Parquer), `idea_edited` `{id}`, `suggestion_accepted` `{key, source}`. `idea_archived` et `idea_promoted` ne sont plus émis.
+- **Supabase REST** : `GET business_ideas?order=created_at.desc&limit=100` (`T2.ideas()`, mémoïsé, vidé après chaque écriture), `POST`, `PATCH ?id=eq.{id}`. La palette passe par la même lecture du carnet, et lit `articles` et `wiki_concepts` 250 ms après la dernière frappe ; une réponse en retard est ignorée.
+- **localStorage** : `idea.draft` (texte en cours dans la bande), `idea.notes` (notes tapées, pas encore en base), `idea.parkedFrom` (étape quittée en parquant), `ticket.drafts` (fenêtres quittées sans enregistrer, cinq au plus), `idea.view` (`pipeline` par étape, `gallery` par date), `idea.labels` (filtre), `idea.suggestDismissed` (pistes écartées), `ideas-open-entry` (idée à ouvrir en arrivant : palette, Recherche, ou « Voir » d'une idée née dans un autre onglet), `signals-focus-name` (posée en ouvrant un signal), `veille-prefill-query` (posée par la palette, pour la Recherche), `cockpit-open-counts` (onglets ouverts en trente jours, que la palette relit).
+- **Télémétrie** ([telemetry.md](../telemetry.md)) : `idea_captured`, `idea_moved`, `idea_edited` (fenêtre ou notes), `suggestion_accepted`, `palette_action` (`kind` : `nav`, `idea_open` pour une idée ouverte, `idea` pour une idée notée, `wiki`, `article`, `search` pour la suite dans la Recherche) ; `link_clicked` pour un article ouvert de la palette.
 
 ## Dépendances
-- **Onglets in** : sidebar ; Alt+N et Ctrl/Cmd+7 ; palette Ctrl+K (« Créer une idée : … », enregistrée par la palette, ou Alt+Maj+N hors du Carnet). L'état « à jour » du Brief ne renvoie plus vers le Carnet depuis le 2026-11-24 (il propose « Revoir la sélection » et « Parcourir la veille »).
-- **Onglets out** : Signaux (pastille ciblée).
-- **Globals lus** : `window.IDEAS_DATA` (ideas, stages, categories, stats, updated), `window.SIGNALS_DATA.signals`, `window.TicketModal`, `window.cockpitDataLoader` (`ideaFromRow`, `ideasUpdatedLabel`, `invalidateCache`), `window.sb`, `window.track`, `window.cockpitConfirm`, `window.cockpitToast`.
-- **Variables d'env / secrets** : aucun côté front.
+- **Onglets amont** : Signaux et Revue (« En faire une idée »), Recherche (idée trouvée), palette.
+- **Onglets aval** : Signaux (terme lié), Recherche, Wiki et tous les onglets par la palette.
+- **Globals lus** : `IDEAS_DATA`, `SIGNALS_DATA`, `COCKPIT_DATA`, `cockpitNav`, `cockpitDataLoader`, `signalsView`, `searchWords`, `articleView`, `sb`.
+- **Variables d'env / secrets** : aucune.
 
 ## États & edge cases
-- **Loading** : `PanelLoader` pendant le chargement Tier 2.
-- **Base vide** : carnet vide annoncé (« Aucune idée pour l'instant »), pas de chiffres, pas d'idée phare ni de colonnes ; la barre de capture et les suggestions restent. Plus jamais les idées de démonstration (y compris en mode file://).
-- **Hors connexion / client absent** : la capture dit « Hors connexion : l'idée n'a pas été enregistrée. » ; un déplacement en échec affiche « Déplacement impossible, réessaie. ».
-- **Échec d'écriture** : rien n'est modifié à l'écran (l'état n'est mis à jour qu'après succès) ; la fiche affiche l'erreur et reste ouverte.
-- **Retour sur l'onglet** : l'onglet est monté avec la liste en mémoire (écritures comprises), puis relit la base (cache invalidé) : aucune écriture ne disparaît.
-- **Glisser sur sa propre colonne** : rien. Pendant un envoi : la carte n'est plus déplaçable (`pending`).
-- **Idée au statut historique `promoted`** : colonne Prête à l'affichage ; la déplacer écrit le nouveau statut et `idea_moved` rapporte `from_status: "promoted"`.
-- **Capture sans titre** (« #a #b ») : « Il faut au moins un titre avant les #libellés. »
-- **Suggestion ignorée** : masquée pour de bon (préférence locale).
+- **Chargement** : l'écran d'attente commun, puis la liste. Remonté parce qu'une table a changé, l'onglet garde le texte en cours et le curseur.
+- **Retour dans l'onglet** : pendant dix minutes, la recherche, les listes dépliées et l'idée ouverte sont reprises, sauf si un autre onglet ou la palette en demande une autre.
+- **Lecture ratée** : écran d'erreur commun. Si seuls les signaux manquent, « Lecture incomplète » le dit et le carnet s'ouvre sans piste.
+- **Carnet vide** : « Ton carnet est vide » et comment commencer ; la bande et les pistes restent.
+- **Hors connexion ou base muette** : l'écran dit ce qui n'est pas enregistré, là où l'on vient de toucher. Une étape refusée revient à la précédente, l'erreur s'affiche sous le levier ; un échec de « Parquer », au pied de la fiche ; celui des notes, sous leur champ ; celui d'une piste, sous elle, à côté du bouton qui réessaie.
+- **Écriture lente** : l'étape demandée se voit tout de suite. Si la fiche n'est plus à l'écran quand la base refuse, un message nomme l'idée et permet de réessayer.
+- **Double toucher** : « Reprendre » prend la place de « Parquer », un double appui n'en fait qu'un.
+- **Libellés sans texte** (« #cuisine #voix ») : « Ajoute quelques mots avant les libellés. »
+- **Rien ne correspond** : la recherche est nommée ; « Effacer la recherche » ou « Effacer les filtres » enlève l'une et les autres.
+- **Idée notée pendant une recherche** : la recherche s'efface, et le filtre avec elle. Un filtre seul ne s'efface que si l'idée n'y répond pas.
+- **Longues listes** : cinq idées par étape dans une liste, quarante par colonne, par date ou pendant une recherche, puis la suite à la demande. L'idée ouverte est toujours montrée.
+- **Fenêtre d'édition fermée pendant l'enregistrement** : il se termine ; s'il échoue, un message le dit et le texte est repris à la prochaine ouverture.
+- **Palette, base lente** : tant que la recherche n'est pas finie, seuls un onglet ou une idée du carnet sont choisis d'avance ; une Entrée trop rapide ne note pas d'idée par erreur.
+- **Palette, base muette** : les onglets restent cherchés, et le carnet s'il a déjà été lu ; une ligne le dit, ou nomme les articles ou le wiki si eux seuls manquent.
 
 ## Limitations connues / TODO
-- [ ] **Glisser-déposer inopérant au doigt** : sur téléphone, le déplacement passe par la fiche.
-- [ ] **Suggestion ignorée irréversible** sans vider la préférence locale.
-- [ ] **Pas de déduplication approchée** à la création (« Launch LoRA » et « Lancer un LoRA » coexistent).
-- [ ] **Impact / Effort jamais renseignés** : aucune interface ni pipeline n'écrit `market_size_estimate` / `competition_level` ; les barres n'apparaissent donc pas.
-- [ ] **Recherche globale** : `cockpit/panel-search.jsx` interroge une colonne `teaser` qui n'existe pas (signalé au chantier concerné, la recherche d'idées échoue en silence).
-- [x] ~~**Brief** : l'état « Tu as fait le tour » annonçait toujours « 2 idées qui dorment »~~ → **retiré (2026-11-24)** : l'état « à jour » du Brief ne montre plus d'idées.
-- [x] ~~**`IDEAS_DATA.updated` figé au 21 avril**~~ → **corrigé (2026-11-24)** : date de la dernière écriture des lignes, recalculée après chaque écriture.
-- [x] ~~**Écritures écrasées au retour sur l'onglet**~~ → **corrigé (2026-11-24)** : cache invalidé après chaque écriture réussie.
-- [x] ~~**La fiche remplaçait la description par les notes**~~ → **corrigé (2026-11-24)** : deux champs distincts.
-- [x] ~~**Idées de démonstration servies en production**~~ → **retirées (2026-11-24)**.
-- [x] ~~**Scores 3/5 et « touchée 1 fois » inventés**~~ → **retirés (2026-11-24)**.
-- [x] ~~**Détail en ligne mort (`IdeaDetail`)**~~ → **supprimé (2026-11-24)** : accepter une suggestion ouvre la fiche. La spec l'annonçait supprimé depuis avril, il ne l'était pas.
-- [x] ~~**`idea_moved` au mauvais format**~~ → **corrigé (2026-11-24)** : `{id, from_status, to_status}`, celui que lit le Miroir du soir.
-- [x] ~~**Texte de la palette perdu**~~ → **corrigé (2026-11-24)** par la palette elle-même, qui enregistre l'idée et rafraîchit le Carnet.
+- [ ] **Supprimer une idée** n'est pas possible : il manque la politique DELETE. Une idée en trop se parque.
+- [ ] **Glisser** ne marche qu'à la souris ; au doigt, l'étape se change dans la fiche.
+- [ ] **Reprendre** une idée parquée la remet à l'étape qu'elle avait, sur l'appareil où elle a été parquée ; ailleurs, à « Graine ».
+- [ ] **Libellé d'une lettre** (« #a ») : il n'est pas reconnu et reste dans le texte.
+- [ ] **Doublons** : deux idées proches coexistent, rien ne les rapproche.
+- [ ] **Impact et effort** : aucun écran ne les renseigne.
+- [ ] **100 idées au plus** sont lues.
 
 ## Dernière MAJ
-2026-11-24 : raccourcis Ctrl+N et Ctrl+Maj+N remplacés par Alt+N (capture rapide, depuis tout onglet) et Alt+Maj+N (formulaire complet dans le Carnet, palette en mode idée ailleurs) ; le Brief ne renvoie plus vers le Carnet depuis son état « à jour ».
-2026-11-24 : plus d'idées de démonstration (le cadre seul reste dans `data-ideas.js`) et un carnet vide qui le dit ; date « mis à jour » calculée sur les lignes ; écritures précédées de `freshHeaders()` et suivies de l'invalidation du cache (une idée captée ne disparaît plus au retour) ; fiche avec description et notes séparées ; `idea_moved` au format `{id, from_status, to_status}`, Parquer compris ; événements documentés ; scores et compteur inventés retirés ; détail en ligne supprimé ; pastilles de signal ciblées ; cartes accessibles au clavier ; spec réécrite d'après le code (elle annonçait des correctifs absents : `formatIdeasUpdated`, suppression d'`IdeaDetail`, recherche `teaser`).
-2026-11-24 : retrait de l'onglet Opportunités et de l'analyse hebdo (ADR-58) et de l'assistant local (ADR-57) : promotion, branche « opportunités » des suggestions, réception « Envoyer au Carnet », boutons « Demander à Jarvis », champs `jarvis_prompt`, `jarvis_enriched`, `promoted_to_opp`. Raccourci Ctrl/Cmd+7.
-2026-04-24 : rétro-doc initiale.
+2026-12-23 : **refonte (ADR-69).** Liste et fiche au lieu d'un tableau et d'un mur de cartes. Nouveau : le texte en cours est gardé, une dictée se coupe en titre et description, recherche dans le carnet, étape changée d'un toucher et notes écrites dans la fiche, « Annuler » après avoir parqué ou écarté une piste, « Reprendre », idées du carnet trouvées par la palette. La fenêtre d'édition et la palette sont reconstruites sur les pièces communes : le geste retour les ferme. Retirés : l'idée phare et les quatre compteurs (ils répétaient la liste), les cinq catégories (toutes les idées tombaient dans la même), le mur de post-its (remplacé par « Date »), la question avant de parquer.
+
+2026-11-24 : carnet vide sans exemple inventé, description et notes séparées, écritures conservées au retour, raccourcis Alt+N. Avant : voir l'historique git de ce fichier.

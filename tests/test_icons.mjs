@@ -68,5 +68,12 @@ const navIcons = (globalThis.window.COCKPIT_NAV || []).flatMap((g) => g.items.ma
 check("chaque onglet de la sidebar a une icône connue", navIcons.length > 0 && navIcons.every((n) => known.has(n)),
   navIcons.filter((n) => !known.has(n)).join(", "));
 
+// Dans la barre du téléphone, deux onglets au même dessin ne se distinguent
+// plus : jusqu'en décembre 2026, Radar et Jobs partageaient une cible, Revue et
+// la chaîne un triangle, Top et Anime une étoile.
+const twins = navIcons.filter((n, i) => navIcons.indexOf(n) !== i);
+check(`chaque onglet a sa propre icône (${navIcons.length} onglets)`, navIcons.length > 20 && twins.length === 0,
+  "en double : " + twins.join(", "));
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

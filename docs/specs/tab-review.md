@@ -1,80 +1,108 @@
 # Revue du jour
 
-> Flow séquentiel "unread-first" : enchaîne les articles non lus un par un avec 3 actions claires, pour vider la pile en quelques minutes.
+> Tous les articles du jour, un par un : passer, garder ou en faire une idée.
 
 ## Scope
 mixte
 
 ## Finalité fonctionnelle
-Quand on a 5 minutes le matin et qu'on veut traiter sa pile sans choisir, sans scroller, sans revenir en arrière. La Revue présente un seul article à la fois, plein écran, avec trois choix tranchés : passer, garder, ou transformer en idée. À la fin, écran de clôture pour la sensation de "fini".
+Vider la pile du jour en quelques minutes, sans choisir par quoi commencer. L'écran ne montre qu'un article à la fois et trois décisions, toujours au même endroit : sous le pouce sur le téléphone, sur trois touches au clavier. L'ordre fait le tri : ce qui compte d'abord, les numéros de version à la fin.
 
 ## Parcours utilisateur
-1. L'utilisateur clique "Revue du jour" dans la sidebar (groupe Aujourd'hui) — ou tape directement la route `#review`.
-2. Le premier article non lu de la pile s'affiche en grand, avec sa source, son rubrique, son titre et son résumé.
-3. L'utilisateur lit le résumé et choisit : **Passer** (l'article est marqué lu et on passe au suivant), **Garder** (idem mais avec une intention de revoir plus tard), ou **→ Idée** (basculer vers le carnet d'idées avec l'article comme inspiration).
-4. Au clavier, K ou flèche droite passent, S garde, I bascule vers les idées, J ou flèche gauche reviennent à l'article précédent.
-5. Un compteur "X/N" en haut indique la progression. Un bouton "Quitter" permet de retourner au brief à tout moment.
-6. Lorsque tous les articles ont été traités, un écran "Tu as traité les N articles. Bien joué." propose de retourner au brief.
-7. Si la pile était déjà vide à l'ouverture, un écran "Ta pile est vide. Repasse demain." s'affiche directement.
+1. Ouvre « Revue » depuis la navigation, ou par « Faire la revue » dans Top du jour et le Miroir du soir. Le premier article pas encore vu s'affiche ; la ligne sous le titre dit où l'on en est, « 3 sur 48 ».
+2. Lit le titre, puis le résumé ; « Lire l'article » est entre les deux. S'il vient de la sélection du jour, le motif du choix passe devant.
+3. Décide : « Passer », « Garder » ou « En faire une idée ». L'article est marqué lu et le suivant prend sa place.
+4. Pour une idée, une fenêtre s'ouvre avec le titre de l'article déjà écrit : le corrige ou le garde, puis « Noter ». L'idée emporte l'article, sa source et son lien ; « Idée notée » le confirme, et « Voir » l'ouvre dans le Carnet.
+5. Revient en arrière avec la flèche pour relire un article ou changer d'avis ; sa décision est rappelée à côté de la source. « Suivant » repart sans rien défaire ; seul « Retirer » enlève un article gardé.
+6. Ouvre « Gardés » pour retrouver ce qui a été mis de côté, le relire ou le retirer.
+7. À la fin, « Revue terminée » : combien d'articles vus, gardés, et d'idées notées. Ceux qui viennent d'être gardés attendent là, avec le début de leur résumé, pour choisir par lequel commencer. « Revenir au Brief » referme la revue.
 
 ## Fonctionnalités
-- **Vue séquentielle** : un seul article à la fois en grand format, sans distraction périphérique. Sources, rubrique et date affichées en métadonnée.
-- **Trois actions tranchées** : Passer, Garder, → Idée. Chacune clôt l'article courant et avance la pile, sauf "→ Idée" qui bascule vers le carnet pour capturer l'intention.
-- **Raccourcis clavier** : K ou → pour passer, S pour garder, I pour basculer en idée, J ou ← pour revenir en arrière. Les raccourcis sont rappelés sous chaque bouton.
-- **Compteur de progression** : "X/N" en tête de page pour situer où l'on en est dans la pile.
-- **Lien "Ouvrir l'article"** : chaque article propose un lien direct pour aller lire la version intégrale dans un onglet externe sans quitter la revue.
-- **Écran de clôture** : message de félicitations après avoir traité toute la pile, avec bouton "Retour au brief".
-- **Écran pile vide** : si rien à traiter à l'ouverture, message "Ta pile est vide. Repasse demain." pour éviter une page vide ambiguë.
-- **Bouton Quitter** : permet de sortir de la revue à tout moment et de retomber sur le brief.
+- **Un article à la fois** : titre, source, rubrique, date et résumé en grand. Le lien, juste avant le résumé, ouvre l'article dans un nouvel onglet, sans quitter la revue.
+- **Notes d'une version** : quand un outil publie une version, ses notes se lisent en liste, groupées par nature (nouveautés, corrections, documentation).
+- **Trois décisions toujours visibles** : passer, garder, en faire une idée, avec un retour en arrière à côté. Une décision se change en revenant sur l'article.
+- **Avancer ne défait rien** : sur un article déjà vu, « Passer » devient « Suivant » ; sur un article gardé, « Garder » devient « Retirer ». Le bouton dit toujours ce qu'il fera.
+- **Clavier** : J passe un article nouveau, et avance sans rien changer sur un article déjà vu ; K revient à l'article précédent, comme dans la Veille et les Jobs ; G garde, ou retire un article gardé, comme dans la Veille (S marche aussi) ; I pour une idée, O pour ouvrir l'article. Les flèches droite et gauche font comme J et K. Avec une souris et assez de place, la lettre est écrite sur le bouton.
+- **Avancement** : « 3 sur 48 » et un trait par article, plein pendant qu'on le lit et une fois vu, plus haut s'il est gardé ou devenu une idée. Au bout, « Gardés » et leur nombre dès le premier.
+- **Ordre de la pile** : la sélection du jour, puis les rubriques dans l'ordre du brief, puis les versions publiées. Ce qui a déjà été lu ailleurs est derrière soi.
+- **Pile à côté** : sur le Duo ouvert en paysage et sur ordinateur, la liste entière avec la décision prise pour chacun ; un clic va à un article, sans que la liste bouge. Sur un très grand écran, ceux qu'on garde s'ajoutent aussi à droite de la lecture.
+- **Idée avec son contexte** : le Carnet reçoit l'idée, et dans sa description l'article, sa source, son lien et la date de la revue. La fenêtre reste ouverte tant que l'enregistrement n'est pas fini ; s'il échoue, le texte est toujours là et l'erreur s'affiche. Un texte modifié mais pas encore noté attend sur l'appareil, même si l'on change d'onglet. Un article gardé devenu une idée reste gardé.
+- **Articles gardés** : une seule liste, commune avec Veille IA et Claude, avec « Retirer » sur chaque ligne. Un article retiré reste à sa place tant que la fenêtre est ouverte, avec « Remettre ». Pour les plus anciens, le titre est relu dans la base : l'écran distingue la base qui n'a pas répondu, avec « Réessayer », de l'article qui n'y est plus, qu'on retire d'un geste.
+- **Place gardée** : plier ou déplier le téléphone ramène au paragraphe qu'on lisait. Rouvert dans les dix minutes, l'onglet reprend au même article, sauf si on l'a lu ailleurs entre-temps, dans Top du jour par exemple ; sinon au premier pas encore vu.
+- **Écran de fin** : le bilan de la revue, les articles gardés avec la première phrase de leur résumé, « Revenir au Brief » et « Revoir le dernier ».
 
-## Front — structure UI
-Fichier : [cockpit/panel-review.jsx](cockpit/panel-review.jsx). Monté par le router dans [app.jsx](cockpit/app.jsx) sur la route `"review"` (URL hash `#review`).
+## Front : structure UI
+Fichiers : [cockpit/panel-review.jsx](../../cockpit/panel-review.jsx), [cockpit/styles-review.css](../../cockpit/styles-review.css). Pièces du kit : [design-system.md](../architecture/design-system.md).
 
-Classes-racines :
-- `.review` — container principal
-- `.review-head` — en-tête avec compteur + bouton Quitter
-- `.review-article > .review-meta + .review-title + .review-summary + .review-open`
-- `.review-actions` — barre sticky avec 3 boutons `.review-action`
-- `.review-empty` — écrans vide / fin avec eyebrow + titre + body + CTA
+| Bande | Matière | Contenu |
+|---|---|---|
+| `.review-head` | tôle | `Head` : titre daté, compteur, puis `.review-progress` : `.review-track` (un trait par article) et « Gardés » au bout ; annonce vocale de l'article affiché |
+| `.review-read` | fiche | `.review-article` : `.review-lead` (titre, source, motif, lien) puis `.review-text` ; `.review-side`, les gardés de cette revue ; `.review-keys`, les quatre touches, sur une bande de tôle collée en bas. À la fin, `.review-recap` |
+| `.review-pile` | tôle | `Strips` de toute la pile, masquée sous 800 px |
 
-Le panel est Tier 1 (lit `data.top` et `data.week.items` déjà chargés au boot).
+- Sous 800 px, la page défile et les touches restent collées au bas de l'écran.
+- Dès 800 px, l'onglet tient dans la fenêtre : la pile et la fiche défilent chacune de leur côté.
+- Dès 1 500 px, l'article garde 728 px et `.review-side` s'affiche à sa droite ; à la fin, `.review-recap` met le titre à gauche et le début du résumé à droite.
+- Sur un écran très bas (téléphone couché), les touches passent sur une ligne, le compte rejoint le titre et `.review-track` s'efface.
+- Un message bref se pose au-dessus des touches (`data-dock`), jamais dessus.
+- À la fin, le focus va à « Revenir au Brief » : Entrée suffit. Si l'on revient sur un article, il retourne à la page, et les touches restent actives.
 
-## Front — fonctions JS
-| Fonction | Rôle | Fichier/ligne |
-|----------|------|---------------|
-| `PanelReview({ data, onNavigate })` | Composant racine, gère la queue + index + raccourcis clavier | [panel-review.jsx:2](cockpit/panel-review.jsx:2) |
-| `markReadAndAdvance(action)` | Écrit `read-articles[id] = { ts, action }` dans localStorage et incrémente l'index | [panel-review.jsx:18](cockpit/panel-review.jsx:18) |
-| `useEffect onKey` | Écoute `keydown` global, gère K/J/S/I + flèches | [panel-review.jsx:29](cockpit/panel-review.jsx:29) |
+## Front : fonctions JS
+| Fonction | Rôle | Fichier |
+|----------|------|---------|
+| `PanelReview({ data, onNavigate })` | L'onglet : article affiché, décisions, raccourcis, écran de fin | panel-review.jsx |
+| `buildPile(read)` | Articles de la dernière journée, dans l'ordre de lecture ; figée à l'ouverture | panel-review.jsx |
+| `resume(pile, read, left)` | Où la revue reprend, d'après l'article quitté (`UI.useKept`) | panel-review.jsx |
+| `decide(action)`, `goNext()` | Marquer l'article, puis mener au suivant encore à voir | panel-review.jsx |
+| `forward()`, `back()`, `keep()` | Passer, ou avancer d'un cran si c'est déjà décidé ; revenir ; garder, ou retirer sans quitter l'article | panel-review.jsx |
+| `entryFor(a, before, action)`, `decisionOf(entry)` | Ce qu'une décision écrit dans `read-articles`, et ce qu'on en relit | panel-review.jsx |
+| `settle(mark, id, entry, action)`, `release(mark, id, entry)` | Poser une décision et l'envoyer à la mesure ; ne plus garder un article, qui devient « passé », ou reste une idée. La pile et la fenêtre « Gardés » passent par là | panel-review.jsx |
+| `keptIn(read)` | Articles gardés de Veille IA et de Claude ; les anciennes marques (`action: "save"`) sont converties une fois par le kit | panel-review.jsx |
+| `KeptSheet` | Fenêtre des articles gardés | panel-review.jsx |
+| `Shell.IdeaSheet` | Fenêtre « En faire une idée », commune avec Signaux ; `UI.drafts` y garde le texte commencé | shell.jsx |
+| `UI.ArticleText({ item })` | Le résumé, ou les notes d'une version en liste (`item.notes`), comme dans le Top | ui.jsx |
+| `UI.useSamePlace()` | Retient le paragraphe en cours de lecture et y revient quand la largeur change | ui.jsx |
+| `articleView.read(row)`, `byline`, `opening` | Mise en forme d'un article : source, version, date, résumé sans formules d'arXiv brutes, adresses de liens ni accueil de lettre d'information ; la première phrase qui en dit assez. Partagé par tous les écrans qui montrent un article | lib/article-view.js |
 
-## Back — sources de données
-Aucune lecture Supabase directe dans le panel — il consomme `data.top` (3 articles construits par `buildTop()`) et `data.week.items` (corpus 30j construit par `buildWeek()`), tous deux déjà hydratés en Tier 1 par [data-loader.js](cockpit/lib/data-loader.js).
+## Back : sources de données
+| Table | Colonnes lues | Volumétrie |
+|-------|--------------|------------|
+| `articles` | toutes | déjà chargés au démarrage : ceux du jour (1 000 lignes au plus) ou, si rien n'est arrivé, la dernière journée reçue (100 au plus) ; `id, title, url, source` à la demande pour les anciens articles gardés |
+| `daily_picks` | `rank, why`, article embarqué | la sélection la plus récente, déjà chargée |
 
-État persistant : `localStorage["read-articles"]` — map `id → { ts, action }`. Réutilise la même clé que la home et les top-cards (pas de duplication).
+Une écriture en base : une ligne `business_ideas` par idée (`title`, `description`, `status`, `sector`, `labels`, `related_trends`, dates), comme une saisie au Carnet.
 
-## Back — pipelines qui alimentent
-- **Daily pipeline** ([main.py](main.py)) → alimente `articles` dont sont extraits les top et week.
-- Aucun pipeline dédié à la Revue.
+Dans le navigateur, `read-articles` : `{ ts, action: "skip" }`, `{ ts, action: "idea" }`, ou `{ ts, kept: true, item }` pour un article gardé (`item` porte de quoi le relire quand il a quitté la journée). La marque `kept` est celle de panel-veille.jsx ; `item.corpus` y est celui de l'onglet Claude pour un article de cette rubrique, celui de Veille IA pour les autres.
+
+## Back : pipelines qui alimentent
+- **Daily pipeline** ([main.py](../../main.py)) : `articles`.
+- **`veille_picks`** : la sélection placée en tête, quand elle porte sur la même journée.
 
 ## Appels externes
-- `localStorage` (lecture + écriture clé `read-articles`).
-- `window.track("review_action", { action, id })` — télémétrie best-effort vers `usage_events`.
+- **Supabase REST** : `sb.write` pour l'idée, `sb.query` pour les anciens articles gardés.
+- **localStorage** : `read-articles` ; `drafts` (idée commencée, sous `idee.<titre>`, deux mois au plus) ; `ideas-open-entry` (idée à ouvrir, lue par le Carnet).
+- **Télémétrie** : `review_action { action, id }` à chaque décision, avec `skip`, `save` ou `idea`. Retirer un article gardé envoie `skip`, ou `idea` s'il en était aussi devenu une ; le remettre envoie `save`. Avancer sur un article déjà vu n'envoie rien. `idea_captured` avec `source: "revue"` après une idée enregistrée ; `link_clicked` par la délégation globale.
 
 ## Dépendances
-- **Onglets aval** : `brief` (bouton Quitter / retour), `ideas` (bouton "→ Idée").
-- **Pipelines** : daily (pour avoir des articles à reviewer).
+- **Onglets aval** : `brief`, `ideas`, `sante`.
+- **Onglets amont** : `top`, `evening`.
+- **Onglets liés** : `updates` et `claude`, qui partagent les articles gardés.
+- **Pipelines** : daily, `veille_picks`.
 
 ## États & edge cases
-- **Pile vide** : écran "Ta pile est vide. Repasse demain." avec bouton retour.
-- **Pile terminée** : écran "Tu as traité les N articles. Bien joué." avec CTA primaire.
-- **localStorage indisponible** : le try/catch garde le panel fonctionnel mais sans persistance entre sessions.
-- **Article sans URL** : le lien "Ouvrir l'article" est masqué.
+- **Articles d'un autre jour** : le titre le dit (« Revue d'hier », « Revue de vendredi »).
+- **Tout est déjà vu à l'ouverture** : l'écran de fin, avec « Revoir le dernier ». **Rien de gardé** : il le dit, « Rien de gardé cette fois ».
+- **Aucun article depuis deux semaines** : « Rien à passer en revue », et un lien vers l'état des sources.
+- **Lecture en échec** : « Les articles n'ont pas pu être lus », « La base n'a pas répondu », avec « Réessayer ».
+- **Article sans résumé ou sans lien** : l'écran l'écrit, ou retire le bouton.
+- **Ancien article gardé introuvable en base** : la fenêtre en donne le nombre.
 
 ## Limitations connues / TODO
-- [ ] La queue est figée au mount (`useMemo []`) — un nouvel article fetché en cours de session n'apparaît qu'au prochain reload.
-- [ ] Pas de feedback visuel de l'action choisie avant la transition (animation à ajouter).
-- [ ] L'action "→ Idée" navigue mais ne pré-remplit pas le formulaire d'idée avec le contexte de l'article.
-- [ ] Pas de undo après marquage : la flèche gauche revient sur l'item mais ne ré-ouvre pas le state read-articles.
+- [ ] La pile vient des articles lus au démarrage du cockpit : un article arrivé depuis attend le démarrage suivant.
+- [ ] Une idée notée ne se défait qu'au Carnet, et l'article reste ici marqué « idée notée ».
+- [ ] Les articles gardés vivent dans le navigateur : ils ne passent pas du téléphone à l'ordinateur.
 
 ## Dernière MAJ
-2026-04-25 — création initiale (panel + route + entrée sidebar Grille matinale).
-2026-04-26 — réalignement groupe sidebar : "Grille matinale" → "Aujourd'hui" (et restauration de l'entrée NAV runtime, oubliée lors de la migration vers data-loader.js).
+2026-12-23 : **refonte (ADR-69).** La revue parcourt vraiment les articles du jour : elle n'en montrait que trois. « Garder » se retrouve (fenêtre « Gardés », liste commune avec Veille IA) et « En faire une idée » crée l'idée avec son article au lieu d'ouvrir le Carnet vide. Ajoutés : la pile à côté sur grand écran, la touche O, la décision rappelée. J et K prennent le sens qu'ils ont ailleurs : J avance, K revient (K passait un article, J revenait). Avancer ne défait plus jamais une décision : c'est « Retirer » qui enlève un article gardé. L'écran de fin propose de lire ce qu'on a gardé. Retirés : « Quitter » (la navigation est toujours là) et les félicitations.
+
+2026-04-25 : création de l'onglet. Avant la refonte : voir l'historique git de ce fichier.

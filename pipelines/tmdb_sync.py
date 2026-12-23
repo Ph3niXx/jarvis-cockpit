@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
 TMDB upcoming sync — fetches upcoming movies + TV episodes from the
-TMDB API and upserts them into `anime_articles` so the Jarvis cockpit
-"Anime / Ciné / Séries" tab renders them in its `<ProdTable>` calendar
-alongside MyAnimeList anime upcoming.
+TMDB API and upserts them into `anime_articles` so the Anime tab of the
+cockpit shows them in its calendar alongside MyAnimeList anime upcoming.
 
-Why the same table?  The anime tab's loadPanel case filters by
-`category === "upcoming" && date_published`, source-agnostic. Reusing
-`anime_articles` avoids a new table + a second loader + a second
+Why the same table?  The Anime tab knows an announcement by its source
+(MyAnimeList or TMDB) and the kind in brackets that opens its title.
+Reusing `anime_articles` avoids a new table + a second loader + a second
 transformer.
 
 Row shape emitted (matches Jikan-style rows from anime_sync.py):

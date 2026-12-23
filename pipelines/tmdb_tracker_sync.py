@@ -9,7 +9,7 @@ miroirs — tests/test_tmdb_map.py et tests/test_tmdb_map.mjs. Si elles
 divergent, c'est un test qui le dira.
 
 NE PAS confondre avec pipelines/tmdb_sync.py, qui alimente `anime_articles`
-pour le calendrier de l'onglet Veille. Les deux ne partagent que le secret.
+pour l'agenda de l'onglet Anime. Les deux ne partagent que le secret.
 
 Spec : docs/superpowers/specs/2026-07-25-mediatheque-films-series-ce-soir-design.md
 

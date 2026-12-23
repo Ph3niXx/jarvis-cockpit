@@ -1,53 +1,50 @@
 // cockpit/lib/bootstrap.js
-// Entry point. Runs BEFORE cockpit/app.jsx is parsed so it can set the
-// __cockpitBootstrapPending flag; app.jsx then installs __cockpitMount()
-// and waits for us to call it.
+// Le démarrage de index.html, dans l'ordre : la session Google (l'écran de
+// connexion attend), les tables du Brief (bootTier1), celles de l'onglet demandé,
+// puis l'application, que app.jsx publie dans window.__cockpitMount.
 //
-// Order of operations:
-//   1. Wait for Google OAuth session (shows login overlay until signed in)
-//   2. Run Tier 1 data loader (blocking — Home needs this)
-//   3. Call window.__cockpitMount() to render <App/>
-//   4. Hide the body loading state
-//
-// If Supabase is unreachable, we still mount with the fake data baked
-// into cockpit/data*.js so the UI never looks broken.
-window.__cockpitBootstrapPending = true;
-
+// Si la base ne répond pas, l'application se monte quand même, sur des listes
+// vides, et dit ce qui manque (data.failed, data.offline). Aucune donnée
+// d'exemple n'existe pour le premier affichage.
 (async function boot(){
-  // Small loading overlay shown during auth + first fetch.
-  const loader = document.createElement("div");
-  loader.id = "cockpit-loader";
-  loader.style.cssText = "position:fixed;inset:0;z-index:8000;display:flex;align-items:center;justify-content:center;background:var(--bg,#F5EFE4);font-family:'Inter',system-ui,sans-serif;color:#5E524A;font-size:13px;letter-spacing:.06em;text-transform:uppercase";
-  loader.innerHTML = '<div>Chargement du cockpit…</div>';
-  document.body.appendChild(loader);
+  // L'écran d'attente (#cockpit-loader) est écrit dans la page : il s'affiche avant
+  // que le premier script ne soit chargé.
 
-  // Delai de garde. Sans lui, une panne d'authentification ou de reseau laisse
-  // « Chargement du cockpit… » a l'ecran indefiniment : c'est exactement le
-  // silence qui a rendu indiscernables « PWA non utilisee » et « PWA cassee »
-  // pendant trois semaines (cf. spec 2026-08-21). La telemetrie ne peut pas
-  // couvrir ce cas — usage_events exige une session — donc le diagnostic doit
-  // s'afficher sur l'appareil.
-  //
-  // 8 s : assez large pour ne pas alarmer sur un demarrage lent en 4G, assez
-  // court pour qu'on ne referme pas l'app avant de voir le message.
+  // Délai de garde (ADR-47) : sans lui, une panne de session ou de réseau laisserait
+  // « Chargement du cockpit… » à l'écran, et rien ne la signalerait, puisque la
+  // mesure d'usage exige une session. Huit secondes : assez pour un démarrage lent en
+  // 4G, assez court pour qu'on ne referme pas l'application avant le message.
   let bootStage = "libs";
-  const bootGuard = setTimeout(() => {
+  let bootGuard = setTimeout(showStuck, 8000);
+  function showStuck(){
     const l = document.getElementById("cockpit-loader");
     if (!l) return;
+    // L'écran de connexion attend la personne, pas la machine : le délai repart.
+    if (document.getElementById("login-overlay")) { bootGuard = setTimeout(showStuck, 8000); return; }
+    // Des fichiers arrivent encore : le réseau est lent, rien n'est bloqué.
+    const now = performance.now();
+    if (now < 40000 && performance.getEntriesByType("resource").some((r) => now - r.responseEnd < 6000)) { bootGuard = setTimeout(showStuck, 2000); return; }
     const label = (window.mobileView && window.mobileView.bootStageLabel(bootStage))
-      || "Le demarrage est bloque. Recharge la page.";
-    l.innerHTML =
-      '<div style="max-width:320px;padding:0 24px;text-align:center;line-height:1.6;'
-      + 'text-transform:none;letter-spacing:0;font-size:14px">'
-      + '<div style="font-weight:600;margin-bottom:10px">Le cockpit ne demarre pas</div>'
-      + '<div style="color:#8A7B6E">' + label + '</div></div>';
-  }, 8000);
+      || "Le démarrage est bloqué. Recharge la page.";
+    l.classList.add("is-stuck");
+    l.innerHTML = '<div class="boot-box" role="alert"><p class="u-h2">Le cockpit ne démarre pas</p><p>' + label + '</p>'
+      + '<button type="button" class="u-btn is-solid"><span class="u-btn-text">Recharger</span></button></div>';
+    l.querySelector("button").onclick = () => location.reload();
+  }
 
   function removeLoader(){
     clearTimeout(bootGuard);
     const l = document.getElementById("cockpit-loader");
     if (l) l.remove();
   }
+
+  // Application installée : demander que ses données locales (articles lus,
+  // notes, code déjà compilé) ne soient pas effacées par manque de place.
+  // iOS l'accorde sans rien afficher.
+  try {
+    const installed = navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+    if (installed && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (e) { /* sans effet sur le reste */ }
 
   // Application installée (écran d'accueil) ouverte sans adresse d'onglet :
   // on rouvre le dernier onglet utilisé sur cet appareil plutôt que le Brief.
@@ -71,62 +68,60 @@ window.__cockpitBootstrapPending = true;
   }
 
   try {
-    // Wait for lib scripts to be present (they're loaded right before this one).
+    // Les bibliothèques sont chargées juste avant ce fichier. Sans elles, ni session ni
+    // données : on le dit tout de suite.
     if (!window.sb || !window.cockpitAuth || !window.cockpitDataLoader) {
       console.error("[bootstrap] lib scripts missing");
-      removeLoader();
-      window.__cockpitMount && window.__cockpitMount();
+      clearTimeout(bootGuard);
+      showStuck();
       return;
     }
 
-    // Phase 2: block on Google OAuth session.
     bootStage = "auth";
     await window.cockpitAuth.waitForAuth();
     // Après l'authentification : un retour OAuth a pu porter un jeton dans
     // l'adresse, que supabase-js vient d'effacer.
     restoreLastPanel();
 
-    // Phase 2: run Tier 1 loader — overrides window.COCKPIT_DATA with real data.
     bootStage = "tier1";
+    // Les onglets les plus ouverts lisent leurs tables en même temps : elles ne
+    // dépendent pas du démarrage, et la suite retrouve ces lectures.
+    const initialPanel = (window.location.hash || "").replace(/^#/, "").trim();
+    if (["creator", "jobs", "mediatheque"].includes(initialPanel)) window.cockpitDataLoader.loadPanel(initialPanel).catch(() => {});
     try {
       await window.cockpitDataLoader.bootTier1();
-      // Propagate Tier 1 rows into globals used by panels (APPRENTISSAGE_DATA.radar, etc.)
       window.cockpitDataLoader.hydrateGlobalsFromTier1();
     } catch (e) {
-      console.error("[bootstrap] Tier 1 failed, keeping fake data", e);
+      console.error("[bootstrap] lecture de démarrage impossible", e);
+      window.COCKPIT_DATA = { ...window.cockpitDataLoader.assembleTier1({}, ["tier1"]), offline: true };
     }
 
-    // Phase 2.5: if we're deep-linked into a Tier 2 panel (#perf, #gaming…),
-    // preload its data BEFORE mounting React. This kills the
-    // refresh-shows-fake-for-a-second flash — by the time React renders,
-    // window.*_DATA already holds real values (or we've failed and the
-    // panel will show the error state).
+    // Un onglet demandé par l'adresse (#perf, #gaming…) attend ses
+    // tables avant l'affichage, cinq secondes au plus : pas d'écran vide entre les
+    // deux. Au-delà, l'application s'ouvre avec sa navigation, et l'onglet finit
+    // la même lecture sur son écran « Chargement ». Si elle échoue, il le dit.
     try {
-      const initialPanel = (window.location.hash || "").replace(/^#/, "").trim();
       const dl = window.cockpitDataLoader;
       if (initialPanel && dl?.TIER2_PANELS?.has(initialPanel)) {
         bootStage = "tier2";
-        await dl.loadPanel(initialPanel);
-        // Flag consumed by App on first render so it skips the loader.
-        window.__cockpitInitialPanelReady = initialPanel;
+        clearTimeout(bootGuard);
+        bootGuard = setTimeout(showStuck, 8000);
+        const read = await Promise.race([dl.loadPanel(initialPanel).then(() => true), new Promise((r) => setTimeout(r, 5000))]);
+        // Lu par l'application à son premier rendu : elle n'attend plus rien.
+        if (read) window.__cockpitInitialPanelReady = initialPanel;
       }
     } catch (e) {
-      console.error("[bootstrap] initial Tier 2 preload failed", e);
-      // Fall through — App will surface an error state for this panel.
+      console.error("[bootstrap] lecture de l'onglet impossible", e);   // l'application le dira
     }
   } catch (e) {
     console.error("[bootstrap]", e);
   }
 
-  // Wait for app.jsx to finish parsing (Babel standalone compiles
-  // type="text/babel" scripts asynchronously AFTER classic scripts).
+  // Les fichiers .jsx s'exécutent après celui-ci (lib/jsx-loader.js).
   bootStage = "mount";
-  let waited = 0;
-  while (!window.__cockpitMount && waited < 15000) {
-    await new Promise(r => setTimeout(r, 50));
-    waited += 50;
-  }
+  // Sans limite : passé huit secondes, le délai de garde a déjà dit que le
+  // démarrage bloque et proposé de recharger ; s'il aboutit, l'écran s'efface.
+  while (!window.__cockpitMount) await new Promise(r => setTimeout(r, 50));
   removeLoader();
-  if (window.__cockpitMount) window.__cockpitMount();
-  else console.error("[bootstrap] __cockpitMount never registered");
+  window.__cockpitMount();
 })();

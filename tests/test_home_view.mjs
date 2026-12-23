@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { interroge } from "./banc/fausse-base.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -35,9 +36,16 @@ globalThis.DOMParser = class {
     return { body: { textContent: String(raw).replace(/<[^>]*>/g, " ") } };
   }
 };
+require(path.join(ROOT, "cockpit", "lib", "article-view.js"));   // titres et sources remis en ordre
 require(path.join(ROOT, "cockpit", "lib", "data-loader.js"));
-// La carte « Ce soir » passe par les fonctions de l'onglet Mediatheque.
+// Une collecte en panne se reconnait partout pareil (Sante, Brief, navigation).
+globalThis.window.santeView = require(path.join(ROOT, "cockpit", "lib", "sante-view.js"));
+// Le poste de pilotage juge la chaine par les calculs de l'onglet Chaine.
+const CV = require(path.join(ROOT, "cockpit", "lib", "creator-view.js"));
+// La carte « Ce soir » passe par les fonctions de l'onglet Mediatheque, les jeux
+// de l'agenda par la regle d'« A venir » de Mes jeux.
 require(path.join(ROOT, "cockpit", "lib", "mediatheque-view.js"));
+require(path.join(ROOT, "cockpit", "lib", "games-view.js"));
 const DL = globalThis.window.cockpitDataLoader;
 
 const HOME = fs.readFileSync(path.join(ROOT, "cockpit", "home.jsx"), "utf8");
@@ -83,7 +91,7 @@ const briefHtml = (para) => `<div class="macro-block">\n<p class="macro-text">${
 const briefRow = (date, para) => ({ date, brief_html: briefHtml(para || LONG_PARA), article_count: 67, created_at: date + "T15:04:00Z" });
 const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 503 UNAVAILABLE. {'error': {'code': 503}}</p>", article_count: 70, created_at: date + "T15:21:00Z" });
 
-// ── loadDailyBrief : la derniere ligne VALIDE, et les rates plus recents ──
+// ── loadDailyBrief : la derniere ligne VALIDE ──
 {
   let asked = null;
   globalThis.window.sb = { query: async (t, s) => { asked = [t, s]; return [briefRow("2026-11-20")]; } };
@@ -92,17 +100,12 @@ const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 50
   check("loadDailyBrief lit plusieurs lignes pour sauter un rate", /limit=5/.test(asked[1]), true);
   check("loadDailyBrief remonte la date", row && row.date, "2026-11-20");
   check("loadDailyBrief remonte article_count", row && row.article_count, 67);
-  check("une ligne valide => pas de failed_dates", row && row.failed_dates, undefined);
 
   globalThis.window.sb = { query: async () => [ERROR_ROW(TODAY), briefRow(YESTERDAY)] };
   const skipped = await DL.loadDailyBrief();
-  check("brief en erreur => le dernier brief valide est servi", skipped && skipped.date, YESTERDAY);
-  check("brief en erreur => sa date est notee", skipped && skipped.failed_dates, [TODAY]);
-
+  check("ligne en erreur => le dernier brief valide est servi", skipped && skipped.date, YESTERDAY);
   globalThis.window.sb = { query: async () => [ERROR_ROW(TODAY), ERROR_ROW(YESTERDAY)] };
-  const none = await DL.loadDailyBrief();
-  check("que des rates => all_failed", none && none.all_failed, true);
-  check("que des rates => aucun HTML d'erreur ne remonte", none && none.brief_html, "");
+  check("que des lignes en erreur => pas de synthese", await DL.loadDailyBrief(), null);
 
   globalThis.window.sb = { query: async () => [] };
   check("table vide => null", await DL.loadDailyBrief(), null);
@@ -137,8 +140,13 @@ const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 50
 
   const sel = DL.buildSelection(picks, MORNING);
   check("selection d'hier le matin => libelle date", sel.label, "Sélection d'hier");
-  check("selection d'hier le matin => la nouvelle arrive", sel.note, "la nouvelle arrive dans la journée");
+  check("selection d'hier => un constat, jamais une promesse", sel.note, "celle du jour n'est pas encore arrivée");
   check("selection d'hier le soir => constat, pas promesse", DL.buildSelection(picks, EVENING).note, "celle du jour n'est pas encore arrivée");
+  const picked = (status, last_run_at) => DL.buildSelection(picks, EVENING, { pipeline_id: "veille_picks", status, last_run_at }), red = (...run) => picked(...run).note;
+  checkTrue("selection du jour en échec => l'heure de l'échec", /^celle du jour a échoué à \d+\u00a0h\u00a0\d\d$/.test(red("failing", new Date(EVENING - 3 * 3600000).toISOString())), red("failing", new Date(EVENING - 3 * 3600000).toISOString()));
+  check("échec d'hier => rien de neuf aujourd'hui", red("failing", new Date(EVENING - 26 * 3600000).toISOString()), "celle du jour n'est pas encore arrivée");
+  check("collecte saine => constat simple", red("ok", new Date(EVENING - 3 * 3600000).toISOString()), "celle du jour n'est pas encore arrivée");
+  check("seul l'échec du jour empêche l'en-tête de dire que tout fonctionne", [["degraded", 3], ["degraded", 26], ["ok", 3]].map(([status, hours]) => picked(status, new Date(EVENING - hours * H).toISOString()).missed), [true, false, false]);
   const today = DL.buildSelection([{ pick_date: TODAY, rank: 1, articles: { id: "t1" } }], EVENING);
   check("selection du jour => libelle", today.label, "Sélection du jour");
   check("selection du jour => pas de note", today.note, null);
@@ -146,17 +154,35 @@ const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 50
 
   const top = DL.buildTop(rows, picks);
   check("top : la selection d'hier, datee carte par carte", top.map(t => [t._id, t.picked, t.pick_date]), [["y1", true, "2026-11-23"], ["y2", true, "2026-11-23"]]);
+  // Tant que la sélection du jour manque : les articles que le brief résume, s'ils sont en base.
+  const card = (url, desc) => `<div class="top-card"><a href="${url}" class="top-link" target="_blank">T</a>\n<p class="top-desc">${desc}</p></div>`;
+  const today4 = ["a", "b", "c", "d"].map((id) => ({ id, url: "https://ex.fr/" + id + "?x=1&y=2", title: "Titre " + id }));
+  const written = { date: TODAY, brief_html: today4.map((a) => card(a.url.replace("&", "&amp;"), "Résumé " + a.id)).join("") + card("https://ailleurs.fr/z", "Hors base") };
+  const five = DL.buildBriefTop(today4, written, picks);
+  check("articles du brief : ceux de la base, dans l'ordre, avec leur résumé", five.map((t) => [t._id, t.why, t.picked]), [["a", "Résumé a", false], ["b", "Résumé b", false], ["c", "Résumé c", false], ["d", "Résumé d", false]]);
+  check("articles du brief : ils s'effacent devant la sélection du jour", DL.buildBriefTop(today4, written, [{ pick_date: TODAY }]), []);
+  check("articles du brief : moins de trois en base, on garde la sélection d'avant", DL.buildBriefTop(today4.slice(0, 2), written, picks), []);
+
   const fallback = DL.buildTop(rows, []);
   check("top sans selection : derniers articles, sans score", fallback.map(t => [t._id, t.picked]), [["y1", false], ["y2", false]]);
+}
+
+// ── Un point sans intitule : sa premiere proposition se lit en gras ──
+{
+  const heads = (...items) => DL.extractBriefPoints(`<ul class="user-list">${items.map((t) => `<li>${t}</li>`).join("")}</ul>`).map((p) => p.head || null);
+  check("accroche : avant une virgule, un deux-points, « pour » ; jamais dans une parenthese ni une citation", heads(
+    "Déploiement du nouveau modèle, offrant un contexte plus long.",
+    "Les SDK (Python, TS) évoluent pour intégrer de nouveaux accès.",
+    'Le concept de "Context Engineering, v2" : une suite.'),
+    ["Déploiement du nouveau modèle", "Les SDK (Python, TS) évoluent", 'Le concept de "Context Engineering, v2"']);
+  check("accroche : trop courte, introuvable ou deja un intitule, rien", heads("Bref : la suite.", "Un rapport sur l'usage des assistants", "<strong>Un intitulé en gras</strong> : et son texte, long."), [null, null, null]);
+  check("accroche : elle est le debut exact du texte", DL.extractBriefPoints('<ul class="user-list"><li>Une nouvelle assez longue, et sa suite.</li></ul>').map((p) => p.text.startsWith(p.head)), [true]);
 }
 
 // ── buildMacro : hero fidele au brief genere ─────────────────
 {
   const fresh = DL.buildMacro([{ id: "a" }], briefRow(TODAY), NOW);
-  check("brief du jour => aucun ecart", fresh.stale_days, 0);
   check("brief du jour => pas de dateline", fresh.dateline, null);
-  check("brief du jour => chapeau", fresh.kicker, "Synthèse du jour");
-  check("sans h1/h2 => titre = date du brief", fresh.title, "Mardi 24 novembre");
   check("paragraphe entier, jamais coupe a 420", fresh.body, LONG_PARA);
   checkTrue("le paragraphe depasse bien 420 caracteres", fresh.body.length > 420, String(fresh.body.length));
   check("liste « Ce qui change » lue, chapeaux en gras separes", fresh.points, [
@@ -164,126 +190,56 @@ const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 50
     { lead: "Gouvernance", text: "Les regles avancent, avec un mot en gras au milieu." },
     { lead: null, text: "Un point sans chapeau." },
   ]);
-  check("titre de liste repris du brief du jour", fresh.points_title, "Ce qui change pour toi aujourd'hui");
-  check("compteur = article_count du brief", fresh.articles_summarized, 67);
-  check("temps de lecture calcule sur le texte reel", fresh.reading_time, "1 min");
   checkTrue("le Top 5 du brief n'entre pas dans la synthese", !/Ne doit pas/.test(fresh.body), fresh.body);
-
-  const longer = DL.buildMacro([], briefRow(TODAY, "mot ".repeat(700).trim()), NOW);
-  check("temps de lecture : 700 mots + liste => 3 min", longer.reading_time, "3 min");
 
   const hier = DL.buildMacro([], briefRow(YESTERDAY), NOW);
   check("brief d'hier => dateline", hier.dateline, "Brief d'hier");
-  check("brief d'hier => le chapeau porte la date", hier.kicker, "Brief d'hier");
-  check("brief d'hier => « aujourd'hui » retire de la liste", hier.points_title, "Ce qui change pour toi");
 
   const old = DL.buildMacro([], briefRow(DAY_MINUS_4), NOW);
   check("brief de 4 jours => dateline explicite", old.dateline, "Brief du vendredi 20 novembre");
-  check("brief de 4 jours => ecart", old.stale_days, 4);
 
-  const skipped = DL.buildMacro([], Object.assign(briefRow(YESTERDAY), { failed_dates: [TODAY] }), NOW);
-  check("rate saute => l'ecran le dit", skipped.failed_note, "le brief du mardi 24 novembre a échoué");
-  check("rate saute => le contenu reste celui du dernier valide", skipped.body, LONG_PARA);
-
-  const errDirect = DL.buildMacro([{ id: "a" }], ERROR_ROW(TODAY), NOW);
-  checkTrue("un brief en erreur n'est jamais affiche comme synthese", !/Erreur de g/.test(errDirect.body + errDirect.title), errDirect.body);
-  const allFailed = DL.buildMacro([], { date: TODAY, brief_html: "", all_failed: true, failed_dates: [TODAY, YESTERDAY] }, NOW);
-  check("que des rates => titre explicite", allFailed.title, "Synthèse indisponible");
+  // Une synthèse ratée laisse la collecte verte (main.py) : c'est le jour de son
+  // dernier passage, plus récent que celui du brief, qui le dit.
+  const run = (day, more) => ({ pipeline_id: "daily_digest", status: "ok", last_run_at: day + "T08:00:00+00:00", ...more });
+  const missed = (date, health) => DL.buildMacro([], briefRow(date), NOW, health).missed;
+  check("la collecte du jour n'a pas pu écrire la synthèse : le Brief le dit, et nomme celle qu'il montre",
+    [missed(YESTERDAY, run(TODAY)), missed(DAY_MINUS_4, run(YESTERDAY))],
+    ["La synthèse d'aujourd'hui n'a pas pu être écrite. Voici celle d'hier.", "La synthèse d'hier n'a pas pu être écrite. Voici celle du vendredi 20 novembre."]);
+  check("un passage rouge à données fraîches n'est dit nulle part ailleurs sur le Brief : dit ici", !!missed(YESTERDAY, run(TODAY, { status: "degraded" })), true);
+  check("rien à dire : synthèse écrite, même par un passage rouge ; collecte pas encore passée ; état inconnu",
+    [missed(TODAY, run(TODAY, { status: "degraded" })), missed(YESTERDAY, run(YESTERDAY)), missed(YESTERDAY, undefined)], [null, null, null]);
+  check("une collecte en panne est déjà nommée dans « Sources en panne »", missed(YESTERDAY, run(TODAY, { status: "failing" })), null);
+  const utc = (days) => new Date(Date.now() - days * D).toISOString().slice(0, 10);
+  check("au démarrage, la synthèse reçoit l'état de sa collecte", !!DL.assembleTier1({ brief: briefRow(utc(2)), pipelineHealth: [run(utc(1))] }, []).macro.missed, true);
 
   const none = DL.buildMacro([], null, NOW);
-  check("aucun brief => etat vide", none.title, "Pas encore de synthèse");
+  check("aucun brief => etat vide", [none.brief_date, none.points], [null, []]);
   check("aucun brief => pas de dateline", none.dateline, null);
-  check("aucun brief => pas d'ecart", none.stale_days, null);
   checkTrue("aucun brief => plus de promesse 06:00", !/06:00/.test(none.body), none.body);
 }
 
 // ── buildStats : plus de « Prochain brief : demain 06:00 » ───
 {
-  const sigRows = [
-    { term: "a", week_start: "2026-11-23", trend: "new" },
-    { term: "b", week_start: "2026-11-23", trend: "stable" },
-    { term: "a", week_start: "2026-11-16", trend: "rising" },
-    { term: "c", week_start: "2026-11-16", trend: "rising" },
-  ];
   const created = new Date(2026, 10, 24, 10, 4).getTime();
-  const s = DL.buildStats([{ id: "y1", fetch_date: YESTERDAY }], sigRows, { date: TODAY, created_at: new Date(created).toISOString() }, NOW);
-  check("articles de la veille => libelle date", s.articles_label, "articles d'hier non lus");
-  check("signaux en hausse comptes sur la derniere semaine seulement", s.signals_rising, 1);
-  check("heure reelle d'arrivee du brief", s.brief_received, "aujourd'hui à 10:04");
+  const s = DL.buildStats([{ id: "y1", fetch_date: YESTERDAY }], { date: TODAY, created_at: new Date(created).toISOString() }, NOW);
+  check("les articles disent leur jour", [s.articles_today, s.articles_date], [1, YESTERDAY]);
+  check("heure reelle d'arrivee du brief", s.brief_received, "aujourd'hui à 10\u00a0h\u00a004");
   checkTrue("plus aucune promesse d'horaire", !JSON.stringify(s).includes("06:00"), JSON.stringify(s));
-  check("aucun brief => constat", DL.buildStats([], [], null, NOW).brief_received, "aucun");
+  check("aucun brief => constat", DL.buildStats([], null, NOW).brief_received, "aucun");
 }
 
-// ── buildSignals : semaine courante, historique et delta reels ──
-// signal_tracking n'a QUE term, week_start, mention_count, sources, trend.
+// ── Signaux : une seule lecture, douze semaines et celle en cours ──
 {
-  const rows = [
-    { term: "Agents", week_start: "2026-11-23", mention_count: 8, trend: "declining" },
-    { term: "Agents", week_start: "2026-11-16", mention_count: 25, trend: "stable" },
-    { term: "Agents", week_start: "2026-11-02", mention_count: 30, trend: "rising" },
-    { term: "MCP", week_start: "2026-11-23", mention_count: 2, trend: "new" },
-    { term: "RAG", week_start: "2026-11-23", mention_count: 5, trend: "rising" },
-    { term: "RAG", week_start: "2026-11-16", mention_count: 3, trend: "stable" },
-    { term: "Ancien", week_start: "2026-10-05", mention_count: 40, trend: "rising" },
-  ];
-  const built = DL.buildSignals(rows, NOW);
-  check("tri : nouveau, puis en hausse, puis le reste", built.map(s => s.name), ["MCP", "RAG", "Agents"]);
-  checkTrue("un terme absent de la semaine n'est pas un signal de la semaine", !built.some(s => s.name === "Ancien"));
-  const agents = built.find(s => s.name === "Agents");
-  // Lundis du 5 octobre au 23 novembre ; le 9 novembre n'a aucune ligne.
-  check("historique hebdomadaire reconstruit sur 8 semaines", agents.history, [0, 0, 0, 0, 30, 0, 25, 8]);
-  check("delta reel : semaine N moins N-1", agents.delta, -17);
-  check("libelle de semaine derive de la ligne", agents.week_label, "semaine du 23 novembre");
-  check("semaine courante => marquee courante et partielle", [agents.current, agents.partial], [true, true]);
-  check("plus de categorie inventee", agents.category, undefined);
-  const past = DL.buildSignals(rows.filter(r => r.week_start !== "2026-11-23"), NOW);
-  check("semaine passee => ni courante ni partielle", [past[0].current, past[0].partial], [false, false]);
-  const demo = DL.buildSignals([{ term: "sans-date", mention_count: 3, trend: "stable" }], NOW);
-  check("ligne sans week_start => aucun libelle invente", demo[0].week_label, null);
-  check("ligne sans week_start => pas d'historique invente", demo[0].history, [3]);
-
-  let qs = null;
-  globalThis.window.sb = { query: async (t, s) => { qs = s; return []; } };
+  const asked = [];
+  globalThis.window.sb = { query: async (t, s) => { asked.push(s); return /week_start=gte/.test(s) ? [{ term: "RAG" }] : []; } };
+  const rows = await DL.loadSignals();
+  const from = /week_start=gte\.(\d{4}-\d{2}-\d{2})/.exec(asked[0])[1], weeks = (Date.now() - Date.parse(from)) / (7 * 86400000);
+  checkTrue("loadSignals lit la semaine en cours et les douze d'avant", weeks >= 12 && weeks < 13.1 && new Date(from).getUTCDay() === 1, asked[0]);
+  checkTrue("une requête suffit quand la base répond", asked.length === 1 && rows.length === 1, asked);
+  asked.length = 0;
+  globalThis.window.sb = { query: async (t, s) => { asked.push(s); return []; } };
   await DL.loadSignals();
-  checkTrue("loadSignals lit une fenetre de semaines, pas un top 60", /week_start=gte\./.test(qs) && !/limit=60\b/.test(qs), qs);
-}
-
-// ── buildSignalsWeek : l'en-tete de section ──────────────────
-{
-  const W = Date.parse("2026-08-21T09:00:00Z");
-  const current = DL.buildSignalsWeek([{ term: "a", week_start: "2026-08-17" }], W);
-  check("semaine courante => numero derive", current.week, "S34");
-  check("semaine courante => present", current.verb, "Ce qui émerge");
-  check("semaine courante => adverbe autorise car source", current.when, "cette semaine");
-  const old = DL.buildSignalsWeek([{ term: "a", week_start: "2026-08-10" }], W);
-  check("semaine passee => imparfait", old.verb, "Ce qui émergeait");
-  check("semaine passee => date explicite", old.when, "semaine du 10 août");
-  const empty = DL.buildSignalsWeek([], W);
-  check("aucun signal => pas de numero", empty.week, null);
-}
-
-// ── buildMorningCard ─────────────────────────────────────────
-{
-  const signals = DL.buildSignals([{ term: "agents", mention_count: 12, trend: "rising", week_start: "2026-11-16" }], NOW);
-  const items = DL.buildMorningCard({
-    top: [{ title: "Un article", source: "Src", section: "IA", _url: "https://example.org/a" }],
-    signals,
-    radar: { next_gap: { axis: "Agents & outils", reason: "Score bas" } },
-  });
-  check("morning card : l'article puis le signal, rien d'autre", items.map(i => i.kind), ["article", "signal"]);
-  check("raison du signal datee par sa semaine", items[1].reason, "12 mentions, semaine du 16 novembre");
-}
-
-// ── computeStreak : jours civils locaux ───────────────────────
-{
-  const store = {};
-  globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
-  const at = (dayOffset, h, m) => { const d = new Date(NOW); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayOffset, h, m).getTime(); };
-  store["read-articles"] = JSON.stringify({ a: { ts: at(0, 0, 30) }, b: { ts: at(-1, 23, 0) }, c: { ts: at(-3, 12, 0) } });
-  check("lecture a 00:30 heure locale => le jour compte", DL.computeStreak(NOW), 2);
-  store["read-articles"] = JSON.stringify({});
-  check("aucune lecture => 0", DL.computeStreak(NOW), 0);
-  delete globalThis.localStorage;
+  checkTrue("collecte arrêtée depuis trois mois : les dernières lignes connues", asked.length === 2 && !/week_start=gte/.test(asked[1]) && /limit=400/.test(asked[1]), asked);
 }
 
 // ── Poste de pilotage : chaine ───────────────────────────────
@@ -315,82 +271,73 @@ function channelFixture() {
 }
 {
   const view = DL.buildPilotChannel(channelFixture(), NOW);
-  check("verdict : le dernier episode publie depuis 12 h", [view.verdict.label, view.verdict.when], ["#13", "hier"]);
-  const tt = view.verdict.nets.find(n => n.id === "tiktok");
-  check("moins de 24 h : vues a l'instant, fenetre dite", [tt.views, tt.window, tt.partial], [160, "en 19 h", true]);
-  check("moins de 24 h : pas de verdict premature", tt.trend, null);
-  const yt = view.verdict.nets.find(n => n.id === "youtube");
-  check("0 vue constatee 13 h apres => drapeau", yt.zero, true);
-  const ig = view.verdict.nets.find(n => n.id === "instagram");
-  check("statut d'un post non publie", ig.status_label, "supprimé de Buffer");
-  const texts = view.alerts.map(a => a.text);
-  checkTrue("alerte : echec de publication recent", texts.includes("#12 sur YouTube : échec de publication"), texts.join(" | "));
-  checkTrue("alerte : post supprime", texts.includes("#13 sur Instagram : supprimé de Buffer"), texts.join(" | "));
-  checkTrue("alerte : 0 vue", texts.includes("#13 sur YouTube : 0 vue après 13 h"), texts.join(" | "));
-  checkTrue("pas d'alerte pour un echec de plus de 3 jours", !texts.some(t => t.startsWith("#9 ")), texts.join(" | "));
-  checkTrue("pas d'alerte pour un echec reprogramme puis publie", !texts.some(t => t.startsWith("#11 ")), texts.join(" | "));
-  check("stock : episodes programmes", view.queue.episodes, 3);
-  check("stock : date du dernier post", view.queue.ahead_days, 2);
-  checkTrue("stock court => alerte de programmation", texts.some(t => /il faut programmer la suite/.test(t)), texts.join(" | "));
+  const cellOf = (v, id) => v.episode.nets.find(n => n.id === id), said = (v) => v.issues.map(i => [i.kind, i.net, i.eps.join(" ")]);
+  check("le dernier episode publie depuis 12 h", [view.episode.label, view.episode.when], ["#13", "hier"]);
+  check("moins de 24 h : vues a l'age du releve, rien de juge", cellOf(view, "tiktok"), { id: "tiktok", label: "TikTok", value: 160, note: "vues en 18 h" });
+  check("0 vue avant J+1 : pas de verdict premature", cellOf(view, "youtube").note, "vue en 13 h");
+  check("un post supprime dit son statut", cellOf(view, "instagram"), { id: "instagram", label: "Instagram", value: "supprimé de Buffer", tone: "lost" });
+  checkTrue("geste : echec de publication recent", said(view).some(x => x.join() === "error,youtube,#12"), said(view).join(" | "));
+  checkTrue("geste : post supprime", said(view).some(x => x.join() === "missing,instagram,#13"), said(view).join(" | "));
+  checkTrue("ni un echec de plus de 3 jours, ni un echec reprogramme puis publie", !said(view).some(x => /#9|#11/.test(x[2]) && x[0] === "error"), said(view).join(" | "));
+  check("programmation : le dernier episode a venir", [view.queue.ep, view.queue.days], ["#16", 2]);
 
-  // Dix heures plus tard, le J+1 de #13 est mesurable : verdict face aux trois precedents.
-  const later = NOW + 10 * H;
-  const rows = channelFixture();
+  // Dix heures plus tard, le J+1 de #13 est mesurable : juge face a la mediane du reseau.
+  const later = NOW + 10 * H, rows = channelFixture();
   rows.find(p => p.post_id === "p13t").creator_public_readings.push(rd(NOW - 18.5 * H, 30, 300));
-  const v2 = DL.buildPilotChannel(rows, later).verdict.nets.find(n => n.id === "tiktok");
-  check("J+1 interpole entre deux releves", [v2.views, v2.window], [230, "à J+1"]);
-  check("repere : mediane du J+1 des 3 precedents", v2.median, 390);
-  check("verdict : nettement sous la mediane", v2.trend, "down");
+  const v2 = DL.buildPilotChannel(rows, later);
+  check("J+1 interpole entre deux releves, sous la mediane (390)", cellOf(v2, "tiktok"), { id: "tiktok", label: "TikTok", value: 230, note: "test initial" });
+  check("0 vue a J+1 : non diffuse", cellOf(v2, "youtube"), { id: "youtube", label: "YouTube", value: 0, note: "non diffusé", tone: "lost" });
+  // Reprogrammé dans Buffer, seul : c'est lui la suite, et plus rien n'est à vérifier.
+  const alone = rows.filter(p => p.status !== "scheduled"), again = post({ post_id: "p13y-2", episode: "e13", network: "youtube", status: "scheduled", due_at: iso(later + 20 * H), creator_episodes: { number: 13, title: "Treize" } });
+  const zeros = (list) => { const v = DL.buildPilotChannel(list, later); return [v.queue, said(v).filter(x => x[0] === "zero").map(x => x.join())]; };
+  check("non diffuse, puis reprogramme", [zeros(alone), zeros([...alone, again])], [[null, ["zero,youtube,#13"]], [{ days: 1, ep: "#13", when: "demain" }, []]]);
+
+  // Une panne plus vieille que la semaine : la serie entiere, celle de l'onglet Chaine.
+  const long = Array.from({ length: 12 }, (_, i) => { const s = NOW - (12 - i) * D - 2 * H; return post({ post_id: "l" + i, episode: "l" + i, network: "tiktok", status: "sent", due_at: iso(s), sent_at: iso(s),
+    creator_episodes: { number: 20 + i, title: "Long" }, creator_public_readings: [rd(s, 6, i < 3 ? 200 : 0), rd(s, 25, i < 3 ? 400 : 0)] }); });
+  const mute = DL.buildPilotChannel(long, NOW), run = mute.issues.find(i => i.kind === "streak");
+  check("serie sans diffusion : comptee en entier", [run.net, run.eps.length, run.eps[0], run.blank], ["tiktok", 9, "#23", true]);
+  const eps = CV.build({ episodes: long.map(p => ({ slug: p.episode, ...p.creator_episodes })), posts: long, readings: [], live: long.flatMap(p => p.creator_public_readings.map(r => ({ ...r, post_id: p.post_id }))) });
+  check("les reseaux en cause sont ceux des voyants de l'onglet", [...new Set(mute.issues.map(i => i.net))], CV.lamps(eps, NOW, { updatedAt: NOW - H }).filter(l => l.tone === "bad").map(l => l.net));
+  check("plus rien de programme", mute.queue, null);
 
   check("aucun post => carte masquee", DL.buildPilotChannel([], NOW), null);
-  const stale = DL.buildPilotChannel(channelFixture().map(p => Object.assign({}, p, { updated_at: iso(NOW - 50 * H) })), NOW);
-  checkTrue("collecte de plus de 36 h => avertissement", stale.alerts.some(a => /les chiffres sont figés/.test(a.text)));
-  const series = DL.pilotSeries(post({ sent_at: iso(NOW - 10 * H), creator_post_readings: [rd(NOW - 10 * H, 2, 50)], creator_public_readings: [rd(NOW - 10 * H, 1, 80)] }));
-  check("serie : un compteur ne recule jamais", series.map(x => x[1]), [0, 80, 80]);
-  const sent = NOW - 30 * H;
-  const near = DL.pilotSeries(post({ sent_at: iso(sent), creator_public_readings: [rd(sent, 5, 300), rd(sent, 23, 610)] }));
-  check("J+1 : un releve a moins de 2 h vaut le J+1", DL.pilotViewsAt(near, sent + D), { views: 610, partial: false, at: sent + 23 * H });
-  const far = DL.pilotSeries(post({ sent_at: iso(sent), creator_public_readings: [rd(sent, 12, 400)] }));
-  check("J+1 : un releve a 12 h reste partiel", DL.pilotViewsAt(far, sent + D).partial, true);
-  check("sans releve : pas de chiffre invente", DL.pilotViewsAt(DL.pilotSeries(post({ sent_at: iso(sent) })), sent + D), null);
+  const stale = (hours) => DL.buildPilotChannel(channelFixture().map(p => Object.assign({}, p, { updated_at: iso(NOW - hours * H) })), NOW).stale;
+  check("collecte de plus de 36 h => jours de retard, de calendrier : 37 h avant midi, c'etait avant-hier", [stale(50), stale(37), stale(35), view.stale], [2, 2, 0, 0]);
 }
 
 // ── Poste de pilotage : Jobs ─────────────────────────────────
 {
-  const view = DL.buildPilotJobs({ decide: 3, stale: 28, scan: { scan_date: YESTERDAY }, since: NOW - 2 * D, fallback: false }, NOW);
-  check("jobs : offres a trancher", view.decide, 3);
-  checkTrue("jobs : depuis la derniere visite, datee", /^depuis ta dernière visite, /.test(view.since_label), view.since_label);
-  check("jobs : date du dernier scan", view.scan_label, "Dernier scan hier");
-  check("jobs : repli 7 jours", DL.buildPilotJobs({ decide: 2, stale: 0, scan: null, fallback: true }, NOW).since_label, "sur 7 jours");
-  check("jobs : rien a faire => carte masquee", DL.buildPilotJobs({ decide: 0, stale: 0, scan: { scan_date: TODAY } }, NOW), null);
-  check("jobs : comptages en erreur => carte masquee", DL.buildPilotJobs({ decide: null, stale: null, scan: null }, NOW), null);
-  check("content-range : total apres la barre", [DL.parseContentRange("0-9/42"), DL.parseContentRange("*/0"), DL.parseContentRange(null)], [42, 0, null]);
-
-  const calls = [];
-  globalThis.window.SUPABASE_URL = "https://exemple.supabase.co";
-  globalThis.window.sb = {
-    freshHeaders: async () => ({ apikey: "k", Authorization: "Bearer t" }),
-    fetch: async (url, init) => {
-      calls.push([url, init]);
-      const n = calls.length;
-      return { ok: true, headers: { get: (h) => (h.toLowerCase() === "content-range" ? "*/" + n : null) } };
-    },
-    query: async () => [{ scan_date: YESTERDAY }],
-  };
-  const since = Date.now() - 2 * D;
-  const raw = await DL.loadPilotJobs(since);
-  check("loadPilotJobs : deux comptages sans charger d'offre", calls.map(c => c[1].method), ["HEAD", "HEAD"]);
-  check("loadPilotJobs : Prefer count=exact", calls[0][1].headers.Prefer, "count=exact");
-  checkTrue("loadPilotJobs : zone « A decider » (statuts new, to_apply et hot, score 7, fenetre)",
-    /status=in\.\(new,to_apply,hot\)/.test(calls[0][0]) && /score_total=gte\.7/.test(calls[0][0]) && /first_seen_date=gte\./.test(calls[0][0]), calls[0][0]);
-  checkTrue("loadPilotJobs : depuis la derniere visite", calls[0][0].includes("created_at=gt." + new Date(since).toISOString()), calls[0][0]);
-  checkTrue("loadPilotJobs : candidatures de plus de 30 jours sans relance", /status=eq\.applied/.test(calls[1][0]) && /last_followup_at\.is\.null/.test(calls[1][0]), calls[1][0]);
-  check("loadPilotJobs : forme brute", [raw.decide, raw.stale, raw.scan.scan_date, raw.fallback], [1, 2, YESTERDAY, false]);
-  const old = await DL.loadPilotJobs(Date.now() - 30 * D);
-  check("loadPilotJobs : visite trop ancienne => fenetre de 7 jours", old.fallback, true);
-  delete globalThis.window.SUPABASE_URL;
-  const offline = await DL.loadPilotJobs(Date.now() - 3 * D);
-  check("loadPilotJobs : sans base (demo), comptages nuls, carte masquee", DL.buildPilotJobs(offline, NOW), null);
+  const JV = globalThis.window.jobsView = require(path.join(ROOT, "cockpit", "lib", "jobs-view.js"));
+  // Ce chargeur lit l'horloge : des jours comptés à partir de maintenant.
+  const ago = (days) => new Date(Date.now() - days * D).toISOString(), day = (days) => DL.localDayIso(Date.now() - days * D);
+  const row = (id, more) => ({ id, title: "Poste " + id, company: "Boréal", status: "new", score_total: 8, first_seen_date: day(1), closed_at: null, ...more });
+  const hot = [row("a"), row("b", { status: "hot" }), row("c", { status: null, first_seen_date: day(0) }), row("double", { title: "Poste z (H/F)", company: "BOREAL" })];
+  const decided = [
+    row("z", { status: "applied", applied_at: ago(40) }),
+    row("y", { status: "applied", applied_at: ago(40), last_followup_at: ago(3), followup_count: 1 }),
+    row("w", { status: "archived", user_verdict: "down" }),
+  ];
+  const asked = [];
+  let fail = null;
+  globalThis.window.sb = { query: async (table, qs) => { asked.push([table, qs]); if (fail && fail.test(qs)) throw new Error("500"); return /user_verdict\.eq\.down\)/.test(qs) ? decided : /select=\*&or=/.test(qs) ? [...hot, ...decided.slice(0, 2)] : /select=\*&status=eq\.archived/.test(qs) ? decided.slice(2) : table === "jobs" ? hot : []; } };
+  const since = ago(1);
+  const counts = await DL.loadPilotJobs(since);
+  check("jobs : les offres à trancher, le doublon d'une candidature à part", [counts.decide, counts.doubles], [3, 1]);
+  check("jobs : les nouvelles depuis la visite d'avant, sept jours au moins", [counts.fresh, counts.days], [1, 7]);
+  check("jobs : une candidature relancée il y a trois jours n'est pas sans nouvelle", counts.stale, 1);
+  check("jobs : deux lectures courtes, jamais les offres entières", asked.map(([t, qs]) => [t, /select=\*/.test(qs)]), [["jobs", false], ["jobs", false]]);
+  checkTrue("jobs : la fenêtre et le seuil de l'onglet", asked[0][1].includes("score_total=gte." + JV.DECIDE_MIN_SCORE) && /first_seen_date=gte\.\d{4}-/.test(asked[0][1]), asked[0][1]);
+  await DL.loadPanel("jobs");
+  const { offers } = globalThis.window.JOBS_DATA, seen = JV.headCounts(offers, 7);
+  check("jobs : l'onglet, qui lit tout, compte pareil", [seen.decide, seen.doubles, JV.applicationBuckets(offers, Date.now()).counts.stale], [counts.decide, counts.doubles, counts.stale]);
+  check("jobs : relu seulement après un geste", [await DL.loadPilotJobs(since) === counts, (DL.invalidateCache("jobs_"), await DL.loadPilotJobs(since) === counts)], [true, false]);
+  check("jobs : après une absence, la fenêtre de l'onglet", (await DL.loadPilotJobs(ago(30))).days, 31);
+  for (const [what, qs] of [["des offres", /status\.not\.in/], ["des décisions", /user_verdict\.eq/]]) {
+    fail = qs;
+    DL.invalidateCache("jobs_");
+    check(`jobs : sans la lecture ${what}, elles sont dites illisibles`, await DL.loadPilotJobs(since).then(() => "lu", () => "en panne"), "en panne");
+  }
 }
 
 // ── Poste de pilotage : ce soir ──────────────────────────────
@@ -401,18 +348,30 @@ function channelFixture() {
       { id: "f2", media_type: "anime", title_english: "Serie B", added_at: iso(NOW - 10 * D), shelved: true },
     ],
     entries: [
+      { id: "e0", franchise_id: "f1", in_main_chain: true, kind: "season", season_number: 1, airing_status: "FINISHED", episodes_total: 12, sort_order: 0, runtime_minutes: 24 },
       { id: "e1", franchise_id: "f1", in_main_chain: true, kind: "season", season_number: 2, airing_status: "FINISHED", episodes_total: 12, sort_order: 1, runtime_minutes: 24 },
       { id: "e2", franchise_id: "f2", in_main_chain: true, kind: "season", season_number: 1, airing_status: "FINISHED", episodes_total: 12, sort_order: 1, runtime_minutes: 24 },
     ],
     progress: [
+      { entry_id: "e0", episodes_watched: 12, updated_at: iso(NOW - 3 * D) },
       { entry_id: "e1", episodes_watched: 3, updated_at: iso(NOW - D) },
       { entry_id: "e2", episodes_watched: 5, updated_at: iso(NOW - D) },
     ],
   };
   check("ce soir : masque avant 17 h", DL.buildPilotTonight(media, NOW, 60), null);
+  const left = (h, m) => DL.untilEveningTurns(new Date(2026, 10, 24, h, m).getTime()) / 60000;
+  check("ce soir : le temps avant que la soirée commence ou finisse", [left(16, 59), left(17, 0), left(23, 30), left(1, 59), left(2, 0)], [1, 540, 150, 1, 900]);
   const night = DL.buildPilotTonight(media, new Date(2026, 10, 24, 21, 0).getTime(), 60);
   check("ce soir : la reprise de la Mediatheque", night && night.picks.map(p => [p.role, p.title]), [["resume", "Serie A"]]);
-  checkTrue("ce soir : episode suivant et duree", night && /ép\. 4 sur 12/.test(night.picks[0].sub) && /24 min/.test(night.picks[0].sub), night && night.picks[0].sub);
+  check("ce soir : episode suivant et duree", night && [night.picks[0].watched, night.picks[0].total, night.picks[0].runtime], [3, 12, 24]);
+  check("ce soir : l'episode, avec les mots de la Mediatheque", night && night.picks[0].step, "Saison 2, épisode 4 sur 12");
+  // La suite d'une licence peut etre un film : il se lit sous son nom.
+  const film = { id: "e3", franchise_id: "f1", in_main_chain: true, kind: "movie", title_english: "Le Phare", airing_status: "FINISHED", episodes_total: 1, sort_order: 2, runtime_minutes: 95 };
+  const next = DL.buildPilotTonight({ ...media, entries: [...media.entries, film], progress: media.progress.map((p) => ({ ...p, episodes_watched: 12 })) }, new Date(2026, 10, 24, 21, 0).getTime(), 120);
+  check("ce soir : le nom et le mot de la Mediatheque", [night, next].map(n => n && n.picks.map(p => [p.word, p.title])), [[["Reprendre", "Serie A"]], [["Regarder", "Le Phare"]]]);
+  // AniList coupe une saison en deux : la seconde moitie garde le numero.
+  const half = { ...media, entries: media.entries.map((e) => (e.id === "e1" ? { ...e, title_english: "Serie A Part 2" } : e)) };
+  check("ce soir : la seconde moitie d'une saison", DL.buildPilotTonight(half, new Date(2026, 10, 24, 21, 0).getTime(), 60).picks[0].step, "Saison 1, partie 2, épisode 4 sur 12");
   check("ce soir : rien a proposer => carte masquee", DL.buildPilotTonight({ franchises: [], entries: [], progress: [] }, new Date(2026, 10, 24, 21, 0).getTime(), 60), null);
 }
 
@@ -441,22 +400,41 @@ function channelFixture() {
       { id: "r3", franchise_id: "ft", entry_id: "t1", event_type: "new_entry", title: "Nouvelle saison : Serie T", event_date: "2027-01-01" },
     ],
     gameReleases: [
-      { id: "g1", title_id: "gt1", event_type: "announced", title: "Jeu Precis", event_date: localIso(t(40)), game_titles: { name: "Jeu Precis", release_precision: "day" }, game_franchises: { watched: true } },
-      { id: "g2", title_id: "gt2", event_type: "announced", title: "Jeu Flou", event_date: localIso(t(41)), game_titles: { name: "Jeu Flou", release_precision: "year" }, game_franchises: { watched: true } },
-      { id: "g3", title_id: "gt3", event_type: "date_announced", title: "Jeu Lache", event_date: localIso(t(42)), game_titles: { name: "Jeu Lache", release_precision: "day" }, game_franchises: { watched: false } },
-      { id: "g4", title_id: "gt4", event_type: "released", title: "Jeu Sorti", event_date: localIso(t(1)), game_titles: { name: "Jeu Sorti", release_precision: "day" }, game_franchises: { watched: true } },
+      { id: "g1", franchise_id: "suivie", title_id: "gt1", event_type: "announced", title: "Jeu Precis", event_date: localIso(t(40)), game_titles: { name: "Jeu Precis", release_precision: "day" }, game_franchises: { watched: true } },
+      { id: "g2", franchise_id: "suivie", title_id: "gt2", event_type: "announced", title: "Jeu Flou", event_date: localIso(t(41)), game_titles: { name: "Jeu Flou", release_precision: "year" }, game_franchises: { watched: true } },
+      { id: "g3", franchise_id: "lachee", title_id: "gt3", event_type: "date_announced", title: "Jeu Lache", event_date: localIso(t(42)), game_titles: { name: "Jeu Lache", release_precision: "day" }, game_franchises: { watched: false } },
+      { id: "g4", franchise_id: "suivie", title_id: "gt4", event_type: "released", title: "Jeu Sorti", event_date: localIso(t(-1)), game_titles: { name: "Jeu Sorti", release_precision: "day" }, game_franchises: { watched: true } },
     ],
   };
   const view = DL.buildPilotAgenda(src, NOW);
   check("agenda : une seule frise triee par date d'evenement", view.items.map(i => i.title), ["Anime A", "Anime B", "Serie T", "Jeu Precis"]);
   const first = view.items[0];
-  check("agenda : compte a rebours avec l'heure", first.label, "demain 18:30");
-  check("agenda : episode et saison", first.detail, "S2 · ép. 6");
-  check("agenda : premiere datee et dedoublonnee avec son evenement", view.items.filter(i => i.title === "Anime B").map(i => [i.label, i.detail]), [["dans 20 j", "première"]]);
-  check("agenda : une date TMDB au 1er du mois reste precise", view.items[2].kind, "tv");
-  check("agenda : jeu suivi, date au jour", [view.items[3].kind, view.items[3].target, view.items[3].label], ["game", "gaming", "dans 40 j"]);
+  check("agenda : compte a rebours avec l'heure", first.label, "demain 18\u00a0h\u00a030");
+  check("agenda : episode et saison", first.detail, "Saison 2, épisode 6");
+  check("agenda : premiere datee et dedoublonnee avec son evenement", view.items.filter(i => i.title === "Anime B").map(i => [i.label, i.detail]), [["dans 20 j", "Première"]]);
+  check("agenda : une date TMDB au 1er du mois reste precise", view.items[2].detail, "Saison 3, première");
+  check("agenda : jeu suivi, date au jour", [view.items[3].target, view.items[3].label], ["gaming", "dans 40 j"]);
+  // Un film se lit sous son nom, que sa date vienne de sa fiche ou d'une nouvelle.
+  const films = [["f1", "Le Phare", localIso(t(5))], ["f2", "Le Port", null]].map(([id, title_english, start_date]) => ({ id, franchise_id: "fa", kind: "movie", title_english, airing_status: "NOT_YET_RELEASED", start_date, source: "anilist" }));
+  const dated = [{ id: "r4", franchise_id: "fa", entry_id: "f2", event_type: "date_announced", title: "Date annoncée : Anime A", event_date: localIso(t(6)) }];
+  check("agenda : un film, sous son nom", DL.buildPilotAgenda({ franchises: src.franchises, entries: films, mediaReleases: dated }, NOW).items.map(i => [i.title, i.detail]), [["Le Phare", "Film"], ["Le Port", "Film"]]);
   checkTrue("agenda : ni date floue, ni licence rangee, ni manga, ni licence plus suivie, ni sortie passee",
     !view.items.some(i => /Rangee|Manga|Flou|Lache|Sorti/.test(i.title)), view.items.map(i => i.title).join(", "));
+  {
+    // Lus comme la base les rend : la requete doit demander de quoi appliquer la regle d'« À venir ».
+    const game = (id, name, days, more) => ({ id, name, first_release_date: localIso(t(days)), release_precision: "day", igdb_status: "released", ...more });
+    const told = (id, title_id, event_type, more) => ({ id, title_id, franchise_id: "fj", event_type, event_date: localIso(t(30)), detected_at: iso(NOW - D), acknowledged: false, ...more });
+    const base = new Map(Object.entries({
+      game_franchises: [{ id: "fj", watched: true }],
+      game_titles: [game("jr", "Retire", 30), game("ja", "Annule", 30, { igdb_status: "cancelled" }), game("jp", "Repousse", 60)],
+      game_releases: [told("1", "jr", "announced", { acknowledged: true }), told("2", "jr", "date_announced"), told("3", "ja", "date_announced"), told("4", "ja", "cancelled", { event_date: null }),
+        told("5", "jp", "date_announced", { event_date: localIso(t(-2)) })],
+    }));
+    globalThis.window.sb = { query: async (table, qs) => interroge(base, table, new URLSearchParams(qs)).lignes };
+    DL.invalidateCache();
+    const { games } = await DL.loadPilotReleases(), shown = DL.buildPilotAgenda({ gameReleases: games }, NOW);
+    check("agenda : ni jeu retire, ni jeu annule ; un jeu repousse a sa nouvelle date", shown && shown.items.map(i => [i.title, i.label]), [["Repousse", "dans 60 j"]]);
+  }
   check("agenda : rien de date => carte masquee", DL.buildPilotAgenda({ franchises: [], entries: [], mediaReleases: [], gameReleases: [] }, NOW), null);
   check("precision : 1er du mois AniList = flou", DL.pilotDayPrecise("2027-04-01", null), false);
   check("precision : 31 decembre = annee seule", DL.pilotDayPrecise("2026-12-31", null), false);
@@ -470,16 +448,72 @@ function channelFixture() {
   check("miroir : gabarit « Journee silencieuse » masque", DL.buildPilotMirror(silent, NOW), null);
   const real = DL.buildPilotMirror(row(YESTERDAY, "<p>Trois passages hier, toujours le meme duo. Le reste suit.</p>"), NOW);
   check("miroir d'hier : libelle", real.label, "Miroir d'hier soir");
-  check("miroir : accroche = premiere phrase", real.teaser, "Trois passages hier, toujours le meme duo.");
+  check("miroir d'hier : son texte entier", real.html, "<p>Trois passages hier, toujours le meme duo. Le reste suit.</p>");
   check("miroir trop ancien => masque", DL.buildPilotMirror(row(DAY_MINUS_4, "<p>Vieux miroir.</p>"), NOW), null);
   check("pas de miroir => masque", DL.buildPilotMirror(null, NOW), null);
 }
 
+// ── Coque : la soirée arrive à l'heure, des sorties lues à moitié se disent ──
+{
+  const SHELL = fs.readFileSync(path.join(ROOT, "cockpit", "shell.jsx"), "utf8");
+  const cut = (from, to) => { const a = SHELL.indexOf(from), b = SHELL.indexOf(to, a); checkTrue(`shell.jsx : « ${from.trim()} » est là`, a > 0 && b > a); return SHELL.slice(a, b); };
+  let now = new Date(2026, 10, 24, 16, 30).getTime(), alarm = null, back = null, leave = null, looks = 0;
+  const page = { hidden: false, addEventListener: (_, fn) => { back = fn; }, removeEventListener: () => { back = null; } };
+  new Function("useEffect", "document", "window", "loadPilot", "setTimeout", "clearTimeout", "Date", cut("  function useEvening() {", "  function useDevice() {") + "\nuseEvening();")(
+    (run) => { leave = run(); }, page, globalThis.window, () => { looks++; }, (ring, ms) => (alarm = { ring, at: now + ms }), (old) => { if (old === alarm) alarm = null; }, { now: () => now });
+  const at = (day, h) => new Date(2026, 10, day, h).getTime(), ring = () => { now = alarm.at; alarm.ring(); };
+  check("un Brief resté ouvert : un seul réveil, à 17 h", [looks, alarm.at === at(24, 17)], [0, true]);
+  ring();
+  check("à 17 h la soirée est calculée, et le réveil suivant est à 2 h", [looks, alarm.at === at(25, 2)], [1, true]);
+  page.hidden = true; ring();
+  check("page cachée : rien ne se calcule, le réveil est remis", [looks, alarm.at === at(25, 17)], [1, true]);
+  page.hidden = false; now = at(25, 18); back();
+  check("au retour sur la page : la soirée est calculée", [looks, alarm.at === at(26, 2)], [2, true]);
+  leave();
+  check("application fermée : plus de réveil", [alarm, back], [null, null]);
+  checkTrue("la coque arme ce réveil", /function useDevice\(\) \{[^}]*\buseEvening\(\);/.test(SHELL));
+
+  const BV = require(path.join(ROOT, "cockpit", "lib", "brief-view.js")), soon = localIso(Date.now() + 10 * D);
+  const rows = { game_releases: [{ id: "g", title_id: "t", event_type: "announced", title: "Jeu", event_date: soon, game_titles: { name: "Jeu", release_precision: "day" }, game_franchises: { watched: true } }] };
+  let down = [];
+  globalThis.window.sb = { query: async (table) => { if (down.includes(table)) throw new Error("503"); return rows[table] || []; } };
+  const { pilot, loadPilot } = new Function("window", "localStorage", cut("  const pilot = {", "  function usePilot(") + "\nreturn { pilot, loadPilot };")(globalThis.window, { getItem: () => null });
+  const read = async (...tables) => {
+    down = tables; DL.invalidateCache(); pilot.state = {}; loadPilot();
+    while (["channel", "jobs", "mirror", "tonight", "agenda"].some((key) => !(key in pilot.state))) await new Promise((next) => setTimeout(next, 1));
+    const { agenda, failed } = pilot.state;
+    return [(agenda ? agenda.items : []).map((i) => i.title), BV.missing(failed)];
+  };
+  check("sorties de films illisibles : les jeux restent, et le Brief dit qu'il en manque", await read("media_releases"), [["Jeu"], ["une partie des prochaines sorties"]]);
+  check("aucune sortie lisible : le Brief ne conclut pas que tout fonctionne", BV.headline([], 0, (await read("media_releases", "game_releases"))[1]), "Lecture incomplète");
+  check("Médiathèque illisible : dite une fois", await read("media_franchises"), [["Jeu"], ["la Médiathèque"]]);
+  check("tout est lu : rien ne manque", await read(), [["Jeu"], []]);
+}
+
+// ── Demarrage : une lecture qui echoue est retenue, jamais tue ─
+// Une base en panne rendait des listes vides, et le Brief en concluait « Rien
+// ne t'attend, tout fonctionne ».
+{
+  const boot = async (query) => {
+    globalThis.window.sb = { query };
+    DL.invalidateCache();
+    const warn = console.warn;
+    console.warn = () => {};
+    try { return await DL.bootTier1(); } finally { console.warn = warn; }
+  };
+  const down = await boot(() => Promise.reject(new Error("503")));
+  check("base en panne : tout est retenu", [down.offline, down.failed.length], [true, 9]);
+  const partial = await boot((table) => (table === "daily_briefs" ? Promise.reject(new Error("503")) : Promise.resolve([])));
+  check("une seule table en panne : elle seule est nommee", [partial.offline, partial.failed], [false, ["daily_brief"]]);
+  const fine = await boot(() => Promise.resolve([]));
+  check("une base vide n'est pas une base en panne", [fine.offline, fine.failed], [false, []]);
+  checkTrue("une lecture qui a echoue n'est pas gardee en memoire : un onglet pourra la redemander",
+    (await boot(() => Promise.reject(new Error("503"))), !Object.keys(DL.cache).length), Object.keys(DL.cache).join(", "));
+}
+
 // ── home.jsx : aucune formulation temporelle ecrite en dur ───
-checkTrue("plus de « cette semaine » en dur dans home.jsx", !/cette semaine/.test(HOME_CODE),
-  "la formulation doit venir de signals_week / signal.week_label");
-checkTrue("plus de numero de semaine en dur dans home.jsx", !/·\s*S\d{2}/.test(HOME_CODE),
-  "le numero de semaine doit venir de signals_week.week");
+checkTrue("plus de « cette semaine » en dur dans home.jsx", !/cette semaine/.test(HOME_CODE));
+checkTrue("plus de numero de semaine dans home.jsx", !/·\s*S\d{2}/.test(HOME_CODE));
 checkTrue("plus de « brief de demain » en dur dans home.jsx", !/brief de demain/.test(HOME_CODE));
 checkTrue("plus d'horaire promis en dur dans home.jsx", !/\b\d{2}:\d{2}\b/.test(HOME_CODE),
   "l'heure d'arrivee du brief doit venir de stats.brief_received");
@@ -495,15 +529,18 @@ checkTrue("aucune balise du brief injectee telle quelle", !/__html:\s*macro|__ht
 
 // Anti-vacuite : les checks ci-dessus passeraient sur un home.jsx qui
 // n'afficherait plus rien. On verifie que le rendu lit bien les champs.
-checkTrue("home.jsx affiche la dateline du brief", /macro\.dateline/.test(HOME));
+checkTrue("home.jsx affiche la dateline du brief, ou la synthese qui manque", /macro\.dateline/.test(HOME) && /note=\{macro\.missed \|\| /.test(HOME));
+checkTrue("home.jsx : l'en-tete sait qu'une synthese ou une selection du jour a echoue", /headline\(.*macro\.missed \|\| \(data\.selection \|\| \{\}\)\.missed\)/.test(HOME));
 checkTrue("home.jsx affiche la liste du brief", /macro\.points/.test(HOME));
+checkTrue("sans points, la synthese seule souligne aussi les termes du wiki", /className="brief-body" data-wiki-terms=""/.test(HOME));
 checkTrue("home.jsx dit quand le brief est arrive", /stats\.brief_received/.test(HOME));
 checkTrue("home.jsx date la selection", /selection\.label/.test(HOME) && /selection\.note/.test(HOME));
-checkTrue("home.jsx lit la semaine des signaux", /signals_week/.test(HOME));
-checkTrue("home.jsx lit la semaine d'un signal", /signal\.week_label/.test(HOME));
-checkTrue("home.jsx garde les signaux de la semaine sous le filtre Recent", /signal\.current/.test(HOME) && /data-recent/.test(HOME));
-checkTrue("home.jsx monte le poste de pilotage", /<BriefPilot\b/.test(HOME) && /pilot_card_opened/.test(HOME));
-checkTrue("home.jsx filtre le miroir par DOMPurify, texte sinon", /DOMPurify\.sanitize/.test(HOME) && /ALLOWED_ATTR:\s*\[\]/.test(HOME));
+checkTrue("home.jsx lit les signaux comme l'onglet", /signalsView/.test(HOME) && /V\.readSignals\(window\.SIGNALS_DATA, \{ health \}\)/.test(HOME));
+checkTrue("la selection qu'on relit et la suite du miroir attendent qu'on revienne (UI.useKept)", /useKept\("brief\.review", false\)/.test(HOME) && /useKept\("brief\.mirror", false\)/.test(HOME));
+checkTrue("la place gardee aux cadrans est remesuree quand la soiree commence ou finit", /setRooms\(.*\[settled, level, !today\.tonight\]\)/.test(HOME));
+checkTrue("home.jsx monte les gestes du jour", /<BriefGestures\b/.test(HOME) && /pilot_card_opened/.test(HOME));
+checkTrue("home.jsx dit ce qui n'a pas pu etre lu", /today\.missing/.test(HOME) && /data\.failed/.test(HOME));
+checkTrue("home.jsx filtre le miroir par le kit (UI.safeProse)", /parseFromString\(safeProse\(html\)/.test(HOME) && /mirrorParts\(mirror\.html\)/.test(HOME) && !/sanitize\(/.test(HOME));
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

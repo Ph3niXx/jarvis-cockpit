@@ -6,4 +6,3 @@ Ce dossier ne garde que ce qui sert encore :
 
 - `spec.json` : catalogue des onglets du cockpit, lu par la CI `validate-spec` (`scripts/validate_spec.py`) et par l'onglet Jarvis Lab.
 - `migrations/` : historique du schéma de tables encore en base (`usage_events`, `daily_mirror`, `jobs`, et les tables de l'assistant, gardées orphelines).
-- `seed/` : jeu d'essai de Jobs Radar (`jobs_radar_mock.sql`).

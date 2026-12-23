@@ -45,11 +45,12 @@ jobs:
           # Chemins à impact architectural :
           #  - migrations SQL
           #  - scripts de pipeline (backend jobs + top-level)
-          #  - workflows GitHub Actions de pipelines (sync + digest)
+          #  - Edge Functions
+          #  - workflows GitHub Actions planifiés (sw-sync.yml n'en est pas un)
           #  - coeur du data layer front (bootstrap, data-loader, supabase wrapper, auth)
-          #  - panels React (ajout/suppression/renommage = impact topologique)
-          ARCH_PATTERN='^(sql/.*\.sql|jarvis/migrations/.*\.sql|pipelines/.*\.py|main\.py|\.github/workflows/(.*-sync|daily_digest)\.yml|cockpit/lib/(bootstrap|data-loader|supabase|auth)\.js|cockpit/panel-.*\.jsx)$'
-          ARCH_TOUCHED=$(echo "$CHANGED" | grep -E "$ARCH_PATTERN" || true)
+          #  - le Brief et les panels React (ajout/suppression/renommage = impact topologique)
+          ARCH_PATTERN='^(sql/.*\.sql|jarvis/migrations/.*\.sql|pipelines/.*\.py|main\.py|supabase/functions/.*|\.github/workflows/(.*-sync|daily_digest|veille-picks|pipeline-health|backup-supabase)\.yml|cockpit/lib/(bootstrap|data-loader|supabase|auth)\.js|cockpit/(home|panel-.*)\.jsx)$'
+          ARCH_TOUCHED=$(echo "$CHANGED" | grep -E "$ARCH_PATTERN" | grep -v '/sw-sync\.yml$' || true)
 
           # Doc archi touchée ?
           DOC_PATTERN='^docs/architecture/'
@@ -76,13 +77,16 @@ jobs:
               pipelines/*.py|main.py)
                 echo "::warning file=$f::Pipeline modifié → mets à jour docs/architecture/pipelines.yaml + docs/architecture/flows/<domaine>.yaml dans le même commit."
                 ;;
-              .github/workflows/*-sync.yml|.github/workflows/daily_digest.yml)
+              .github/workflows/*.yml)
                 echo "::warning file=$f::Workflow cron modifié → vérifie pipelines.yaml::cron + human_time + workflow_file."
                 ;;
               sql/*.sql|jarvis/migrations/*.sql)
                 echo "::warning file=$f::Migration SQL → mets à jour docs/architecture/dependencies.yaml (nouvelle table ? changement RLS ?)."
                 ;;
-              cockpit/panel-*.jsx)
+              supabase/functions/*)
+                echo "::warning file=$f::Edge Function modifiée → vérifie docs/architecture/layers.yaml (couche middle)."
+                ;;
+              cockpit/home.jsx|cockpit/panel-*.jsx)
                 ADD_STATUS=$(echo "$CHANGED_WITH_STATUS" | awk -v f="$f" '$2 == f {print $1}')
                 if [ "$ADD_STATUS" = "A" ]; then
                   echo "::warning file=$f::Nouveau panel détecté → mets à jour docs/architecture/dependencies.yaml (entrée panels[]) + layers.yaml si impact topologique + docs/specs/tab-<slug>.md."

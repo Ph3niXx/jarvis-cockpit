@@ -370,9 +370,8 @@ def main():
     print(f"[withings] Merged into {len(upserts)} daily rows.")
     if upserts:
         latest = upserts[-1]
-        print(f"[withings] Latest day: {latest['measure_date']} "
-              f"weight={latest.get('weight_kg')} fat%={latest.get('fat_pct')} "
-              f"muscle={latest.get('muscle_mass_kg')}")
+        # Journal public : la date et le nombre de mesures, jamais leur valeur.
+        print(f"[withings] Latest day: {latest['measure_date']}, {len(latest) - 2} mesure(s)")
 
     if args.dry_run:
         print("[withings] Dry run — skipping Supabase writes.")
@@ -382,10 +381,13 @@ def main():
         supabase_url, supabase_key,
         "withings_measurements_raw", raw_rows, "measure_group_id",
     )
-    n_day = supabase_upsert(
-        supabase_url, supabase_key,
-        "withings_measurements", upserts, "measure_date",
-    )
+    # Un lot par jeu de colonnes : PostgREST refuse en bloc des lignes aux clés différentes,
+    # et une pesée sans impédance n'a que le poids.
+    lots = {}
+    for r in upserts:
+        lots.setdefault(tuple(sorted(r)), []).append(r)
+    n_day = sum(supabase_upsert(supabase_url, supabase_key, "withings_measurements", lot, "measure_date")
+                for lot in lots.values())
     print(f"[withings] Upserted {n_raw} raw groups, {n_day} daily rows.")
 
 

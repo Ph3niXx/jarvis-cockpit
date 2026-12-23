@@ -142,6 +142,41 @@ print("-- indisponible aujourd'hui : signale, pas mort")
 for status in (429, 500, 502, 503, 504, 520, 401, 403, 408):
     check(f"HTTP {status} => indisponible",
           main.classify_feed(FakeFeed(entries=[], status=status)), (f"HTTP {status}", TRANSIENT))
+
+
+class FakePage:
+    def __init__(self, status):
+        self.status_code = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def redirected(status, landing):
+    """Flux redirigé : feedparser garde le code de la redirection, pas celui de l'arrivée."""
+    feed = FakeFeed(entries=[], status=status, bozo_exception=ValueError("not well-formed"))
+    feed.href = "https://exemple.fr/arrivee"
+
+    def get(url, **kw):
+        if isinstance(landing, Exception):
+            raise landing
+        return FakePage(landing)
+
+    saved, main.feedparser.USER_AGENT = main.requests.get, "test"
+    main.requests.get = get
+    try:
+        return main.classify_feed(feed)
+    finally:
+        main.requests.get = saved
+
+
+check("redirige vers un 403 => indisponible, pas mort", redirected(301, 403), ("HTTP 403", TRANSIENT))
+check("redirige vers un 404 => mort", redirected(302, 404), ("HTTP 404", DEAD))
+check("redirige vers une page HTML => mort", redirected(301, 200)[1], DEAD)
+check("arrivee injoignable => indisponible", redirected(301, main.requests.ConnectionError("reset"))[1], TRANSIENT)
 check("0 entree sans diagnostic (arXiv le week-end) => indisponible",
       main.classify_feed(FakeFeed(entries=[], status=200)), ("0 entrée", TRANSIENT))
 
@@ -418,9 +453,9 @@ check("aucun doublon de cle section/nom",
       sorted(k for k in set(keys) if keys.count(k) > 1), [])
 
 # Une section inconnue n'echoue pas a la collecte : elle traverse jusqu'a
-# Supabase puis disparait du front, faute de mapping dans SECTION_TO_TYPE /
-# SECTION_TO_ICON (cockpit/lib/data-loader.js). En ajouter une doit etre
-# delibere, des deux cotes.
+# Supabase puis n'apparait dans aucun onglet, faute d'entree dans FEEDS
+# (cockpit/lib/data-loader.js). En ajouter une doit etre delibere, des deux
+# cotes.
 check("aucune section inconnue du cockpit",
       sorted({s for _, _, s in main.RSS_FEEDS} - SECTIONS), [])
 

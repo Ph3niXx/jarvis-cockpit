@@ -1,146 +1,157 @@
 # Veille outils
 
-> Pistes de veille Claude, catalogue des outils qui se branchent à Claude (ou inversement) et panorama du marché IA rangé par usage et par prix : un seul écran, trois vues, chacune datée par son dernier relevé.
+> Trouver l'outil qui fait ce qu'on cherche et savoir l'installer : intégrations de Claude, outils d'IA et nouveautés, derrière une seule recherche.
 
 ## Scope
 pro
 
 ## Finalité fonctionnelle
-Tenir l'utilisateur à jour sur Claude, son écosystème et le marché IA plus large, en trois logiques complémentaires :
-1. **Veille Claude** : des pistes d'application (nouveautés de Claude Code et Cowork, skills, MCP, retours d'expérience) classées en 4 rubriques, chacune avec sa recette, pour décider vite ce qu'on applique.
-2. **Catalogue écosystème** : un annuaire des outils qui se branchent à Claude (serveurs MCP, skills, plugins Cowork) ou auxquels Claude se branche (SDK, IDE, frameworks), avec la commande d'installation.
-3. **Panorama** : le marché IA au-delà de Claude, rangé par cas d'usage et par modèle économique : « qu'est-ce que ça coûte » et « est-ce que ça me concerne directement ».
+L'onglet répond à une question : **quel outil existe pour faire telle chose, et comment je l'installe ?** Une recherche, trois vues, une fiche par outil.
 
-**État des sources (relevé le 2026-11-21, confirmé le 2026-11-24)** : les deux tâches planifiées qui écrivaient `claude_veille` (dernier relevé le 2026-09-28) et `claude_ecosystem` (2026-09-30) n'existent plus, et `ai_landscape` n'a jamais été rafraîchie après son seed du 2026-08-31. L'écran ne présume donc d'aucune cadence : chaque vue affiche la date de son dernier relevé, lue dans les données, et dit quand ce relevé est ancien. Relancer une source est une décision du propriétaire (voir Limitations).
+1. **Pour Claude** : ce qui se branche à Claude (serveurs MCP, skills, plugins, connecteurs) ou s'en sert (IDE, frameworks, agents, SDK), avec la marche à suivre pour l'installer.
+2. **Outils d'IA** : ceux qui existent au-delà de Claude, rangés par usage et par prix.
+3. **Nouveautés** : ce qui a changé chez Claude, relevé par relevé, avec la façon de l'appliquer et un suivi.
+
+Une recherche interroge les trois à la fois : la vue **Tout** réunit alors leurs réponses.
+
+Plus rien n'alimente ces tables (voir « Back, pipelines »). L'écran le dit une fois, sous le titre, avec la date du dernier relevé lue dans les données ; il ne promet aucune cadence.
 
 ## Parcours utilisateur
-1. Ouvre "Veille outils" depuis la sidebar : l'en-tête nomme la vue, la date de son dernier relevé, et un encadré prévient quand ce relevé est ancien (« il y a 57 jours : lis ce stock comme une archive datée »).
-2. Bascule entre **Veille Claude**, **Catalogue écosystème** et **Panorama** via les trois boutons sous le titre ; le choix est mémorisé (le catalogue par défaut).
-3. **Sur Veille Claude** : lit la synthèse du dernier relevé, filtre par priorité, parcourt les 4 rubriques ; chaque carte porte la date de son relevé, les plus récentes d'abord. Passe une piste « en cours », « appliquée » ou « écartée », écrit une note enregistrée en quittant le champ.
-4. **Sur Catalogue écosystème** : cherche un outil par son nom, son éditeur, sa description ou ses tags ; filtre par type et par tags ; un compteur dit combien de fiches sont affichées sur combien. Les fiches s'affichent par tranches de 40, « Afficher 40 de plus » prolonge chaque colonne.
-5. Pour chaque intégration : description, volets « Applicabilité projet » et « Comment l'installer / tester », tags ; épingle ses favoris, pose sa priorité, écarte ou réactive, écrit une note.
-6. Ajoute une intégration à la main ("+ Ajouter une intégration") : nom, direction, type, éditeur, source, description, tags. L'identifiant est déduit du nom ; s'il existe déjà, la fenêtre le dit clairement.
-7. **Sur Panorama** : outils groupés par cas d'usage (son terrain d'abord, le reste ensuite), chaque famille avec sa phrase de cadrage ; filtre par prix, terrain, cas d'usage et recherche.
-8. Chaque geste (statut, épingle, priorité, note) se voit aussitôt à l'écran et tient quand on revient sur l'onglet ; un échec s'affiche sur la carte, et une note non enregistrée reste dans son champ.
+1. Ouvre « Outils », qui reprend à la dernière vue consultée. Sous le titre, la date du dernier relevé ; dessous, la recherche, les trois vues avec leur nombre de fiches, puis les filtres de la vue ouverte.
+2. Demande un outil comme il le dirait : « un outil pour lire des PDF ». Les premières réponses de chaque vue s'affichent ensemble : la vue qui répond le mieux en tête, la réponse la plus proche d'abord, les nouveautés après les outils. « Voir les 18 autres » ouvre une vue en entier.
+3. Sans idée précise, parcourt les derniers ajouts, touche un type, ou ouvre « Filtrer » : le rôle, l'ordre et les étiquettes.
+4. Ouvre une fiche : à droite de la liste quand l'écran est assez large, où celle du premier outil est déjà ouverte ; par-dessus la liste sinon.
+5. Lit à quoi sert l'outil, copie la commande d'installation ou suit la marche indiquée, voit ce que l'outil peut lui apporter. Toucher une étiquette montre les intégrations qui la portent ; toucher un outil voisin ouvre sa fiche.
+6. Pose une priorité, écrit une note, épingle l'outil ou l'écarte. Un outil écarté quitte la liste : sa place garde un bouton « Annuler » jusqu'au geste suivant.
+7. Retrouve ce qu'il a écarté avec « Écartés », dans « Filtrer » ou, pour les outils d'IA, dans la liste des usages, et le réactive. Une recherche le montre aussi, à la fin, sous « Mis de côté ».
+8. Ajoute une intégration avec le bouton « + » : un nom et une phrase suffisent. Après une recherche sans réponse, le nom est déjà rempli.
+9. Dans les outils d'IA, choisit un usage et un prix. Dans les nouveautés, lit la dernière synthèse, puis dit de chaque piste « J'ai appliqué », la commence ou l'écarte.
 
 ## Fonctionnalités
-- **Trois vues** : Veille Claude, Catalogue écosystème, Panorama, avec un compteur chacune et le choix mémorisé.
-- **Fraîcheur lue dans les données** : chaque vue affiche la date et l'âge de son dernier relevé ; au-delà de deux semaines pour la veille et de six semaines pour le catalogue et le panorama, un encadré le signale. Plus aucune phrase ne décrit une tâche planifiée disparue.
-- **Cartes de veille datées** : chaque piste porte la date de son relevé ; les plus récentes passent en premier, puis par priorité et effort.
-- **Synthèse du dernier relevé** : encadré en tête de la vue Veille, daté.
-- **4 rubriques de veille** : Applicables Jarvis, Claude usage général, Outils complémentaires, Autres nouvelles, chacune avec sa recette d'application repliable.
-- **Statut et notes** : quatre états et une note libre par piste ; plusieurs gestes rapides sur une même carte partent l'un après l'autre, aucun n'est perdu.
-- **Catalogue complet et cherchable** : toutes les fiches sont chargées (643 au 2026-11-24, contre 500 auparavant), une recherche porte sur le nom, l'éditeur, la description et les tags, et un compteur dit « affichées / correspondantes / au catalogue ».
-- **Affichage par tranches** : 40 cartes par colonne, puis « Afficher 40 de plus », pour rester fluide sur téléphone.
-- **Carte intégration** : nom cliquable vers la source, direction et type, éditeur, description, volets repliables (applicabilité, installation), tags, épingle, priorité personnelle, écarter / réactiver, note.
-- **Ajout manuel** : formulaire complet ; l'identifiant est déduit du nom, un doublon est signalé en clair, un nom sans lettre latine demande un identifiant.
-- **Panorama par cas d'usage** : dix-sept familles, le terrain direct d'abord ; prix lisible d'un coup d'œil (pastille pleine, à moitié pleine ou creuse, doublée du détail en clair) ; étiquette « ton terrain » / « au-delà » ; ligne « chez toi » quand elle a quelque chose de spécifique à dire.
-- **Écritures fiables** : chaque geste se voit aussitôt, tient au retour sur l'onglet, et un échec est affiché sur la carte au lieu de passer en silence.
-- **Table illisible signalée** : si une des trois sources ne répond pas, sa vue le dit (« n'a pas pu être chargé ») au lieu d'afficher une liste vide ; les deux autres restent utilisables.
+- **Recherche en français courant** : sans accents, sans majuscules, sans les mots creux d'une demande. Un mot vaut par sa racine et par ses équivalents français et anglais : « navigateur » trouve « browser », mais « mail » passe avant « mailbox ». Un usage se trouve par le mot qu'on tape : « réunion » mène aux outils de « Métier RTE et cérémonies ». Un verbe passe-partout (« créer », « suivre ») départage les réponses sans en amener : « créer un organigramme » ne ramène pas tout ce qui sert à créer. Un mot rare pèse plus qu'un mot courant, le nom plus que la description, et la description plus que ce qu'on ferait de l'outil ; un nom qui ne dit que ce qu'on demande passe devant. Les notes personnelles sont cherchées aussi. Nommer un outil en entier ne ramène que lui et les fiches qui le citent.
+- **Une recherche, trois vues** : « Tout » donne les cinq premières réponses de chaque vue, ou toutes jusqu'à sept, puis ce qui est mis de côté. Il commence par la vue qui a l'outil nommé, sinon par celle dont la plus grande part réunit tous les mots : « générer des images » ouvre sur les outils d'IA, « relire du code » sur les intégrations de Claude. Les filtres posés avant n'y jouent pas, pour qu'un réglage oublié ne cache jamais une réponse ; ils reviennent quand la recherche s'efface. Si aucune fiche ne réunit tous les mots, une phrase le dit et les plus proches s'affichent.
+- **Pour Claude** : neuf types à toucher ; dans « Filtrer », le rôle (enrichit Claude ou utilise Claude), l'ordre (par date ou par nom) et les étiquettes les plus portées par les résultats, cumulables. Les outils épinglés ou prioritaires passent devant ; par date, ceux sans marche à suivre passent derrière.
+- **Outils d'IA** : seize usages, le terrain direct d'abord, chacun avec le critère qui aide à choisir. « Ton terrain » et « Hors de ton terrain » se choisissent dans la même liste ; à côté, gratuit, freemium ou payant.
+- **Nouveautés** : les pistes, relevé par relevé, les plus prioritaires d'abord ; la dernière synthèse ouvre le relevé dont elle parle. Quatre rubriques et un filtre « Priorité haute ». Au pied de la fiche, des gestes : « J'ai appliqué », « Commencer », « Écarter », puis « Reprendre » ou « Remettre » ; l'état, lui, se lit dans la fiche et dans la liste.
+- **Commande prête à coller** : séparée de la remarque qui l'accompagne, complétée quand le relevé l'abrège, copiée d'un toucher ; une seconde façon de faire s'affiche dessous. Un serveur MCP reçoit la commande qui le déclare à Claude, pas celle qui le lancerait seul. Sans commande, la marche à suivre en clair. Un outil d'IA qui figure aussi parmi les intégrations en reprend l'installation et le lien.
+- **Lignes qui vont au fait** : le nom, l'éditeur et le type quand le nom ne les dit pas déjà, ou le prix pour un outil d'IA, puis une ligne de description sans son préambule, deux dans les outils d'IA, où elle seule départage. Par paquets de 40. Pendant une recherche, deux lignes, autour du mot trouvé.
+- **Outils voisins** : dans la fiche d'une intégration, jusqu'à quatre autres qui partagent ses étiquettes les plus rares. Pendant une recherche, et en permanence sur un très grand écran, la fiche d'un outil d'IA met en face les prix de ceux du même usage.
+- **Suivi personnel** : priorité, note enregistrée en quittant le champ, épingle, écarter ou réactiver. Chaque geste se voit aussitôt et aboutit même si l'on change d'onglet. S'il ne peut pas être enregistré, la fiche le dit et revient en arrière. Une note pas encore enregistrée attend dans son champ, même si l'application se ferme. Fiche refermée ou onglet quitté entre-temps, un message l'annonce et y ramène d'un toucher.
+- **Écartés et traités à part** : ils sortent de la liste et des nombres. Un filtre, présent seulement s'il y en a, ne montre qu'eux.
+- **Ajout à la main** : nom, utilité, type, rôle, installation et site ; le reste est replié. Une saisie interrompue se retrouve en rouvrant la fenêtre, même si l'application s'est fermée entre-temps ; « Effacer la saisie » repart de zéro. Un identifiant déjà pris est signalé sous son champ. Une réponse arrivée après la fermeture de la fenêtre s'annonce sans déplacer personne, avec « Voir la fiche », ou « Reprendre » si la base a refusé.
+- **Clavier** : Entrée mène de la recherche aux résultats, les flèches parcourent la liste. Fiche ouverte, J et K passent à la suivante ou à la précédente et O ouvre le site. Quand un bouton disparaît après son geste, comme « Annuler », le clavier reprend juste à côté, jamais en haut de la page.
 
-## Front — structure UI
-Panel [cockpit/panel-veille-outils.jsx](cockpit/panel-veille-outils.jsx), exposé sur `window.PanelVeilleOutils`. Styles [cockpit/styles-veille-outils.css](cockpit/styles-veille-outils.css) (préfixe `.vo-*`).
+## Front : structure UI
+Fichiers : [cockpit/panel-veille-outils.jsx](../../cockpit/panel-veille-outils.jsx) (rendu, recherche, écritures) et [cockpit/styles-veille-outils.css](../../cockpit/styles-veille-outils.css) (placement, préfixe `vo-`). Route `"veille-outils"`.
 
-- `<PanelVeilleOutils>` : lit `window.VEILLE_OUTILS_DATA` (`items`, `summary`, `last_run`, `ecosystem`, `eco_last_seen`, `panorama`, `pano_last_seen`, `failed`). Les trois listes sont tenues dans l'état React (`items`, `eco`, `pano`) : une écriture remplace la ligne par une copie (plus de mutation en place sous un `useMemo`). Vue dans `localStorage["vo.tab"]` (`veille` | `catalogue` | `panorama`, valeur inconnue → `catalogue`).
-- En-tête : eyebrow par vue, titre, sous-titre, `<VOFreshLine>` (`.vo-fresh`, `.is-stale` au-delà du seuil), boutons de vue `.vo-tabs` (`aria-pressed`), 4 chiffres `.vo-herometa`.
-- **Veille Claude** : `<VOSummaryHero>` (synthèse du relevé le plus récent), filtres priorité + « Masquer appliquées et écartées », `<VOSection>` par rubrique, `<VOItemCard>` (badges, `.vo-card-date` « relevé du … », titre lié si http(s), résumé, applicabilité, recette repliable, tendance, menu de statut, note, `.vo-card-err`).
-- **Catalogue** : `<CatalogueView>` (filtres type, recherche `.vo-eco-search`, masquer écartés, bouton d'ajout, tags, compteur `.vo-eco-count`), bande « Dans les deux sens » puis colonnes entrants / sortants, `<VOEcoSlice>` (tranches de 40, bouton `.vo-more`), `<VOEcoCard>`.
-- **Panorama** : `<PanoramaView>` (prix, terrain, cas d'usage, recherche, masquer), sections par `use_case`, `<VOPanoCard>`, `<VOPricingDot>`.
-- `<AddIntegrationModal>` : `role="dialog"`, Échap ferme, identifiant calculé et contrôlé, URL source gardée seulement si http(s).
-- Une carte en cours d'envoi s'atténue (`.is-busy`) mais reste cliquable : les gestes suivants passent en file.
-- Persistance : `vo.tab`, `vo.priFilter`, `vo.hideDone`, `vo.eco.typeFilter`, `vo.eco.hideDismissed`, `vo.pano.price`, `vo.pano.zone`, `vo.pano.useCase`, `vo.pano.hideDismissed` (accès protégés). Les recherches ne sont pas persistées.
+| Zone (`Split`) | Matière | Contenu |
+|---|---|---|
+| liste | tôle | `Head` : la date du relevé et, dans Pour Claude et « Tout », le bouton d'ajout ; `.vo-controls` : `Search` et « Filtrer », `Seg` des vues, filtres de la vue ; `Strips`, d'un trait pour Pour Claude et dans une vue pendant une recherche, par `Section` ailleurs (vue, usage ou relevé) |
+| fiche | fiche | `EcoFiche`, `PanoFiche`, `NewsFiche` ou `SummaryFiche` : le nom et l'origine (`.vo-from`), ce qui se lit (`.vo-read`), puis ce qui est à soi et les fiches voisines (`.vo-side`) ; au pied, « Ouvrir le site », l'épingle et le statut, ou les seuls gestes de suivi d'une nouveauté, dont le lien est sous le titre |
 
-## Front — fonctions JS
+- Le vocabulaire d'une vue (table, champ de note, filtres, télémétrie, phrases) tient dans `VIEWS`, en tête du fichier, et les usages, avec les mots qui y mènent, dans `USES`. La recherche tient ses équivalents dans `SAME`, ses tournures dans `PHRASES`, ses mots creux dans `EMPTY_WORDS` et ses verbes passe-partout dans `SIDE_WORDS`.
+- Filtres : `Chips` et repli `.vo-refine` pour Claude, deux `Select` pour les outils d'IA, `Chips` aux nouveautés. Au doigt ou sur une page étroite, une seule rangée à faire glisser ; à la souris, tous visibles, dix étiquettes au plus. Aucun filtre sur une vue vide ou qui n'a pas répondu.
+- Sous 800 px de zone utile, la fiche s'ouvre dans un `Sheet`. De 540 à 800 px, la recherche et les vues se mettent côte à côte, sauf pendant une recherche, où le champ prend toute la largeur. Dès 1 500 px, la liste s'élargit et montre deux lignes de description, la fiche passe sur deux colonnes et compare les prix du même usage même hors recherche.
+- La vue ouverte est la dernière consultée ; si elle n'a aucune ligne, la première qui en a, sans que l'autre soit oubliée.
+- La recherche, les filtres et la fiche ouverte (`UI.useKept`) survivent au pliage du téléphone et à un détour par un autre onglet. La fiche montrée d'office reste ouverte elle aussi, dès qu'on l'a fait défiler (`onHold` de `Split`). Les gestes en route, leurs échecs, les notes en cours et la saisie d'un ajout vivent à côté, dans `desk` : changer d'onglet ne les perd pas ; `UI.drafts` garde les deux derniers sur l'appareil.
+- La bande d'un outil qu'on vient d'écarter reste à sa place, réduite à « Annuler » (`.vo-gone`), jusqu'au prochain changement de vue, de filtre ou de statut. Dans « Tout », il rejoint « Mis de côté » et sa fiche reste ouverte.
+
+## Front : fonctions JS
+La recherche, les lignes, l'installation, les prix, les étiquettes, la date du relevé et les écritures sont testés sous node par [tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tools.mjs), avec le chargeur.
+
 | Fonction | Rôle | Fichier |
 |----------|------|---------|
-| `PanelVeilleOutils` | Racine : vue, filtres, listes en état, file d'écritures par carte, erreurs par carte | `cockpit/panel-veille-outils.jsx` |
-| `enqueue(id, fn)` | File par carte : un geste part après le précédent, aucun n'est jeté | `cockpit/panel-veille-outils.jsx` |
-| `writeRow({ table, cacheKey, listKey, setList, id, patch, onSuccess })` | `freshHeaders()`, `PATCH`, copie immuable de la liste, mise à jour de `VEILLE_OUTILS_DATA`, `invalidateCache(cacheKey)`, erreur par carte en cas d'échec ; rend `true` / `false` | `cockpit/panel-veille-outils.jsx` |
-| `patchItem` / `patchEcoItem` / `patchPanoItem` | Écritures sur `claude_veille` / `claude_ecosystem` / `ai_landscape` + télémétrie après succès | `cockpit/panel-veille-outils.jsx` |
-| `addEcoManual(payload)` | `freshHeaders()`, `POST claude_ecosystem`, ajout en tête de liste, invalidation du cache ; 409 → « identifiant déjà pris », 401/403 → session | `cockpit/panel-veille-outils.jsx` |
-| `useVONotes(item, field, onPatch)` | Note enregistrée en quittant le champ ; reste « à enregistrer » tant que l'écriture n'a pas réussi | `cockpit/panel-veille-outils.jsx` |
-| `voFreshness(iso, max)` / `VOFreshLine` | Âge du relevé via `cockpitDataLoader.veilleFreshness` | `cockpit/panel-veille-outils.jsx` |
-| `voSafeHtml(md)` | `marked` + `DOMPurify` ; sans DOMPurify, texte échappé (échec fermé) | `cockpit/panel-veille-outils.jsx` |
-| `voSlugify(s)` / `voSafeHref(url)` / `voStoreGet` / `voStoreSet` | Identifiant, liens http(s) seulement, `localStorage` protégé | `cockpit/panel-veille-outils.jsx` |
-| `T2.veille_outils()`, `T2.claude_ecosystem()`, `T2.ai_landscape()` | `qAll` (pages de 1000) triés avec `id.asc` en départage ; plus de `limit=500` | `cockpit/lib/data-loader.js` |
-| `buildVeilleOutils(rows, ecoRows, panoRows)` | Sépare la synthèse (celle du relevé le plus récent), date chaque piste (`run_date`, sinon `created_at`), calcule `last_run`, `eco_last_seen`, `pano_last_seen` | `cockpit/lib/data-loader.js` |
-| `veilleFreshness(iso, maxAgeDays, now)` | `{ date_label, age_days, age_label, stale }` | `cockpit/lib/data-loader.js` |
-| `loadPanel("veille-outils")` case | Lecture parallèle des trois tables ; chacune en échec → liste vide marquée dans `failed` et clé de cache retirée ; les trois en échec → erreur du panel | `cockpit/lib/data-loader.js` |
+| `PanelVeilleOutils()` | L'onglet : recherche, vues, filtres, fiche ouverte, écritures, clavier | panel-veille-outils.jsx |
+| `installOf(hint, row)` | Consigne du relevé en `{ command, other, where, note }`, `{ note }` ou rien ; `other` est une seconde commande. Complète `mcp add`, `skills add` et les dépôts sans adresse ; le paquet d'un serveur MCP devient `claude mcp add` | panel-veille-outils.jsx |
+| `wordsOf(q)` | Mots utiles d'une demande : racines, équivalents, poids | panel-veille-outils.jsx |
+| `findAll(rows, words)` | Réponses des trois vues, de la plus proche à la moins proche ; `holds` dit si une fiche réunit tous les mots, `fit` si son nom ne dit que ça | panel-veille-outils.jsx |
+| `firstViews(lists, rows, words)` | Les vues qui ont une réponse, celle qui répond le mieux d'abord | panel-veille-outils.jsx |
+| `gist(text, row)`, `excerpt(text, words)` | Ligne de description : sans ce que le nom dit déjà, ou autour du mot trouvé | panel-veille-outils.jsx |
+| `placed(news, summary)` | Les nouveautés dans l'ordre ; la synthèse avant celles de son relevé, jamais avant de plus récentes | panel-veille-outils.jsx |
+| `priceOf(row)`, `asideOf(row)` | Le prix en une phrase, et la remarque qui n'en est pas un | panel-veille-outils.jsx |
+| `tagsOf(row)` | Étiquettes d'usage, sans doublon, sans type ni provenance ; `near` en tire les fiches voisines | panel-veille-outils.jsx |
+| `surveyDay(rows)` | Dernier jour où au moins cinq fiches ont été vues : un ajout à la main n'est pas un relevé | panel-veille-outils.jsx |
+| `patchRow(row, patch, view, quiet)` | Une file par fiche : le geste s'affiche tout de suite et part après le précédent | panel-veille-outils.jsx |
+| `writeRow(row, patch, view, quiet)` | `sb.write("PATCH", …)`, qui échoue si aucune ligne n'est touchée ; puis copie de la ligne (jamais de mutation), cache du chargeur vidé, télémétrie ; en cas d'échec, retour en arrière et message sur la fiche, ou message bref si elle n'est plus à l'écran | panel-veille-outils.jsx |
+| `saveNote(row, text, view)`, `holdNote(id, text)` | Enregistre une note, sans envoyer deux fois le même texte ; garde le brouillon jusqu'à la réponse de la base | panel-veille-outils.jsx |
+| `setStatus(status)` | Change le statut, laisse « Annuler » à la place, passe à la fiche suivante | panel-veille-outils.jsx |
+| `addEcoManual(payload)` | `POST claude_ecosystem` ; 409 : identifiant pris ; 401 ou 403 : session expirée | panel-veille-outils.jsx |
+| `safeHtml(md)` | `marked` puis `DOMPurify` ; une balise du relevé reste du texte, un lien n'en est un que s'il mène au web ; sans bibliothèque, texte échappé | panel-veille-outils.jsx |
+| `T2.veille_outils()`, `T2.claude_ecosystem()`, `T2.ai_landscape()` | Lecture paginée des trois tables | lib/data-loader.js |
+| `buildVeilleOutils(rows, ecoRows, panoRows)` | Sépare la dernière synthèse, date chaque ligne, calcule la date du dernier relevé de chaque vue | lib/data-loader.js |
+| `veilleFreshness(iso, maxAgeDays, now)` | Date d'un relevé ; `stale`, arrêté, au-delà de 14 jours pour les nouveautés, 45 pour les deux autres vues | lib/data-loader.js |
 
-## Back — sources de données
+## Back : sources de données
 
-### Table `claude_veille` (veille, 15 colonnes)
-RLS authenticated SELECT + UPDATE, INSERT/DELETE service_role.
+### Table `claude_veille` (Nouveautés, 15 colonnes)
+Droits : lecture et mise à jour authentifiées ; ajout et suppression réservés au service. Migration `sql/011_claude_veille.sql`.
 
-- Identification : `id` (uuid), `run_date`, `created_at`
-- Catégorie : `category` (CHECK : `jarvis_applicable`, `claude_general`, `complementary_tools`, `other_news`, `_summary`)
-- Contenu : `title` (NOT NULL), `source_url`, `source_name`, `summary`, `applicability`, `how_to_apply`, `trend_context`
-- Tri : `priority` (high/medium/low), `effort` (XS/S/M/L)
-- Workflow user : `status` (default `new`, CHECK 4 valeurs), `notes`
+- Identité : `id`, `run_date`, `created_at`
+- Rubrique : `category` (`jarvis_applicable`, `claude_general`, `complementary_tools`, `other_news`, `_summary` pour la synthèse)
+- Contenu : `title`, `source_url`, `source_name`, `summary`, `applicability`, `how_to_apply`, `trend_context`
+- Tri : `priority` (`high`, `medium`, `low`), `effort` (`XS` à `L`)
+- Suivi : `status` (`new`, `in_progress`, `applied`, `dismissed`), `notes`
 
-Volumétrie (2026-11-21) : 100 lignes dont 10 synthèses ; 10 relevés du 2026-04-25 au 2026-09-28 ; 86 pistes jamais triées. Migration : `sql/011_claude_veille.sql`.
+100 lignes, dont 10 synthèses ; dix relevés, du 2026-04-25 au 2026-09-28.
 
-### Table `claude_ecosystem` (catalogue, 17 colonnes)
-RLS authenticated SELECT + INSERT + UPDATE. Trigger `updated_at`.
+### Table `claude_ecosystem` (Pour Claude, 19 colonnes)
+Droits : lecture, ajout et mise à jour authentifiés. Migration `sql/012_claude_ecosystem.sql`.
 
-- Identification : `id`, `slug` (UNIQUE), `name`, `created_at`, `updated_at`, `added_date`, `last_seen`
-- Classification : `direction` (`inbound`/`outbound`/`both`), `type` (9 valeurs), `vendor`
-- Contenu : `source_url`, `description` (NOT NULL), `applicability`, `install_hint`, `tags TEXT[]`
-- Workflow user : `status` (`active`/`dismissed`/`archived`), `user_priority`, `is_pinned`, `user_notes`
+- Identité : `id`, `slug` (unique), `name`, `added_date`, `last_seen`, `created_at`, `updated_at`
+- Classement : `direction` (`inbound`, `outbound`, `both`), `type` (neuf valeurs), `vendor`, `tags`
+- Contenu : `source_url`, `description`, `applicability`, `install_hint`
+- Suivi : `status` (`active`, `dismissed`, `archived`), `user_priority`, `is_pinned`, `user_notes`
 
-Volumétrie (2026-11-21) : 643 lignes, toutes actives, dernier relevé (`last_seen`) le 2026-09-30, aucune épinglée ni annotée. Migration : `sql/012_claude_ecosystem.sql`.
+643 lignes, dernier relevé le 2026-09-30.
 
-### Table `ai_landscape` (panorama, 20 colonnes)
-RLS authenticated SELECT + INSERT + UPDATE. Trigger `updated_at`. Séparée de `claude_ecosystem` (ADR-51).
+### Table `ai_landscape` (Outils d'IA, 21 colonnes)
+Droits : lecture, ajout et mise à jour authentifiés. Séparée de `claude_ecosystem` (ADR-51). Migration `sql/034_ai_landscape.sql`.
 
-- Identification : `id`, `slug` (UNIQUE), `name`, `created_at`, `updated_at`, `added_date`, `last_seen`
-- Classification : `use_case` (17 valeurs), `relevance` (`core`/`context`), `vendor`
-- Modèle économique : `pricing_tier` (`free`/`freemium`/`paid`), `pricing_note`
-- Contenu : `source_url`, `description`, `applicability` (« chez toi »), `meta_note`, `tags`
-- Workflow user : `status`, `user_priority`, `is_pinned`, `user_notes`
+- Identité : `id`, `slug` (unique), `name`, `added_date`, `last_seen`, `created_at`, `updated_at`
+- Classement : `use_case` (dix-sept valeurs), `relevance` (`core`, `context`), `vendor`, `tags`
+- Prix : `pricing_tier` (`free`, `freemium`, `paid`), `pricing_note`
+- Contenu : `source_url`, `description`, `applicability`, `meta_note`
+- Suivi : `status`, `user_priority`, `is_pinned`, `user_notes`
 
-Volumétrie : 99 lignes du seed `sql/034_ai_landscape.sql` (2026-08-31), aucune avec `source_url`, `vendor` ni `tags`.
+99 lignes, toutes du 2026-08-31 ; aucune n'a de lien, d'éditeur ni d'étiquette.
 
-## Back — pipelines qui alimentent
-- **Aucun en service** (2026-11-24). Les deux tâches planifiées Cowork qui écrivaient `claude_veille` (veille hebdomadaire) et `claude_ecosystem` (catalogue, prompt `docs/cowork-routines/catalogue-ecosystem.md`, passe 2 censée rafraîchir `ai_landscape`) ne sont plus sur le compte ; aucune ligne `pipeline_health` ne couvre ce panel. Les dates affichées viennent donc des données, jamais d'une cadence supposée.
+## Back : pipelines qui alimentent
+**Aucun en service.** Les deux tâches planifiées qui écrivaient les nouveautés et les intégrations ne sont plus sur le compte ; les outils d'IA n'ont jamais été rafraîchis depuis leur création. Aucune ligne de `pipeline_health` ne couvre cet onglet : les dates affichées viennent des données.
 
 ## Appels externes
-- Supabase REST : `GET` paginé des trois tables, `PATCH` (statut, note, épingle, priorité), `POST claude_ecosystem` (ajout manuel), tous précédés de `window.sb.freshHeaders()`.
-- Liens externes : http(s) seulement, `target="_blank"` `rel="noopener noreferrer"`.
+- **Supabase REST** : lecture des trois tables à l'ouverture ; `PATCH` d'une ligne (statut, note, priorité, épingle) ; `POST claude_ecosystem` pour un ajout.
+- **Liens** : http(s) seulement, dans un nouvel onglet. Sans adresse connue, « Chercher sur le web » lance une recherche Google sur le nom de l'outil.
+- **localStorage** : `vo.tab`, `vo.eco.typeFilter`, `vo.pano.useCase`, `vo.pano.zone`, `vo.pano.price`, `vo.priFilter`. Une valeur inconnue revient au réglage par défaut. La recherche, les autres filtres et la fiche ouverte tiennent dix minutes, en mémoire. Les brouillons sont dans `drafts`, commun à tout le cockpit : `outils.note:<id>` et `outils.ajout`, soixante jours.
+- **Télémétrie**, après une écriture réussie : `veille_outils_status_changed`, `veille_outils_notes_saved`, `ecosystem_*`, `panorama_*`, `ecosystem_added_manual` ([docs/telemetry.md](../../docs/telemetry.md)).
 
 ## Dépendances
-- Onglets : aucun lien transverse direct.
-- Pipelines : aucun en service (voir ci-dessus).
-- Télémétrie : `veille_outils_status_changed`, `veille_outils_notes_saved`, `ecosystem_*`, `panorama_*`, `ecosystem_added_manual`, émis après écriture réussie (`docs/telemetry.md`).
+- **Onglets** : aucun lien avec un autre onglet.
+- **Pipelines** : aucun en service.
+- **Variables d'env / secrets** : aucune.
 
 ## États & edge cases
-- **Loading Tier 2** : `PanelLoader` jusqu'à la fin de la lecture.
-- **Une table illisible** : sa vue affiche « n'a pas pu être chargé » ; les autres restent utilisables ; la lecture est retentée à la prochaine visite (promesse rejetée retirée du cache). **Les trois illisibles** : erreur du panel avec Réessayer.
-- **Relevé ancien** : encadré daté sous le titre de la vue.
-- **Aucune date** : « Aucune date de relevé dans les données … ».
-- **Filtres sans résultat** : message pour élargir les filtres ; veille vide : « Aucune piste de veille en base ».
-- **Échec d'écriture** (jeton, réseau, droits) : message sur la carte, l'état affiché ne change pas, la note reste à enregistrer ; hors connexion : « rien n'a été enregistré ».
-- **Gestes rapides sur une même carte** : envoyés dans l'ordre, l'un après l'autre.
-- **Doublon d'identifiant à l'ajout** : « L'identifiant « x » existe déjà : choisis-en un autre. »
-- **Contenu Markdown tiers** : assaini par DOMPurify ; sans DOMPurify, affiché en texte.
+- **Chargement** : écran d'attente commun.
+- **Une table sans réponse** : sous le titre, « Lecture incomplète » la nomme et propose « Réessayer ». Sa vue le dit aussi (« Les nouveautés n'ont pas pu être lues »), avec le même bouton, sans filtre ni nombre ; les deux autres restent utilisables. Si c'est `claude_ecosystem`, l'ajout à la main se retire aussi. Aucune des trois ne répond : écran d'erreur commun.
+- **Table vide** : une phrase, sans nombre, sans date et sans filtre.
+- **Retour dans l'onglet** : la vue est la dernière consultée ; pendant dix minutes, la recherche, les filtres, la longueur de la liste et la fiche ouverte sont repris.
+- **Rien ne correspond** : la phrase dit où l'on a cherché, avec le geste utile (« Effacer la recherche », « Revenir à tous les résultats », « Effacer les filtres ») ; sur grand écran, la fiche propose l'ajout à la main.
+- **Demande incomplète** (« un outil pour ») : la liste reste entière tant qu'aucun mot ne dit quoi.
+- **Écriture refusée, ou réseau absent** : message au bas de la fiche (« Échec de l'enregistrement : rien n'a changé, réessaie. », ou « Hors connexion : rien n'a été enregistré. ») et valeur d'avant rétablie. Une note reste dans son champ, et le message dit qu'elle repartira quand on quittera la fiche.
+- **Onglet rouvert avant la réponse de la base** : le geste reste affiché, puis se confirme ou s'annule sous les yeux.
+- **Gestes rapprochés sur une fiche** : envoyés l'un après l'autre, aucun n'est perdu. Les boutons du pied appartiennent à leur fiche : un second appui ne touche jamais la suivante.
+- **Ajout refusé** : l'écran dit pourquoi (identifiant déjà pris, session expirée, hors connexion, échec, ou ajout non confirmé si la base ne rend pas la ligne) et garde la saisie.
+- **Textes du relevé** : tirets cadratins et marques de Markdown sont nettoyés à l'affichage, jamais dans une commande.
 
 ## Limitations connues / TODO
-- [ ] **Aucune source ne réalimente ces tables** : relancer la veille (par exemple un workflow GitHub Actions + Gemini sur les articles de l'onglet Claude), ou acter l'arrêt, est une décision du propriétaire ; à déclarer ensuite dans `docs/architecture/pipelines.yaml` pour que l'onglet Santé la surveille.
-- [ ] **Panorama sans liens** : aucune fiche n'a de `source_url` ; 17 recoupent le catalogue par nom ou identifiant (jointure possible au chargement, ou complétion en base avec l'accord du propriétaire).
-- [ ] **Catalogue gonflé** : 185 fiches non revues depuis plus de 90 jours, 136 de type `other`, tags en doublon (`skill` / `skills`, `plugin` / `plugins`) : nettoyage en base soumis au propriétaire.
-- [ ] **Compteurs du panorama** : les chiffres de l'en-tête portent sur toutes les fiches actives, pas sur le filtre courant.
-- [ ] Pas d'ajout manuel côté panorama.
-- [ ] `relevance` (`core`/`context`) est un jugement daté, et les prix viennent de comparatifs tiers : ordres de grandeur.
-- [x] ~~**`T2.claude_ecosystem()` limité à 500**~~ → **corrigé (2026-11-24)** : pagination, 643 fiches.
-- [x] ~~**Écritures invisibles (mutation en place)**~~ → **corrigé (2026-11-24)**.
-- [x] ~~**Statuts et notes qui reviennent en arrière au retour sur l'onglet**~~ → **corrigé (2026-11-24)** : cache invalidé après écriture.
-- [x] ~~**Échec d'écriture silencieux, note perdue**~~ → **corrigé (2026-11-24)**.
-- [x] ~~**Message de doublon jamais affiché**~~ → **corrigé (2026-11-24)** : code 409 reconnu.
-- [x] ~~**Textes en dur sur des routines disparues**~~ → **retirés (2026-11-24)** : fraîcheur lue dans les données.
-- [x] ~~**Cartes de veille sans date**~~ → **corrigé (2026-11-24)**.
+- [ ] **Aucune source ne réalimente ces tables.** Relancer une veille ou acter l'arrêt est une décision du propriétaire ; à déclarer ensuite dans `docs/architecture/pipelines.yaml`, pour que Santé la surveille.
+- [ ] **Outils d'IA sans liens** : 16 sur 99 reprennent celui d'une intégration, les autres passent par une recherche web.
+- [ ] **Commandes non vérifiées** : l'écran complète une écriture abrégée, il ne sait pas si le paquet existe encore. 213 intégrations ont une commande, 419 une simple consigne, 11 rien.
+- [ ] **Relevé gonflé** : 136 intégrations de type `other`, dont des partenaires sans rien à installer ; étiquettes en double (`agent` et `agents`), réunies à l'affichage seulement.
+- [ ] **Recherche, lignes et voisins calculés** : l'ordre des réponses, les équivalents, la description raccourcie et les outils voisins suivent des règles automatiques, pas une relecture. Un besoin que les fiches ne nomment pas ne trouve rien, ou un outil proche ; 91 intégrations n'ont pas de voisin. La fiche garde toujours le texte entier.
+- [ ] **Descriptions en anglais** : une partie du relevé n'est pas traduite.
+- [ ] **Outils d'IA** : pas d'ajout à la main ; `relevance` est un jugement daté et les prix sont des ordres de grandeur.
 
 ## Dernière MAJ
-2026-11-24 : écritures visibles et fiables (listes en état React, copie au lieu de mutation, file par carte, erreur affichée, note gardée tant qu'elle n'est pas enregistrée, cache invalidé, `freshHeaders()` avant écriture) ; catalogue complet (pagination, 643 fiches au lieu de 500) avec recherche, compteur et affichage par tranches ; fraîcheur de chaque vue lue dans les données, encadré si le relevé est ancien, phrases en dur sur des routines disparues supprimées ; cartes de veille datées et triées par relevé ; « Veille hebdo » devient « Veille Claude » ; table illisible signalée ; doublon d'identifiant reconnu (409) ; rendu Markdown fermé sans DOMPurify ; vue par défaut : catalogue.
-2026-11-24 : l'axe « ton terrain » ne compte plus l'assistant local, retiré (ADR-57) ; l'aide de la section « Applicables Jarvis » parle du cockpit (« Jarvis » reste son nom de marque).
-2026-08-31 : ajout du 3e sous-onglet **Panorama** : table `ai_landscape` (migration 034, seed 99 entrées), rangement par cas d'usage et par modèle économique. ADR-51.
-2026-04-25 : ajout du sous-onglet Catalogue écosystème, table `claude_ecosystem` (migration 012), modal d'ajout manuel.
+2026-12-23 : **refonte (ADR-69).** Une liste dense et une fiche, à la place de 643 cartes qui portaient chacune leurs boutons et leur note. Nouveau : la recherche commune aux trois vues, en français courant ; la commande isolée et copiable, `claude mcp add` pour les serveurs ; les outils voisins ; « Annuler » à la place de l'outil écarté ; « Écartés » et « Traitées » comme filtres. Les vues s'appellent maintenant Pour Claude (Catalogue), Outils d'IA (Panorama) et Nouveautés. Retirés : les quatre chiffres par vue, les phrases d'introduction, les colonnes entrants et sortants (devenues un filtre), la case « Masquer » et ses trois réglages gardés, les priorités moyenne et basse comme filtres des nouveautés.
+
+2026-11-24 : écritures fiables, catalogue complet et paginé, dates lues dans les données. Avant : voir l'historique git de ce fichier.
