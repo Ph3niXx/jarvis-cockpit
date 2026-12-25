@@ -53,6 +53,7 @@ Toucher une pièce éteint ce qui ne la concerne pas. Il n'y a ni légende ni co
 | Nouveau secret / variable d'env | entrée dans `docs/secrets.md` (règle du § Secrets de `CLAUDE.md`) + `decisions.md` si la décision est structurante |
 | Nouvelle Edge Function ou routine distante | `layers.yaml` (couche middle) + `decisions.md` |
 | Suppression d'un panel ou pipeline | Retirer le panel de `dependencies.yaml` et le pipeline de `pipelines.yaml` ; ses tables restent déclarées en `status: orphan` ; passer le flow concerné en `status: archived` (voir ci-dessous) |
+| Colonne renommée ou règle d'onglet changée, sur une table dont les `notes` citent un widget iPhone | Le widget, à reprendre dans une conversation Claude : son code n'est pas dans le dépôt (ADR-74) |
 | Refacto cosmétique / iso-fonctionnel | Aucun fichier archi à toucher |
 
 ## Retirer une brique : tables orphelines, flows archivés

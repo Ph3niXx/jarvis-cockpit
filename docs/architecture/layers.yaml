@@ -59,6 +59,7 @@ layers:
         meta:
           - "Une cinquantaine de tables en service, fermées sans connexion"
           - "Les collectes y écrivent avec une clé de service"
+          - "Trois widgets d'iPhone la lisent aussi, par un connecteur en lecture seule"
       - id: gh_actions
         title: "GitHub Actions"
         subtitle: "Les collectes planifiées"

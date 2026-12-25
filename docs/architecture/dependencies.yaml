@@ -329,21 +329,29 @@ tables:
     owner_pipeline: creator_sync
     rls: authenticated
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Vues de la chaîne » (ADR-74).
 
   - name: creator_post_readings
     owner_pipeline: creator_sync
     rls: authenticated
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Vues de la chaîne » (ADR-74).
 
   - name: creator_posts
     owner_pipeline: creator_sync
     rls: authenticated
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Vues de la chaîne » (ADR-74).
 
   - name: creator_public_readings
     owner_pipeline: creator_sync
     rls: authenticated
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Vues de la chaîne » (ADR-74).
 
   - name: daily_briefs
     owner_pipeline: daily_digest
@@ -456,11 +464,15 @@ tables:
     owner_pipeline: jobs_radar_routine  # routine Claude Code distante (claude.ai, lundi, mercredi et vendredi depuis ADR-27) via MCP Supabase, ADR-19 (ex-cowork_external)
     rls: authenticated  # depuis sql/036 (ADR-53) ; la routine écrit via MCP, hors RLS
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Top 3 des offres » (ADR-74).
 
   - name: jobs
     owner_pipeline: jobs_radar_routine  # routine Claude Code distante (JSearch + Sonnet 4.6 + MCP Supabase) — ADR-19, remplace la routine Cowork LinkedIn
     rls: authenticated  # SELECT fermé à anon par sql/036 (ADR-53) ; colonnes que le front écrit : voir panels[], onglet jobs
     domain: business
+    notes: >
+      Lue aussi par le widget iPhone « Top 3 des offres » (ADR-74).
     columns_notable:
       - name: intel
         type: jsonb
@@ -497,11 +509,14 @@ tables:
       runtime_minutes (nullable, migration 022) = durée d'UN épisode ou du film,
       alimentée par les syncs. Consommée par pickTonight() pour filtrer sur le
       budget temps du soir. Une durée inconnue n'exclut jamais une entrée.
+      Lue aussi par le widget iPhone « Sorties médiathèque » (ADR-74).
 
   - name: media_franchises
     owner_pipeline: front
     rls: authenticated
     domain: perso
+    notes: >
+      Lue aussi par le widget iPhone « Sorties médiathèque » (ADR-74).
 
   - name: media_progress
     owner_pipeline: front
@@ -512,6 +527,8 @@ tables:
     owner_pipeline: anime_tracker_sync   # + tmdb_tracker_sync — événements dédupliqués par UNIQUE(entry_id,event_type), quelle que soit la source
     rls: authenticated
     domain: perso
+    notes: >
+      Lue aussi par le widget iPhone « Sorties médiathèque » (ADR-74).
 
   - name: media_trailers
     owner_pipeline: anime_tracker_sync   # + tmdb_tracker_sync, chacun pour ses propres entrées
@@ -522,6 +539,7 @@ tables:
       ligne par vidéo, UNIQUE(entry_id, site, video_key), jamais réécrite : le
       front n'y modifie que acknowledged. Hors sauvegarde hebdomadaire : les
       sources la refont, seul le « déjà vu » se perdrait.
+      Lue aussi par le widget iPhone « Sorties médiathèque » (ADR-74).
 
   - name: memories_vectors
     owner_pipeline: jarvis_indexer
