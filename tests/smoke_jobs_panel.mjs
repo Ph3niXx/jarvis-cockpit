@@ -160,7 +160,7 @@ function open(offers, { panel = "PanelJobsRadar", storage = {}, jobs, width = 38
         const r = await ctx.fetch("https://example.invalid/rest/v1/" + path, { method, body: JSON.stringify(body) });
         if (!r.ok) throw new Error(method + " " + r.status);
         // Les offres du chemin, moins celles que la condition sur l'état écarte (`moved`).
-        const ids = /id=(?:eq\.|in\.\()([^)&]*)/.exec(path)[1].split(",");
+        const said = /id=(?:eq\.|in\.\()([^)&]*)/.exec(path), ids = said ? said[1].split(",") : ["x"];
         return ids.filter((id) => !(/&status=/.test(path) && (ctx.moved || []).includes(id))).map((id) => ({ id }));
       },
       query: async () => fields(),
