@@ -52,7 +52,7 @@ RETRY_ON_429 = 3
 # croire à released() qu'une saison diffuse encore.
 STATUS = {
     "Returning Series": "RELEASING",
-    "In Production": "RELEASING",
+    "In Production": "NOT_YET_RELEASED",
     "Ended": "FINISHED",
     "Released": "FINISHED",
     "Canceled": "CANCELLED",
@@ -131,7 +131,7 @@ def _movie_rows(detail):
         "next_episode_number": None,
         "next_episode_airing_at": None,
         "cover_url": img(detail.get("poster_path"), POSTER),
-        "runtime_minutes": detail.get("runtime"),
+        "runtime_minutes": detail.get("runtime") or None,  # 0 : durée inconnue de TMDB
         "sort_order": 1,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }]

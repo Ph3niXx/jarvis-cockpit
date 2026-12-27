@@ -279,7 +279,7 @@ def fetch_franchise_graph(anchor_id, seed=None):
         media_by_id.update(fetch_media_batch([anchor_id]))
     if anchor_id not in media_by_id:
         raise RuntimeError(f"fiche AniList {anchor_id} introuvable")
-    for _ in range(8):
+    for _ in range(30):  # une saison par saut au pire ; jumeau dans cockpit/lib/anilist.js
         missing = missing_ids(media_by_id, anchor_id)
         if not missing:
             break

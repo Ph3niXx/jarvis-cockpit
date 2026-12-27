@@ -47,7 +47,7 @@
     batterie, battery, batteries / stockage, storage / stockage d'énergie, energy storage / réseau, network / réseau, grid
     réseau électrique, power grid, grid / optimisation réseau, grid optimization / centrale, power plant / réacteur, reactor
     transformateur, transformer / prévision, forecast / prévision de charge, load forecasting / demande, demand / consommation, consumption
-    effacement, demand response / flexibilité électrique, flexibility / raccordement, interconnection / maintenance prédictive, predictive maintenance
+    élagage, pruning / chain-of-thought, chain of thought, cot / effacement, demand response / flexibilité électrique, flexibility / raccordement, interconnection / maintenance prédictive, predictive maintenance
     jumeau numérique, digital twin / voiture, véhicule, vehicle / véhicule électrique, voiture électrique, electric vehicle, ev / recharge, charging
     pompe à chaleur, heat pump / climat, climate / carbone, carbon / eau, water / musique, music / europe, européen, european
     états-unis, united states, u.s. / royaume-uni, uk, britain / chine, chinois, china, chinese / inde, india / japon, japan`;
@@ -74,6 +74,11 @@
     const one = word.replace(/^(?:[cdjlmnst]|qu)['’]/i, "").replace(/^(?!news$)(\p{L}{3,})s$/iu, "$1");
     return distinct([one, fold(one), one.replace(/-/g, " ")]);
   }
+  // « l' », « qu' » : le début d'un mot pas encore tapé. Il ne dit rien, et une forme
+  // vide répondrait partout.
+  const isElision = (word) => /^(?:[cdjlmnst]|qu)['’]$/i.test(word);
+  // Assez pour chercher : deux caractères, dont une lettre ou un chiffre.
+  const enough = (query) => { const q = query.trim(); return q.length > 1 && /[\p{L}\p{N}]/u.test(q) && !isElision(q); };
   // Une liste de termes, tous exigés ; chaque terme est une liste de formes,
   // dont une suffit. « claude agent » : les deux mots, dans n'importe quel ordre.
   // « assurance IA » : « insurance » et « AI » répondent. Une lettre seule ne dit
@@ -83,12 +88,14 @@
     const pair = q.match(/^(.{2,}?)\s*\((.{2,})\)$/);   // « RAG (Retrieval-Augmented Generation) » : l'un ou l'autre
     if (pair) return [distinct([pair[1], pair[2], ...(same(pair[1]) || [])])];
     const rest = q.replace(/["«“]\s*([^"»”]+?)\s*["»”]/g, (_, exact) => { terms.push([exact]); return " "; });
-    const said = rest.split(" ").map((w) => w.replace(/^["«“]+|["»”,;:.!?]+$/g, "")).filter((w) => w.length > 1 || /\d/.test(w));
+    const said = rest.split(" ").map((w) => w.replace(/^["«“]+|["»”,;:.!?]+$/g, "")).filter((w) => (w.length > 1 && !isElision(w)) || /\d/.test(w));
     const full = said.filter((w) => !SMALL.test(fold(w))), words = full.length || terms.length ? full : said;
     for (let at = 0, n; at < words.length; at += n) {   // l'expression connue la plus longue, sinon le mot
       const known = (k) => same(words.slice(at, at + k).join(" "));
       n = [3, 2].find((k) => at + k <= words.length && known(k)) || 1;
-      terms.push(known(n) || spell(words[at]));
+      // Un mot seul garde ce qui est tapé à côté de ses équivalents : « GA » n'est pas que « gas ».
+      const group = known(n);
+      terms.push(!group ? spell(words[at]) : n > 1 ? group : distinct([...group, spell(words[at])[0]]));
     }
     return terms.length ? terms : [[q]];
   }
@@ -146,7 +153,7 @@
   // Un terme au moins manque dans cette colonne.
   const lacks = (column, terms, byWord = true) => either(tests(terms, byWord).map((forms) => `and(${forms.map((t) => `${column}.not.${t}`).join(",")})`));
 
-  const api = { fold, nameOf, understand, started, inFrench, finder, pieces, where, lacks };
+  const api = { fold, nameOf, enough, understand, started, inFrench, finder, pieces, where, lacks };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.searchWords = api;
 })(typeof window !== "undefined" ? window : globalThis);

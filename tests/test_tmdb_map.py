@@ -23,7 +23,7 @@ def check(name, got, expected):
 
 
 check("status: Returning Series", map_status("Returning Series"), "RELEASING")
-check("status: In Production", map_status("In Production"), "RELEASING")
+check("status: In Production", map_status("In Production"), "NOT_YET_RELEASED")
 check("status: Ended", map_status("Ended"), "FINISHED")
 check("status: Canceled", map_status("Canceled"), "CANCELLED")
 check("status: Planned", map_status("Planned"), "NOT_YET_RELEASED")
@@ -90,6 +90,9 @@ check("film sorti => FINISHED", M_ROWS[0]["airing_status"], "FINISHED")
 check("film: dans la chaine principale", M_ROWS[0]["in_main_chain"], True)
 check("film sans runtime => None, jamais 0",
       to_entry_rows({**MOVIE, "runtime": None}, "movie")[0]["runtime_minutes"], None)
+
+check("film en tournage => pas sorti, duree 0 => None",
+      [to_entry_rows({**MOVIE, "status": "In Production", "runtime": 0}, "movie")[0][k] for k in ("airing_status", "runtime_minutes")], ["NOT_YET_RELEASED", None])
 
 FUTURE = {**MOVIE, "status": "Post Production", "release_date": "2027-03-01"}
 check("film a sortir => NOT_YET_RELEASED",

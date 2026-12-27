@@ -197,7 +197,7 @@
   // ── Recherche dans les archives ───────────────────────────────────────
   // Comprise comme dans l'onglet Recherche, à partir de deux lettres.
   const { fold, understand, started, pieces } = window.searchWords;
-  const finder = (query) => (query.trim().length > 1 ? window.searchWords.finder(started(understand(query))) : null);
+  const finder = (query) => (window.searchWords.enough(query) ? window.searchWords.finder(started(understand(query))) : null);
   const answers = (a, find) => find.test(`${a.title} ${a.source || ""} ${sourceName(a.source) || ""}`);
   const Found = ({ text, find }) => (find ? pieces(tidy(text), find).map((s, i) => (i % 2 ? <mark key={i}>{s}</mark> : s)) : tidy(text) || null);
   // Dans un long texte, le passage qui répond.
@@ -305,14 +305,14 @@
     w.document.close();
     setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 200);
   }
-  function exportCsv(days, signals, pins) {
+  function exportCsv(days, signals, pins, notes, older) {
     const rows = days.map((d) => {
       const rising = signals.filter((s) => dayKey(s.week_start) === d.week && (s.trend === "rising" || s.trend === "new")).length;
       return [d.iso, `${fmt.capital(fmt.day(d.date))} ${d.date.getFullYear()}`, "S" + two(weekNo(d.date)), d.count === null ? "" : d.level || "vide", d.count === null ? "" : d.count, rising,
-        pins.has(d.iso) ? "oui" : "", d.title, ...[0, 1, 2].map((i) => (d.brief.picks[i] ? d.brief.picks[i].title : ""))];
-    });
-    download(`cockpit-historique-${isoOf(new Date())}.csv`, csv([["iso", "jour", "semaine", "intensite", "articles", "signaux_rising", "pinned", "macro_titre", "top1", "top2", "top3"], ...rows]));
-    toast(fmt.plural(days.length, "jour exporté", "jours exportés"));
+        pins.has(d.iso) ? "oui" : "", d.title, ...[0, 1, 2].map((i) => (d.brief.picks[i] ? d.brief.picks[i].title : "")), notes[d.iso] || ""];
+    }).concat(older.map((iso) => { const date = dateOf(iso); return [iso, `${fmt.capital(fmt.day(date))} ${date.getFullYear()}`, "S" + two(weekNo(date)), "", "", "", pins.has(iso) ? "oui" : "", "", "", "", "", notes[iso] || ""]; }));
+    download(`cockpit-historique-${isoOf(new Date())}.csv`, csv([["iso", "jour", "semaine", "intensite", "articles", "signaux_rising", "pinned", "macro_titre", "top1", "top2", "top3", "note"], ...rows]));
+    toast(fmt.plural(rows.length, "jour exporté", "jours exportés"));
   }
 
   // ── L'enregistreur ────────────────────────────────────────────────────
@@ -559,6 +559,11 @@
       (!hits || hits.has(d.iso)) && (!filter.levels.length || filter.levels.includes(d.level)) && (!filter.pin || pins.has(d.iso)) && (!filter.note || !!notes[d.iso])), [days, hits, filter, pins, notes]);
     const keep = useMemo(() => (filtering ? new Set(list.map((d) => d.iso)) : null), [filtering, list]);
 
+    // Ce que tu as noté ou épinglé ne s'efface pas le soixante et unième jour : la note
+    // reste à lire sous la liste, même quand la veille de ce jour n'y est plus.
+    const beyond = useMemo(() => (filter.query.trim() || filter.levels.length ? [] : [...new Set([...pins, ...Object.keys(notes)])]
+      .filter((iso) => /^\d{4}-\d\d-\d\d$/.test(iso) && iso < days[days.length - 1].iso && (!filter.pin || pins.has(iso)) && (!filter.note || !!notes[iso])).sort().reverse()), [pins, notes, days, filter]);
+
     // Sans choix : à côté de la fiche, le dernier jour passé qui a donné quelque
     // chose, aujourd'hui étant déjà dans le Brief ; sur une colonne, où rien n'est
     // ouvert, le premier de la liste, que l'enregistreur annonce.
@@ -702,7 +707,7 @@
         <div className="history-tools">
           <div className="history-search">
             <Search value={filter.query} onChange={(query) => change({ query })} onFocus={() => ask(true)} onBlur={() => ask(false)} placeholder="Chercher un mot" />
-            <Btn icon="download" label={`Exporter ${filtering ? fmt.plural(list.length, "jour") : `les ${SPAN} jours`} en CSV`} disabled={!list.length || archive.state === "partial"} onClick={() => exportCsv(list, archive.signals, pins)} />
+            <Btn icon="download" label={`Exporter ${filtering ? fmt.plural(list.length, "jour") : `les ${SPAN} jours`} en CSV`} disabled={!list.length || archive.state === "partial"} onClick={() => exportCsv(list, archive.signals, pins, notes, beyond)} />
           </div>
           <Chips label="Jours à montrer" className="history-chips is-scroll">
             {pinnedDays || notedDays || filter.pin || filter.note ? (
@@ -738,6 +743,12 @@
               </Strips>
             </section>
           ))}
+          {beyond.length ? (
+            <section>
+              <h2 className="u-h3 history-week"><span>Plus anciens, {filter.pin && !filter.note ? "épinglés" : filter.note && !filter.pin ? "notés" : "notés ou épinglés"}</span></h2>
+              <List>{beyond.map((iso) => <Row key={iso} title={`${fmt.capital(fmt.day(dateOf(iso)))} ${dateOf(iso).getFullYear()}`} meta={notes[iso] || "Épinglé, sans note"} />)}</List>
+            </section>
+          ) : null}
         </div>
       </Split>
     );

@@ -275,7 +275,7 @@
     const leave = (key, value, tab) => { try { localStorage.setItem(key, value); } catch {} onNavigate(tab, "lien"); };
     // Les sources tiennent sous les jours dès qu'il y a deux volets ; sur une
     // colonne, elles ferment la page.
-    const origins = has ? <Sources week={week} onPick={(name) => leave("veille-prefill-query", name, "search")} /> : null, few = room >= 4 && window.innerHeight >= 1300 ? 10 : 5;
+    const origins = has ? <Sources week={week} onPick={(name) => leave("veille-prefill-query", `"${name}"`, "search")} /> : null, few = room >= 4 && window.innerHeight >= 1300 ? 10 : 5;
     // Rien depuis le lundi d'avant : la veille est arrêtée, pas la semaine calme.
     // Le premier article lu est le plus récent.
     const idle = !!week && !rows.some((a) => dayKey(a) >= isoOf(last));

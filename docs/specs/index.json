@@ -44,7 +44,7 @@
       "dom_id": "week",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "search",
@@ -53,7 +53,7 @@
       "dom_id": "search",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "updates",
@@ -287,7 +287,7 @@
       "dom_id": "history",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "sante",

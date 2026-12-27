@@ -23,7 +23,7 @@ function check(name, got, expected) {
 
 // ── mapStatus ──────────────────────────────────────────────────
 check("status: Returning Series", T.mapStatus("Returning Series"), "RELEASING");
-check("status: In Production", T.mapStatus("In Production"), "RELEASING");
+check("status: In Production", T.mapStatus("In Production"), "NOT_YET_RELEASED");
 check("status: Ended", T.mapStatus("Ended"), "FINISHED");
 check("status: Canceled", T.mapStatus("Canceled"), "CANCELLED");
 check("status: Planned", T.mapStatus("Planned"), "NOT_YET_RELEASED");
@@ -209,6 +209,17 @@ check("pickWatchProvider: rien en France => null (bouton masque)",
 check("pickWatchProvider: lien non http(s) refuse",
   T.pickWatchProvider({ results: { FR: { link: "javascript:x", flatrate: [{ provider_name: "Netflix" }] } } }, "FR"), null);
 check("pickWatchProvider: reponse vide toleree", T.pickWatchProvider(null, "FR"), null);
+
+{
+  const shot = T.toEntryRows({ ...MOVIE, status: "In Production", release_date: "2027-07-16", runtime: 0 }, "movie")[0];
+  check("film en tournage : pas sorti, duree inconnue", [shot.airing_status, shot.runtime_minutes, V.released(shot, Date.UTC(2026, 11, 27))], ["NOT_YET_RELEASED", null, 0]);
+  const real = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return { status: 429, ok: false, headers: { get: () => "0.001" } }; };
+  const said = await T.search("limite", "cle").then(() => "ok", (e) => e.message.slice(0, 19));
+  globalThis.fetch = real;
+  check("TMDB : trois refus de suite, et il le dit", [calls, said], [3, "TMDB 429 persistant"]);
+}
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

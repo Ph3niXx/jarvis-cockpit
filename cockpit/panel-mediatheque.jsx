@@ -482,9 +482,11 @@
       bump();
       return chain(entryId, async () => {
         try {
-          const r = startExisted ? await persistProgress(entryId, startValue) : await deleteProgress(entryId);
+          // Une note donnée entre-temps garde la ligne que le geste avait créée.
+          const now = rowOf(entryId), stays = startExisted || !!(now && now.rating != null);
+          const r = stays ? await persistProgress(entryId, startValue) : await deleteProgress(entryId);
           if (r.status === "conflict") { handleConflict(entryId, r.row); return false; }
-          adoptRow(entryId, startExisted ? r.row : null);
+          adoptRow(entryId, stays ? r.row : null);
           if (b) b.written = startValue;
           // Après la fin de la rafale : un événement propre, en négatif. Pendant,
           // c'est la rafale qui se clôt en « annulée ».
@@ -1402,7 +1404,7 @@
     const soloSeen = solo ? progressById.get(solo.id) || 0 : 0;
     const films = main.filter((e) => e.kind === "movie").length;
     const mainTitle = manga ? "Lecture" : films === main.length ? (films > 1 ? "Films" : "Film") : films ? "Saisons et films" : main.length > 1 ? "Saisons" : "Saison";
-    const doneIn = (e) => !!recent && recent.inLine && recent.entryId === e.id;
+    const doneIn = (e) => (recent && recent.inLine && recent.entryId === e.id ? recent : null);
     const lines = (list) => (
       <ul className="mdt-entries">
         {list.map((e) => (
@@ -1423,7 +1425,7 @@
 
     return (
       <Sheet open onClose={onClose} title={title} meta={others.length ? others.join(", ") : null} size="side" on="paper" className="is-full mdt-fiche"
-        footer={library ? null : <Btn kind="solid" icon="plus" busy={busy} disabled={!f} onClick={add}>Ajouter à ta bibliothèque</Btn>}>
+        footer={library ? null : <Btn kind="solid" icon="plus" busy={busy} disabled={!f || !entries.length} onClick={add}>Ajouter à ta bibliothèque</Btn>}>
         <div className="mdt-fiche-top">
           <Poster src={f ? f.cover_url : fiche.poster} width={150} />
           <div className="mdt-fiche-text" data-item>
@@ -1794,10 +1796,10 @@
         const { built, mediaById } = await window.anilist.fetchFranchiseLive(res.id);
         const have = known("anilist", built.root_id);
         swap(have ? { mode: "library", franchiseId: have.id } : { ...wait, src: "anilist", built, mediaById });
-      } catch {
+      } catch (e) {
         if (ficheRef.current !== wait) return;
         closeFiche();
-        say("Fiche indisponible. Réessaie.", { kind: "error" });
+        say(/^graphe incomplet/.test(e && e.message) ? "Licence trop longue pour être ouverte ici." : "Fiche indisponible. Réessaie.", { kind: "error" });
       }
     }
 

@@ -174,5 +174,36 @@ check("compactStreaming: ne garde que les services joignables",
 check("compactStreaming: la forme reduite rend le meme lien que la forme brute",
   A.pickStreamingLink(COMPACT, 9), A.pickStreamingLink(STREAM, 9));
 
+// ── La file des requêtes, sur un faux réseau et une horloge avancée ──
+{
+  const real = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout, now: Date.now, timeout: AbortSignal.timeout };
+  let clock = 1e12;
+  Date.now = () => clock;
+  globalThis.setTimeout = (fn, ms) => real.setTimeout(() => { clock += ms || 0; fn(); }, 0);
+  const sent = [], reply = (media) => ({ ok: true, status: 200, headers: { get: () => null }, json: async () => ({ data: { Page: { media } } }) });
+  let answer = () => reply([]);
+  globalThis.fetch = (url, init) => { const v = JSON.parse(init.body).variables; sent.push(v); return answer(v, init); };
+
+  const all = await Promise.allSettled(["l", "lo", "longue saga"].map((q) => A.searchAnime(q)));
+  check("recherche : un mot deja remplace ne part pas", [sent.map((v) => v.q), all.map((r) => r.status)], [["longue saga"], ["rejected", "rejected", "fulfilled"]]);
+
+  answer = () => reply([{ id: 1, format: "MUSIC" }, { id: 2, format: "TV" }]);
+  check("recherche : un clip musical n'est pas propose", (await A.searchAnime("clip")).map((m) => m.id), [2]);
+
+  AbortSignal.timeout = () => { const c = new AbortController(); real.setTimeout(() => c.abort(new Error("delai")), 5); return c.signal; };
+  answer = (v, init) => (v.q === "muet" ? new Promise((_, no) => init.signal.addEventListener("abort", () => no(init.signal.reason))) : reply([{ id: 3, format: "TV" }]));
+  const [mute, next] = await Promise.allSettled([A.searchAnime("muet"), A.searchManga("suivant")]);
+  check("une requete sans reponse rend la file a la suivante", [mute.status, (next.value || []).map((m) => m.id)], ["rejected", [3]]);
+
+  // Douze saisons a la file, ouvertes par la premiere.
+  const season = (n) => ({ id: n, type: "ANIME", format: "TV", title: { romaji: "S" + n }, startDate: { year: 2000 + n, month: 1, day: 5 },
+    relations: { edges: [n > 101 && { relationType: "PREQUEL", node: { id: n - 1, type: "ANIME" } }, n < 112 && { relationType: "SEQUEL", node: { id: n + 1, type: "ANIME" } }].filter(Boolean) } });
+  answer = (v) => reply(v.ids.map(season));
+  const { built } = await A.fetchFranchiseLive(101);
+  check("licence de douze saisons a la file : entiere depuis la premiere", [built.root_id, built.entries.length], [101, 12]);
+  Object.assign(globalThis, { fetch: real.fetch, setTimeout: real.setTimeout });
+  Date.now = real.now; AbortSignal.timeout = real.timeout;
+}
+
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

@@ -8,6 +8,7 @@
 //   - un mot court en début de mot seulement ; jusqu'à trois lettres, le mot
 //     entier ; une recherche reconnaît le sujet qu'elle nomme ;
 //   - un texte saisi, quel qu'il soit, ne casse pas le filtre envoyé à la base.
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const S = createRequire(import.meta.url)("../cockpit/lib/search-words.js");
@@ -20,6 +21,7 @@ function check(name, got, expected) {
   else console.log(`ok   ${name}`);
 }
 
+const test0 = (q, text) => S.finder(S.understand(q)).test(text);
 // ── Comprendre, retrouver ────────────────────────────────────
 check("tous les mots, un chiffre compris ; une lettre seule ne dit rien", ["claude agent", "gemini 3", "vitamine c"].map(S.understand), [[["claude"], ["agent"]], [["gemini"], ["3"]], [["vitamine"]]]);
 check("des guillemets gardent l'expression, sans la traduire", ["« claude agent » vitamine", '"agents ia"'].map(S.understand), [[["claude agent"], ["vitamine"]], [["agents ia"]]]);
@@ -32,6 +34,17 @@ check("dans une phrase aussi, mot à mot ou par expression, sans les petits mots
   [[["regulation"], ["ai"]], [["cost"], ["synthetic data"]], [["network", "grid"]], [[]]]);
 check("un mot inconnu perd son pluriel, puis ses accents et son trait d'union", ["agents", "éducation", "gpt-5", "news"].map(S.understand), [[["agent"]], [["éducation", "education"]], [["gpt-5", "gpt 5"]], [["news"]]]);
 check("un pluriel en x se reconnaît, « index » n'est pas « Inde »", [says("réseaux électriques", "power grid"), says("index", "index", "india")], [[["power grid"]], [["index"]]]);
+check("un mot seul garde ce qui est tapé", [S.understand("GA")[0].includes("GA"), S.understand("Energies")[0].includes("Energie"), test0("GA", "Now in GA")], [true, true, true]);
+check("une élision seule ne dit rien, et ne laisse aucune forme vide", [["l'", "qu\u2019", "ia", "g", "  ", "l'ia"].map(S.enough), S.understand("régulation de l'").length, S.pieces("La regulation de l'IA", S.finder(S.understand("régulation de l'"))).filter((_, i) => i % 2)],
+  [[false, false, true, false, false, true], 1, ["regulation"]]);
+{
+  // Les puces de la Recherche nomment les concepts comptés par main.py : chacune doit
+  // retrouver tous les mots qui l'ont fait compter.
+  const py = readFileSync(new URL("../main.py", import.meta.url), "utf8"), block = py.slice(py.indexOf("CONCEPT_KEYWORDS = {"));
+  const words = [...block.slice(0, block.indexOf("\n}")).matchAll(/^\s+"([^"]+)":\s*"([^"]+)"/gm)];
+  check("chaque concept de la veille retrouve ses articles depuis sa puce",
+    [words.length > 50, words.filter(([, word, name]) => !test0(name.replace(/\s*\(.+\)$/, ""), `New ${word} results`)).map(([, word, name]) => `${name} : ${word}`)], [true, []]);
+}
 check("un mot du langage se cherche comme un autre", ["constructor", "toString", "__proto__"].map(S.understand), [[["constructor"]], [["toString"]], [["__proto__"]]]);
 
 const test = (q, text) => S.finder(S.understand(q)).test(text);

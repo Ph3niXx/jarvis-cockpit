@@ -84,6 +84,7 @@ L'onglet fait cette lecture lui-même, à son ouverture ; la semaine d'avant a b
 - [ ] Seules deux semaines se consultent ; pour remonter plus loin, l'Historique couvre soixante jours.
 
 ## Dernière MAJ
+2026-12-27 : toucher une source montre exactement ses articles.
 2026-12-23 : **refonte (ADR-69).** Une phrase et deux graphiques à la place de six chiffres clés, d'un ruban et de trois cartes. Ajoutés : la comparaison au même point, la semaine d'avant, les articles d'un sujet sur place, l'ouverture d'un jour dans l'Historique et d'une source dans la Recherche. Retirés : sport, sommeil, jeux, notes et signaux (toujours à zéro), le temps de lecture (trois minutes inventées par article), la série de lecture, les thèmes (toujours vides) et le mode éditorial, qui répétait les mêmes chiffres en prose.
 
 2026-11-24 : retrait de la musique et des challenges. Avant : voir l'historique git de ce fichier.

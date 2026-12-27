@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-60404842";
+const CACHE = "cockpit-41b2384b";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -50,7 +50,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/components-ticket.jsx?v=46df2cab",
   "/jarvis-cockpit/cockpit/home.jsx?v=90c2f09d",
   "/jarvis-cockpit/cockpit/icons.jsx?v=1d297034",
-  "/jarvis-cockpit/cockpit/lib/anilist.js?v=27bf6387",
+  "/jarvis-cockpit/cockpit/lib/anilist.js?v=371a8285",
   "/jarvis-cockpit/cockpit/lib/article-view.js?v=a08c4128",
   "/jarvis-cockpit/cockpit/lib/auth.js?v=bbb87889",
   "/jarvis-cockpit/cockpit/lib/boot-mediatheque.js?v=ca0f7dd4",
@@ -63,15 +63,15 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=b85d574a",
   "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=17947087",
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
-  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=1a01e46d",
+  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=90ee4548",
   "/jarvis-cockpit/cockpit/lib/mobile-view.js?v=b64a7470",
   "/jarvis-cockpit/cockpit/lib/sante-view.js?v=d15dbe7c",
-  "/jarvis-cockpit/cockpit/lib/search-words.js?v=04b70288",
+  "/jarvis-cockpit/cockpit/lib/search-words.js?v=a58dbefa",
   "/jarvis-cockpit/cockpit/lib/signals-view.js?v=01bab359",
   "/jarvis-cockpit/cockpit/lib/supabase.js?v=214d2b01",
   "/jarvis-cockpit/cockpit/lib/telemetry.js?v=d50fef34",
   "/jarvis-cockpit/cockpit/lib/theme.js?v=99942701",
-  "/jarvis-cockpit/cockpit/lib/tmdb.js?v=fc7549ef",
+  "/jarvis-cockpit/cockpit/lib/tmdb.js?v=15b888f4",
   "/jarvis-cockpit/cockpit/lib/veille-view.js?v=5cfeb56f",
   "/jarvis-cockpit/cockpit/lib/version.js?v=d0c76839",
   "/jarvis-cockpit/cockpit/lib/wiki-tooltip.js?v=326b1529",
@@ -81,22 +81,22 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-evening.jsx?v=4bd140ed",
   "/jarvis-cockpit/cockpit/panel-forme.jsx?v=b82d64b6",
   "/jarvis-cockpit/cockpit/panel-gaming.jsx?v=e04d7541",
-  "/jarvis-cockpit/cockpit/panel-history.jsx?v=875af44c",
+  "/jarvis-cockpit/cockpit/panel-history.jsx?v=94826e5e",
   "/jarvis-cockpit/cockpit/panel-ideas.jsx?v=b932d807",
   "/jarvis-cockpit/cockpit/panel-jarvis-lab.jsx?v=57e3e720",
   "/jarvis-cockpit/cockpit/panel-jobs-radar.jsx?v=b69b2557",
-  "/jarvis-cockpit/cockpit/panel-mediatheque.jsx?v=e054917c",
+  "/jarvis-cockpit/cockpit/panel-mediatheque.jsx?v=125d1a9d",
   "/jarvis-cockpit/cockpit/panel-profile.jsx?v=52dc3fac",
   "/jarvis-cockpit/cockpit/panel-radar.jsx?v=1bd7d91c",
   "/jarvis-cockpit/cockpit/panel-review.jsx?v=c8b4feb0",
   "/jarvis-cockpit/cockpit/panel-sante.jsx?v=f2938d8d",
-  "/jarvis-cockpit/cockpit/panel-search.jsx?v=fbc12ba4",
+  "/jarvis-cockpit/cockpit/panel-search.jsx?v=e5a52a4a",
   "/jarvis-cockpit/cockpit/panel-signals.jsx?v=dc33080a",
   "/jarvis-cockpit/cockpit/panel-stacks.jsx?v=25bdaa27",
   "/jarvis-cockpit/cockpit/panel-top.jsx?v=ff46c7bf",
   "/jarvis-cockpit/cockpit/panel-veille-outils.jsx?v=b59e9ad0",
   "/jarvis-cockpit/cockpit/panel-veille.jsx?v=fe9f5e92",
-  "/jarvis-cockpit/cockpit/panel-week.jsx?v=7f1d5926",
+  "/jarvis-cockpit/cockpit/panel-week.jsx?v=72bacb3c",
   "/jarvis-cockpit/cockpit/panel-wiki.jsx?v=87af2708",
   "/jarvis-cockpit/cockpit/shell.css?v=e6ae828a",
   "/jarvis-cockpit/cockpit/shell.jsx?v=fc593070",

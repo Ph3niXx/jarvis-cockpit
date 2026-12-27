@@ -28,7 +28,7 @@
   const NO_FILTER = { section: "", days: "" };
   const ELSEWHERE = "Dans le résumé ou la source";
 
-  const { fold, nameOf, understand, started, inFrench, finder, pieces, where, lacks } = window.searchWords;
+  const { fold, nameOf, enough, understand, started, inFrench, finder, pieces, where, lacks } = window.searchWords;
   const Found = ({ text, find }) => (find ? pieces(text, find).map((s, i) => (i % 2 ? <mark key={i}>{s}</mark> : s)) : text || null);
 
   // ── Interroger la base ────────────────────────────────────────────────
@@ -43,7 +43,7 @@
     if (kind === "articles" && filters.section) parts.push("section=eq." + filters.section);
     if (kind === "articles" && filters.days) parts.push("fetch_date=gte." + new Date(Date.now() - filters.days * 86400000).toLocaleDateString("sv-SE"));
     parts.push("order=" + order, "limit=" + PAGE, "offset=" + offset);
-    const res = await window.sb.fetch(`${window.SUPABASE_URL}/rest/v1/${table}?${parts.join("&")}`, { headers: { Prefer: "count=exact" } });
+    const res = await window.sb.fetch(`${window.SUPABASE_URL}/rest/v1/${table}?${parts.join("&")}`, { headers: { Prefer: "count=exact" }, signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined });
     if (res.status === 400 && words) { byWord = false; return ask(kind, terms, filters, offset, part); }
     if (!res.ok) throw new Error(`${table} : ${res.status}`);
     const rows = await res.json(), total = Number((res.headers.get("content-range") || "").split("/")[1]);
@@ -110,7 +110,7 @@
       if (stay) setScope("articles"); else if (wide && laid.stay && scope === "articles" && !filtered) setScope("all");
     }
 
-    const typed = text.trim(), query = typed.length >= 2 && /[\p{L}\p{N}]/u.test(typed) ? typed : "", asking = !!(query || filters.section);
+    const typed = text.trim(), query = enough(typed) ? typed : "", asking = !!(query || filters.section);
     const total = found ? NAMES.reduce((n, k) => n + (found[k] ? found[k].total : 0), 0) : 0;
 
     // Une recherche entre dans les récentes quand on s'en est servi (Entrée,
@@ -158,7 +158,7 @@
       const id = ++run.current;
       setMore(null);
       if (!asking) { setFound(null); setBusy(false); return undefined; }
-      const key = JSON.stringify([fold(query), filters, round]);
+      const key = JSON.stringify([query, filters, round]);
       if (found && found.key === key) { setBusy(false); return undefined; }
       const fresh = !!query && (!found || found.q !== query);
       setBusy(true);
@@ -378,7 +378,7 @@
           </div>
         </Band>
         <Band on="paper" className={cx("search-results", busy && found && "is-busy")}>
-          <p className="u-sr" role="status">{!asking ? "" : busy || !found ? "Recherche en cours" : dead ? "La recherche n'a pas abouti" : shown ? fmt.plural(shown, "résultat") : "Aucun résultat"}</p>
+          <p className="u-sr" role="status">{!asking ? "" : busy || !found ? "Recherche en cours" : dead ? "La recherche n'a pas abouti" : shown ? fmt.plural(shown, "résultat") : failed.length ? "Lecture incomplète" : "Aucun résultat"}</p>
           {!asking ? <>{wide ? null : <Concepts onPick={launch} />}<Sources onPick={launch} onBrowse={browse} /></>
             : !found ? <Skeleton rows={6} />
             : dead ? <Empty icon="alert" title="La recherche n'a pas abouti" action={<Btn kind="solid" icon="refresh" onClick={retry}>Réessayer</Btn>}>La base n'a pas répondu.</Empty>
@@ -454,7 +454,7 @@
           {groups.map((g) => (
             <div key={g.name}>
               {groups.length > 1 ? <h3 className="u-h3">{g.key ? <button type="button" onClick={() => onBrowse(g.key)}>{g.name}<Icon name="chevron_right" size={16} /></button> : g.name}</h3> : null}
-              <ul>{g.list.map(([source, name]) => <li key={source}><button type="button" onClick={() => onPick(source)}>{name}</button></li>)}</ul>
+              <ul>{g.list.map(([source, name]) => <li key={source}><button type="button" onClick={() => onPick(`"${source}"`)}>{name}</button></li>)}</ul>
             </div>
           ))}
         </div>

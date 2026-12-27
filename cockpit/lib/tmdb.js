@@ -26,7 +26,7 @@
   // renvoyer next_episode_number - 1 sur une donnée absente.
   const STATUS = {
     "Returning Series": "RELEASING",
-    "In Production": "RELEASING",
+    "In Production": "NOT_YET_RELEASED",
     "Ended": "FINISHED",
     "Released": "FINISHED",
     "Canceled": "CANCELLED",
@@ -84,7 +84,7 @@
       next_episode_number: null,
       next_episode_airing_at: null,
       cover_url: img(detail.poster_path, POSTER),
-      runtime_minutes: detail.runtime != null ? detail.runtime : null,
+      runtime_minutes: detail.runtime || null,   // 0 : durée inconnue de TMDB
       sort_order: 1,
       updated_at: new Date().toISOString(),
     }];
@@ -178,14 +178,18 @@
   // ── Réseau ──────────────────────────────────────────────────
   async function get(path, apiKey, params) {
     const qs = new URLSearchParams(Object.assign({ api_key: apiKey, language: LANG }, params || {}));
-    const res = await fetch(`${BASE}${path}?${qs}`);
-    if (res.status === 429) {
-      const wait = Number(res.headers.get("Retry-After") || 1);
-      await new Promise((r) => setTimeout(r, wait * 1000));
-      return get(path, apiKey, params);
+    // Trois essais, comme le pipeline, et vingt secondes chacun.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await fetch(`${BASE}${path}?${qs}`, { signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
+      if (res.status === 429) {
+        const wait = Number(res.headers.get("Retry-After") || 1);
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        continue;
+      }
+      if (!res.ok) throw new Error("TMDB " + res.status + " sur " + path);
+      return res.json();
     }
-    if (!res.ok) throw new Error("TMDB " + res.status + " sur " + path);
-    return res.json();
+    throw new Error("TMDB 429 persistant sur " + path);
   }
 
   const searchCache = new Map();

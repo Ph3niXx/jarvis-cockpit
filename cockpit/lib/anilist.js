@@ -123,8 +123,11 @@
   const RETRY_STATUSES = [403, 500, 502, 503, 504];
   let lastCall = 0;
   let queue = Promise.resolve();
-  function gql(query, variables) {
+  // `still` : relu quand vient le tour de la requête, pour ne pas envoyer ce que plus
+  // personne n'attend.
+  function gql(query, variables, still) {
     const run = async () => {
+      if (still && !still()) throw new Error("AniList: recherche remplacée");
       let lastStatus = null;
       for (let attempt = 0; attempt < 3; attempt++) {
         const wait = Math.max(0, lastCall + 700 - Date.now());
@@ -134,6 +137,8 @@
           method: "POST",
           headers: { "Content-Type": "application/json", "Accept": "application/json" },
           body: JSON.stringify({ query, variables }),
+          // Une réponse qui ne vient jamais fermerait la file à toutes les suivantes.
+          signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined,
         });
         lastStatus = resp.status;
         if (resp.status === 429) {
@@ -157,12 +162,14 @@
     return p;
   }
 
-  const searchCache = new Map();
+  const searchCache = new Map(), wanted = {};   // wanted : la dernière recherche demandée, par type
   async function search(q, type) {
     const key = type + ":" + q.trim().toLowerCase();
+    wanted[type] = key;
     if (searchCache.has(key)) return searchCache.get(key);
-    const data = await gql(SEARCH_QUERY(type), { q });
-    const results = (data.Page && data.Page.media) || [];
+    const data = await gql(SEARCH_QUERY(type), { q }, () => wanted[type] === key);
+    // Un clip musical n'a rien à suivre : la fiche l'écarterait, et s'ajouterait vide.
+    const results = ((data.Page && data.Page.media) || []).filter((m) => !EXCLUDED_FORMATS.includes(m.format || ""));
     searchCache.set(key, results);
     return results;
   }
@@ -198,7 +205,7 @@
     if (franchiseCache.has(anchorId)) return franchiseCache.get(anchorId);
     const mediaById = await fetchMediaBatch([anchorId]);
     if (!mediaById[anchorId]) throw new Error("AniList: fiche " + anchorId + " introuvable");
-    for (let hop = 0; hop < 8; hop++) {
+    for (let hop = 0; hop < 30; hop++) {   // une saison par saut au pire ; jumeau dans anime_tracker_sync.py
       const missing = [...missingIds(mediaById, anchorId)];
       if (!missing.length) break;
       const fetched = await fetchMediaBatch(missing);

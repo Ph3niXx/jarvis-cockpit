@@ -151,7 +151,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - **« Vu » ou « À jour »** : « Vu » dès que tout ce qui est sorti est vu et qu'aucune saison n'est en diffusion, même si une suite est annoncée ; « À jour » si une saison est en diffusion.
 - **Manga et son anime** : deux œuvres distinctes, deux progressions.
 - **Type inconnu** : le titre n'apparaît dans aucune section, plutôt que dans la mauvaise.
-- **+1 puis −1** : aucun événement de progression, et aucune écriture si le second suit aussitôt. **Annuler après coup** : une ligne créée par la rafale est supprimée.
+- **+1 puis −1** : aucun événement de progression, et aucune écriture si le second suit aussitôt. **Annuler après coup** : une ligne créée par la rafale est supprimée, sauf si elle a reçu une note entre-temps : elle revient à zéro.
 - **Rafale interrompue** : l'écriture en attente part au masquage de la page.
 - **Écriture en échec** : retour à la dernière valeur confirmée, avec un message. Celui d'un compteur porte « Réessayer » ; les autres demandent de refaire le geste.
 - **Autre appareil** : rien n'est écrasé, la valeur de la base s'affiche et un message le dit.
@@ -173,6 +173,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-27 : un film en tournage n'est plus proposé comme sorti ; un épisode TMDB du jour est dit « aujourd'hui » ; les licences longues s'ouvrent ; une recherche remplacée ne fait plus attendre la suivante ; annuler un épisode garde la note.
 2026-12-27 : un mot su revient après deux soirées, et non après 48 heures.
 2026-12-23 : section « Bandes-annonces » (ADR-73).
 
