@@ -873,6 +873,14 @@ check("après l'échec, une nouvelle visite relit (le cache ne garde pas l'éche
   check("offre lue à la demande : gardée à la relecture, puis lue avec les autres", [kept, found()], [[1, "applied"], [1, "interview"]]);
   LIVE.pop();
 }
+{
+  // Un « Pas pour moi » mal noté tombe hors des archivées chargées : il reste dans l'archive.
+  VERDICTS.push(row({ id: "bas", status: "archived", score_total: "5.1", user_verdict: "down", user_verdict_at: "2026-11-22T10:00:00Z" })); DL.invalidateCache("jobs_");
+  await DL.loadPanel("jobs");
+  const ids = globalThis.window.JOBS_DATA.offers.map((o) => o.id);
+  check("archive : les derniers « Pas pour moi » y sont, une seule fois, quelle que soit leur note", ["bas", "arc"].map((id) => ids.filter((x) => x === id).length), [1, 1]);
+  VERDICTS.pop();
+}
 
 DL.invalidateCache(); queries = [];
 const camp = await DL.T2.jobs_campaign();

@@ -172,6 +172,7 @@
       onNavigate("ideas");
     };
     const run = (r) => {
+      if (saving) return;
       if (r.kind === "idea") { createIdea(r.idea); return; }
       track("palette_action", { kind: r.kind, query_length: term.length });
       if (r.kind === "nav") onNavigate(r.id);
@@ -221,8 +222,9 @@
         {r.kind === "article" ? <Ico name="external" size={16} /> : null}
       </div>
     );
+    // Pendant l'envoi, elle attend la réponse : refusée, l'idée doit retrouver son texte.
     return (
-      <Sheet open onClose={onClose} className="pal" title={ideaMode ? "Nouvelle idée" : "Rechercher"}
+      <Sheet open onClose={() => { if (!saving) onClose(); }} className="pal" title={ideaMode ? "Nouvelle idée" : "Rechercher"}
         actions={(
           // Un doigt posé sur le champ ne tire pas la fenêtre.
           <label className="pal-field" onTouchStart={(e) => e.stopPropagation()}>

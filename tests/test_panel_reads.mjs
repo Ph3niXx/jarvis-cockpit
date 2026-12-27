@@ -96,6 +96,15 @@ const DL = window.cockpitDataLoader;
   check("Historique : les signaux se lisent depuis le lundi de la première semaine", asked.includes("articles 2026-10-24") && asked.includes("signal_tracking 2026-10-19"), asked.join(", "));
 }
 
+{
+  // Revenir sur un fil dont rien n'a changé garde le même tableau : l'onglet n'a pas à refaire son tri.
+  window.sb = { query: async (t, p) => (/is\.null/.test(p) ? [] : [{ id: "a", title: "Une", source: "Alpha", url: "https://exemple.test/a", date_published: new Date().toISOString(), date_fetched: new Date().toISOString() }]) }; DL.invalidateCache();
+  await DL.loadPanel("news"); const first = window.NEWS_DATA.feed;
+  await DL.loadPanel("news"); const again = window.NEWS_DATA.feed;
+  DL.invalidateCache("news_articles"); await DL.loadPanel("news");
+  check("fil : le même tant que les lignes sont les mêmes, refait après une relecture", first.length === 1 && first === again && window.NEWS_DATA.feed !== first);
+}
+
 // Un texte en cours de saisie retient la recharge de la page après une longue
 // absence : il se reconnaît à la frappe, `defaultValue` ne dit rien d'un champ
 // que React remplit (cockpit/shell.jsx).

@@ -69,4 +69,5 @@ Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les artic
 - [ ] La collecte range par défaut dans `released` ce qu'elle ne reconnaît pas.
 
 ## Dernière MAJ
+2026-12-27 : « critique » employé comme verbe ou adjectif ne range plus un article parmi les Critiques ; « bandes-annonces » au pluriel est reconnu.
 2026-12-23 : **refonte (ADR-69).** Les prochaines sorties deviennent un agenda par mois, à la place du tableau et de ses trois filtres. Les sujets repris par plusieurs sources remplacent le bandeau, les cartes de tendances, les pastilles de couleur et six des huit formats devinés. « Sorties récentes » devient « Films et séries » : la plupart de ces articles n'annonçaient aucune sortie. Détail commun dans [tab-updates.md](tab-updates.md).

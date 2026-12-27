@@ -41,7 +41,21 @@
   const drafts = () => {
     try { const all = JSON.parse(localStorage.getItem(DRAFTS)); return all && typeof all === "object" ? all : {}; } catch { return {}; }
   };
-  const readDraft = (key) => { const kept = key && drafts()[key]; return kept ? cloneTicket(kept) : null; };
+  const readDraft = (key) => { const kept = key && drafts()[key]; return kept ? { ...cloneTicket(kept), ...(kept.from ? { from: cloneTicket(kept.from) } : {}) } : null; };
+  // Ce texte, repris face à la version d'aujourd'hui (`now`) : un champ laissé intact
+  // la suit, un champ retouché reste. `moved` : elle a changé sous un champ retouché.
+  const resume = ({ from, ...kept }, now) => {
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const ticket = {}, base = {};
+    let moved = false;
+    for (const key of Object.keys(now)) {
+      const intact = !!from && same(kept[key], from[key]), clash = !!from && !intact && !same(now[key], from[key]) && !same(now[key], kept[key]);
+      ticket[key] = intact ? now[key] : kept[key];
+      base[key] = clash ? from[key] : now[key];
+      moved = moved || clash;
+    }
+    return { ticket, base, moved };
+  };
   const writeDraft = (key, ticket) => {
     const { [key]: was, ...others } = drafts();
     if (!key || (!was && !ticket)) return;
@@ -94,8 +108,8 @@
 
   function TicketWindow({ mode, initial, title, onSave, onCancel, labelSuggestions, withNotes, focus, draftKey }) {
     const [first] = useState(() => cloneTicket(initial));
-    const [back] = useState(() => readDraft(draftKey));
-    const [ticket, setTicket] = useState(back || first);
+    const [back] = useState(() => { const kept = readDraft(draftKey); return kept && resume(kept, first); });
+    const [ticket, setTicket] = useState(back ? back.ticket : first);
     const [draft, setDraft] = useState("");
     const [saving, setSaving] = useState(false);
     const [untitled, setUntitled] = useState(false);
@@ -107,7 +121,7 @@
     const pending = norm(draft);
     const labels = pending && !ticket.labels.includes(pending) ? [...ticket.labels, pending] : ticket.labels;
     const dirty = JSON.stringify(ticket) !== JSON.stringify(first) || !!pending;
-    useEffect(() => { writeDraft(draftKey, dirty ? { ...ticket, labels } : null); }, [ticket, pending]);
+    useEffect(() => { writeDraft(draftKey, dirty ? { ...ticket, labels, from: back ? back.base : first } : null); }, [ticket, pending]);
     const set = (key) => (value) => {
       setTicket((t) => ({ ...t, [key]: value }));
       setLeaving(false);
@@ -184,7 +198,7 @@
           </>
         )}>
         <form className="tk-form" onSubmit={(e) => { e.preventDefault(); commit(); }} onFocus={(e) => { if (/^(TEXTAREA|INPUT)$/.test(e.target.tagName)) field.current = e.target; }}>
-          {error ? <Notice tone="bad" title={error} /> : back && dirty ? <Notice title="Ton texte est repris. Il n'est pas encore enregistré." /> : null}
+          {error ? <Notice tone="bad" title={error} /> : back && dirty ? <Notice title="Ton texte est repris. Il n'est pas encore enregistré.">{back.moved ? "L'idée a changé entre-temps\u00a0: enregistrer la remplacera." : null}</Notice> : null}
           <Field label="Titre" error={untitled ? "Donne un titre à cette idée." : null}>
             <textarea ref={titleRef} className="u-area tk-title" rows={1} maxLength={TITLE_MAX} readOnly={saving} enterKeyHint="next"
               value={ticket.title} onChange={(e) => set("title")(e.target.value.replace(/\n/g, " "))}

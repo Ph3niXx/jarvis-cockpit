@@ -111,7 +111,7 @@ Tests : [tests/test_jobs_view.mjs](../../tests/test_jobs_view.mjs) (logique pure
 - **Schéma** : [jarvis/migrations/008_jobs_radar.sql](../../jarvis/migrations/008_jobs_radar.sql), complété par les migrations 013 à 018, 026, 028, 030, 031, 035 et 036 de [sql/](../../sql/).
 
 ## Appels externes
-- **Supabase REST, au chargement** : `jobs` non archivées (plafond 1000) et 300 archivées les mieux notées, `job_scans` (7), `jobs` au verdict négatif (100), `market_skill_gap`, `user_profile`. À la demande : tout l'historique en colonnes minimales et `usage_events` pour le bilan, `jobs?id=in.(…)` pour un écart de compétence, l'autre annonce d'un poste ou une offre revenue de l'archive, `user_profile` avant de modifier les règles.
+- **Supabase REST, au chargement** : `jobs` non archivées (plafond 1000) et 300 archivées les mieux notées, `job_scans` (7), `jobs` au verdict négatif (100, toutes colonnes : ils rejoignent l'archive), `market_skill_gap`, `user_profile`. À la demande : tout l'historique en colonnes minimales et `usage_events` pour le bilan, `jobs?id=in.(…)` pour un écart de compétence, l'autre annonce d'un poste ou une offre revenue de l'archive, `user_profile` avant de modifier les règles.
 - **Supabase REST, écritures** (`sb.write`, jeton renouvelé) : `PATCH jobs?id=eq.{id}` ou `?id=in.(…)`, `POST user_profile?on_conflict=key`.
 - **Liens sortants** : l'annonce (http et https seulement) et la recherche du recruteur sur LinkedIn, dans un nouvel onglet, sans référent.
 - **Presse-papiers** de l'appareil : le dossier et le message de relance.
@@ -139,7 +139,7 @@ Tests : [tests/test_jobs_view.mjs](../../tests/test_jobs_view.mjs) (logique pure
 - **Retour dans l'onglet** : pendant dix minutes, la recherche, l'écart de compétence, les listes dépliées et la fiche ouverte sont repris, sauf si le Brief vise autre chose. Une offre tranchée entre-temps ne se rouvre pas.
 
 ## Limitations connues / TODO
-- [ ] **Archive partielle** : seules les 300 écartées les mieux notées sont chargées ; la section le dit et ne donne pas de total. Au-delà, seuls les 100 derniers « Pas pour moi » font encore reconnaître leurs doublons.
+- [ ] **Archive partielle** : seules les 300 écartées les mieux notées sont chargées ; la section le dit et ne donne pas de total. S'y ajoutent les 100 derniers « Pas pour moi », quelle que soit leur note, qu'on peut donc rouvrir.
 - [ ] **Contrat de la routine non garanti** : statuts, rôles, stades et textes hors contrat sont tolérés ici ; reste à normaliser le stock par migration et à faire valider l'écriture en base.
 - [ ] **Textes du radar corrigés à l'affichage seulement** : un mot à deux lectures (« a », « adapte ») reste sans accent. La vraie correction est dans la consigne de la routine : français accentué, deuxième personne, ni prénom ni « rang A ».
 - [ ] **Remise à trancher d'une offre retirée par le radar** : le scan suivant peut la retirer de nouveau si l'annonce n'est toujours plus vue.
@@ -149,6 +149,7 @@ Tests : [tests/test_jobs_view.mjs](../../tests/test_jobs_view.mjs) (logique pure
 - [ ] **Score au-delà de 10** : le barème va jusqu'à 10, la routine écrit parfois 11, bonus compris. L'écran affiche donc le score sans « sur 10 ».
 
 ## Dernière MAJ
+2026-12-27 : l'archive porte toujours tes cent derniers « Pas pour moi », même mal notés.
 2026-12-23 : **refonte (ADR-69).** Une liste et une fiche au lieu d'une pile de cartes : les offres à trancher d'abord, la fiche de l'offre choisie à côté ou par-dessus, la décision toujours au pied, puis l'offre suivante. Ajoutés : les salaires comparés, le délai avant qu'une offre quitte la liste, le même poste reconnu sous une autre annonce, les candidatures déjà envoyées au même employeur, l'archive, « Remettre à trancher », les rôles à toucher, les saisies retrouvées au retour, les textes du radar rendus en bon français, les touches J, K, O et X. Les scans, les écarts de compétences, les règles et le bilan sont réunis dans la page du radar. Retirés : les menus « ⋯ », les pastilles d'initiales, les couleurs de score, les pourcentages, la barre de filtres collante, le filtre « Nouvelles ».
 
 Avant : voir l'historique git de ce fichier.

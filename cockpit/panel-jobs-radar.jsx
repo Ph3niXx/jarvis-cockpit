@@ -1030,7 +1030,7 @@
         ) : null}
         {z.archive.length ? (
           <Fold title="Archive" count={capped ? undefined : z.archive.length} open={archiveOpen} onToggle={setArchiveOpen}
-            note={capped ? `Les clôturées et les ${ARCHIVE_CAP} écartées les mieux notées, dernières décisions d'abord.` : "Écartées ou clôturées, dernières décisions d'abord."}>
+            note={capped ? `Les clôturées et les ${ARCHIVE_CAP} écartées les mieux notées, avec tes derniers « Pas pour moi », dernières décisions d'abord.` : "Écartées ou clôturées, dernières décisions d'abord."}>
             <List>{z.archive.slice(0, limits.archive).map(archiveRow)}</List>
             {nextRows("archive")}
           </Fold>

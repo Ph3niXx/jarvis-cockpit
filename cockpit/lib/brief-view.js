@@ -103,7 +103,14 @@
   // Le nom d'une collecte est celui de sa case dans Santé.
   const nameOf = (row) => { const sv = root.santeView; return (sv && sv.TILE_NAMES[row.pipeline_id]) || sourceName(row.label) || row.pipeline_id; };
 
-  const api = { gestures, missing, headline, navAlerts, sourceName, nameOf, listOf, plural };
+  // Les sources en panne du bloc : cinq cases au plus. Les récentes qui n'y tiennent
+  // pas et les anciennes ne se comptent pas ensemble.
+  function sourceCounts(health) {
+    const shown = health.recent.slice(0, 5), more = health.recent.length - shown.length, old = health.hits.length - health.recent.length;
+    return { shown, old, rest: [more > 0 ? `${more} de plus` : null, old > 0 ? plural(old, "plus ancienne", "plus anciennes") : null].filter(Boolean).join(", ") };
+  }
+
+  const api = { sourceCounts, gestures, missing, headline, navAlerts, sourceName, nameOf, listOf, plural };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.briefView = api;
 })(typeof window !== "undefined" ? window : globalThis);

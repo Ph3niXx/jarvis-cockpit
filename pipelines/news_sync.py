@@ -25,11 +25,19 @@ import requests
 # Feed sources — category is intrinsic to each feed
 # ---------------------------------------------------------------------------
 
+# Du plus précis au plus général : la première ligne d'une adresse gagne (upsert_batch
+# ignore les doublons), et un article international mis à la une resterait en France.
 RSS_FEEDS = [
     # Paris
     ("Le Parisien · Paris",  "https://www.leparisien.fr/paris-75/rss.xml",          "paris"),
     ("20 Minutes · Paris",   "https://www.20minutes.fr/feeds/rss-paris.xml",        "paris"),
     ("BFM Paris",            "https://www.bfmtv.com/rss/paris/",                    "paris"),
+
+    # International
+    ("Le Monde · International", "https://www.lemonde.fr/international/rss_full.xml", "international"),
+    ("BBC World",                "https://feeds.bbci.co.uk/news/world/rss.xml",       "international"),
+    ("France 24",                "https://www.france24.com/fr/rss",                   "international"),
+    ("RFI · Monde",              "https://www.rfi.fr/fr/monde/rss",                   "international"),
 
     # France
     ("Le Monde · À la Une",  "https://www.lemonde.fr/rss/une.xml",                  "france"),
@@ -37,12 +45,6 @@ RSS_FEEDS = [
     ("FranceInfo · France",  "https://www.francetvinfo.fr/france.rss",              "france"),
     ("20 Minutes · Une",     "https://www.20minutes.fr/feeds/rss-une.xml",          "france"),
     ("Libération",           "https://www.liberation.fr/arc/outboundfeeds/rss/",    "france"),
-
-    # International
-    ("Le Monde · International", "https://www.lemonde.fr/international/rss_full.xml", "international"),
-    ("BBC World",                "https://feeds.bbci.co.uk/news/world/rss.xml",       "international"),
-    ("France 24",                "https://www.france24.com/fr/rss",                   "international"),
-    ("RFI · Monde",              "https://www.rfi.fr/fr/monde/rss",                   "international"),
 ]
 
 MAX_ARTICLES_PER_FEED = 12

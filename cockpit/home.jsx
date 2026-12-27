@@ -108,25 +108,24 @@
     }
     if (!health.hits.length) return null;
     const now = Date.now();
-    const shown = health.recent.slice(0, 5);
-    const rest = health.hits.length - shown.length;
+    const { shown, old, rest } = bv.sourceCounts(health);
     const named = (rows) => rows.map((row) => tie([bv.nameOf(row), sv.fmtAge(row, now)].filter(Boolean).join(" "))).join(", ");
     return (
       <div className="brief-dial brief-sources">
         <button type="button" className="brief-dial-head" onClick={open}>
           <strong>{shown.length ? "Sources en panne" : "Sources à l'arrêt"}</strong>
-          {shown.length ? (rest > 0 ? <span>et {fmt.plural(rest, "plus ancienne", "plus anciennes")}</span> : null) : <span className="brief-sources-count">{fmt.n(rest)} depuis plus d'une semaine</span>}
+          {shown.length ? (rest ? <span>et {rest}</span> : null) : <span className="brief-sources-count">{fmt.n(old)} depuis plus d'une semaine</span>}
         </button>
         {shown.length ? (
           <React.Fragment>
-            <p className="brief-sources-text">{named(shown)}</p>
+            <p className="brief-sources-text">{named(health.recent)}</p>
             <Lamps>
               {shown.map((row) => (
                 <Lamp key={row.pipeline_id} label={bv.nameOf(row)} tone="lost" value={sv.fmtAge(row, now)} note={row.status === "failing" ? "en échec" : "tourne à vide"} />
               ))}
             </Lamps>
           </React.Fragment>
-        ) : <p className="brief-sources-names">{named(health.hits.slice(0, 6))}{rest > 6 ? ` et ${fmt.plural(rest - 6, "autre")}` : ""}</p>}
+        ) : <p className="brief-sources-names">{named(health.hits.slice(0, 6))}{old > 6 ? ` et ${fmt.plural(old - 6, "autre")}` : ""}</p>}
       </div>
     );
   }

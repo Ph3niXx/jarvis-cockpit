@@ -56,4 +56,5 @@ Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé 
 - [ ] Un sujet traité seulement en anglais garde son titre anglais.
 
 ## Dernière MAJ
+2026-12-27 : « critique » employé comme verbe ou adjectif ne range plus un article parmi les Critiques ; « bandes-annonces » au pluriel est reconnu.
 2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs sites remplacent le bandeau, les cartes de tendances, les pastilles de couleur et six des huit formats devinés. « Sorties récentes » devient « Jeux » : la plupart de ces articles n'annonçaient aucune sortie. Détail commun dans [tab-updates.md](tab-updates.md).

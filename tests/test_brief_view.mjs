@@ -41,6 +41,11 @@ check("programmation courte", V.gestures({ issues: [], queue: { days: 1, ep: "#7
 check("rien en entrée, rien en sortie", V.gestures(null, null), []);
 check("aucune offre à trancher : pas de geste", V.gestures(null, { decide: 0, stale: 0 }), []);
 
+// ── Sources en panne ──
+const panne = (recent, old) => { const list = (n) => Array.from({ length: n }, (_, i) => i), c = V.sourceCounts({ recent: list(recent), hits: list(recent + old) }); return [c.shown.length, c.rest, c.old]; };
+check("sources : une panne récente qui ne tient pas n'est pas « plus ancienne »", [panne(7, 1), panne(7, 0), panne(2, 3), panne(1, 0), panne(0, 4)],
+  [[5, "2 de plus, 1 plus ancienne", 1], [5, "2 de plus", 0], [2, "3 plus anciennes", 3], [1, "", 0], [0, "4 plus anciennes", 4]]);
+
 // ── Phrase sous la date ──
 check("tout va bien", V.headline([], 0, []), "Rien ne t'attend, tout fonctionne");
 check("gestes et sources", V.headline(g, 2, []), "4 gestes à faire, 2 sources en panne");

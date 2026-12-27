@@ -308,6 +308,7 @@ const row = (term, week_start, mention_count, sources = []) => ({ term, week_sta
   check("terme : « transformer » en tête de phrase est un verbe", find("Transformer un texte. Un Transformer le lit.").map((m) => m.start), [25]);
   check("terme : jamais au milieu d'un mot", said("Des agents IArmy, un RAGtime."), []);
   check("article : un sigle est cité en mot entier, majuscules ou pas", ["Cloud storage, leverage.", "Run rag add.", "Retrieval-augmented generation explained."].map(WT.mentions("RAG (Retrieval-Augmented Generation)")), [false, true, true]);
+  check("terme : un nom sans vrai mot ne se cherche pas", ["C++", "De la", "???", "Agents IA"].map((name) => WT.matcher([{ slug: "s", name }]).find("c'est ici, de la part des agents IA").length), [0, 0, 0, 1]);
   check("terme : aucun concept, rien à trouver", WT.matcher([]).find("RAG"), []);
   check("concepts liés : une seule clé pour plusieurs écritures", ["modele-frontier", "Modèles frontier"].map(WT.key), ["modele frontier", "modele frontier"]);
   check("concepts liés : orthographe anglaise ou française", WT.key("quantization"), WT.key("Quantisation"));
@@ -474,6 +475,15 @@ const dayShort = (iso) => new Date(String(iso).slice(0, 10) + "T12:00:00").toLoc
   const young = lens(series("Agents IA", [0, 0, 0, 0, 0, 0, 10, 10, 1]));
   check("moins de quatre semaines pleines : le nombre dit combien", [young.over, young.terms[0].now], ["en 2 semaines", 20]);
 
+  // Une semaine lue trois jours sur sept n'est pas une semaine creuse.
+  const cutAt = (at, share, base = 60) => lens([...mondays.map((w, i) => row("Agents IA", w, i === at ? Math.round(base * share) : base)), ...series("Benchmarks", [2, 2, 2, 2, 9, 9, 9, 9, 0])]);
+  const thin = cutAt(6, 0.4), told = (l) => [l.partial, l.terms.find((x) => x.name === "Agents IA").trend];
+  check("semaine lue en partie : écartée et dite, aucune fausse baisse", [told(thin), thin.over, thin.terms[0].history[6]], [[[mondays[6]], "steady"], "en 4 semaines", 24]);
+  check("semaine un peu creuse, ou trop peu de mentions pour en juger : elle compte", [cutAt(6, 0.75).partial, cutAt(6, 0.4, 20).partial], [[], []]);
+
+  // Les semaines se comptent en temps universel, quel que soit le fuseau de l'appareil.
+  check("lundi 23 h 30 UTC : encore lundi ; mardi 0 h 30 UTC : arrêté", [Date.UTC(2026, 10, 30, 23, 30), Date.UTC(2026, 11, 1, 0, 30)].map((at) => lens(flat, at).stale), [false, true]);
+
   // Ancien comptage : plus de mentions que d'articles relevés, sous le plafond de dix.
   const counted = (olds) => lens(mondays.map((w, i) => row("RAG", w, i <= olds ? 20 : 2, ["https://a.fr/1", "https://a.fr/2"])));
   check("comptage plus strict : daté de la semaine qui suit la dernière ancienne", [counted(5).stricter, counted(5).loose], [mondays[6], false]);
@@ -601,12 +611,37 @@ const dayShort = (iso) => new Date(String(iso).slice(0, 10) + "T12:00:00").toLoc
   mute = true;
   check("reprendre : refusée par la base, elle reste parquée et garde son étape", [await M.handleResume("a"), ...now()], [false, "parked", "maturing"]);
 
+  // Les notes restées sur l'appareil : elles repartent seules, sauf si la base a changé depuis.
+  const n0 = src.indexOf("  // Les notes tapées dans une fiche"), n1 = src.indexOf("  // L'idée à ouvrir en arrivant"), s1 = src.indexOf("  // Les pistes écartées");
+  checkTrue("notes : les morceaux testés sont là", n0 > 0 && n1 > n0 && s1 > d);
+  const kit = fs.readFileSync(path.join(ROOT, "cockpit", "ui.jsx"), "utf8"), k0 = kit.indexOf("    follow({ text, from }, now)"), k1 = kit.indexOf("  };", k0);
+  const follow = new Function("return {" + kit.slice(k0, k1) + "}")().follow;
+  const desk = (held, base) => {
+    const sent = [], book = { ideas: [{ id: "a", notes: base, status: "seed" }] }, shelf = { "idea.notes": JSON.stringify({ a: held }) };
+    let during = null;
+    const M = new Function("window", "seat", "parsed", "write", "patchIdea", "onScreen", "track", "redraw", "toast", "typo", "why", "brief", "sleep", "PAUSE", "console",
+      src.slice(n0, n1) + src.slice(c, s1) + "\nreturn { saveNotes, holdNotes, notes, heldNotes };")(
+      { IDEAS_DATA: book, UI: { drafts: { follow } } }, (i) => ({ ...i, status_db: i.status }), (key, none) => (key in shelf ? JSON.parse(shelf[key]) : none), (key, value) => { shelf[key] = value; },
+      async (id, fields) => { sent.push(fields.notes); if (during) during(); Object.assign(book.ideas[0], fields); }, {}, () => {}, () => {}, () => {}, String, String, String, async () => {}, 0, { error() {} });
+    return { ...M, sent, base: () => book.ideas[0].notes, type: (fn) => { during = fn; } };
+  };
+  const same1 = desk({ text: "Lundi", from: "" }, ""), changed = desk({ text: "Lundi", from: "" }, "Plus complet"), before = desk("Lundi", "Plus complet");
+  for (const one of [same1, changed, before]) await one.saveNotes("a");
+  check("notes : envoi raté, elles repartent seules si la base n'a pas bougé", [same1.sent, same1.notes], [["Lundi"], {}]);
+  check("notes : écrites ailleurs depuis, rien ne part sans geste, et c'est dit", [changed, before].map((one) => [one.sent, one.base(), !!one.heldNotes({ id: "a", notes: "Plus complet" }).moved]), [[[], "Plus complet", true], [[], "Plus complet", true]]);
+  await changed.saveNotes("a", true);
+  check("notes : « Enregistrer » remplace pour de bon", [changed.base(), changed.notes], ["Lundi", {}]);
+  const quick = desk({ text: "Un", from: "" }, "");
+  quick.type(() => { quick.holdNotes("a", "Un, deux", quick.notes.a.from); quick.type(null); });
+  await quick.saveNotes("a"); await quick.saveNotes("a");
+  check("notes : ce qu'on tape pendant l'envoi part ensuite, sans se croire en conflit", [quick.sent, quick.notes], [["Un", "Un, deux"], {}]);
+
   // La fenêtre d'édition : un texte quitté sans l'enregistrer attend sa réouverture.
   const win = fs.readFileSync(path.join(ROOT, "cockpit", "components-ticket.jsx"), "utf8");
   const a = win.indexOf("const cloneTicket"), b = win.indexOf("// ── Les champs");
   checkTrue("fenêtre d'une idée : le morceau testé est là", a > 0 && b > a);
   const store = {};
-  const D = new Function("localStorage", win.slice(a, b) + "\nreturn { readDraft, writeDraft };")(
+  const D = new Function("localStorage", win.slice(a, b) + "\nreturn { readDraft, writeDraft, resume };")(
     { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } });
   const text = (title) => ({ title, description: "", labels: ["voix"], notes: "" });
   check("texte quitté : rien de gardé au départ", D.readDraft("edit:1"), null);
@@ -616,6 +651,14 @@ const dayShort = (iso) => new Date(String(iso).slice(0, 10) + "T12:00:00").toLoc
   check("texte quitté : enregistré ou abandonné, il disparaît", [D.readDraft("edit:1"), D.readDraft("new").title], [null, "Deux"]);
   for (let i = 2; i < 8; i++) D.writeDraft("edit:" + i, text("Idée " + i));
   check("texte quitté : les cinq derniers seulement", Object.keys(JSON.parse(store["ticket.drafts"])), ["edit:3", "edit:4", "edit:5", "edit:6", "edit:7"]);
+  store["ticket.drafts"] = "{}";
+  const now1 = { title: "Titre", description: "", labels: [], notes: "Écrites depuis" };
+  D.writeDraft("edit:9", { title: "Titre retouché", description: "", labels: [], notes: "", from: { title: "Titre", description: "", labels: [], notes: "" } });
+  const again1 = D.resume(D.readDraft("edit:9"), now1);
+  check("texte repris : un champ laissé intact suit la base, un champ retouché reste", [again1.ticket.title, again1.ticket.notes, again1.moved], ["Titre retouché", "Écrites depuis", false]);
+  const clash = D.resume(D.readDraft("edit:9"), { ...now1, title: "Changé ailleurs" });
+  check("texte repris : un champ changé des deux côtés le dit, et s'en souvient", [clash.ticket.title, clash.moved, clash.base.title], ["Titre retouché", true, "Titre"]);
+  check("texte repris : un brouillon d'avant, sans version de départ, revient entier", D.resume(text("Vieux"), now1).ticket, text("Vieux"));
   store["ticket.drafts"] = "{abîmé";
   check("texte quitté : un stock illisible n'empêche rien", [D.readDraft("new"), (D.writeDraft("new", text("Neuf")), D.readDraft("new").title)], [null, "Neuf"]);
 }

@@ -115,6 +115,7 @@ L'onglet n'écrit rien en base.
 - [ ] Les états lu, gardé et archivé restent sur l'appareil. Lu et archivé s'effacent après quatre mois, les articles gardés restent. Un article ne peut pas être à la fois gardé et non lu.
 
 ## Dernière MAJ
+2026-12-27 : un article gardé depuis plus de dix mois dit son année ; un double clic sur « Tout marquer lu » n'annule plus le geste.
 2026-12-23 : **refonte (ADR-69).** Une liste par jour et une fiche au lieu d'un mur de cartes. Ajoutés : une ligne par sujet, la sélection dans l'onglet, les articles gardés, la liste des archivés, l'annulation, le clavier. Retirés : le bandeau de tête et ses chiffres d'exemple, les cartes d'acteurs et de tendances, le groupement par type et les formats devinés, le bouton de densité, le filtre « Récent », et les boutons de chaque ligne (lire, archiver, ouvrir), passés sur la fiche et au clavier. Une seule clé de lecture, partagée avec le reste du cockpit.
 
 Avant : voir l'historique git de ce fichier.

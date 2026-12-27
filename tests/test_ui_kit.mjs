@@ -90,6 +90,19 @@ const DAY = 86400000;
   check("brouillons : sans mémoire, rien ne casse", locked.under(""), {});
 }
 
+// ── Votes : l'échec tardif d'un premier vote n'efface pas le suivant ──
+{
+  let votes = {};
+  const answers = [], said = [], useState = () => [votes, (fn) => { votes = fn(votes); }];
+  const sb = { write: () => new Promise((yes, no) => answers.push({ yes, no })) }, data = {};
+  const send = new Function("useState", "window", "track", "toast", cut("function useVotes(", "  // La fenêtre du dessus") + "\nreturn useVotes;")(useState, { sb }, () => {}, (m) => said.push(m))(data)[1];
+  const one = send("a", "2026-12-01", "up"), two = send("a", "2026-12-01", "down", "Pas mon sujet");
+  answers[1].yes(); await two; answers[0].no(new Error("503")); await one;
+  check("vote : le second reste affiché", [votes, said.length], [{ a: { verdict: "down", reason: "Pas mon sujet" } }, 1]);
+  const three = send("b", "2026-12-01", "up"); answers[2].no(new Error("503")); await three;
+  check("vote : refusé seul, il s'efface", "b" in votes, false);
+}
+
 // ── useRead ──
 function kit(store) {
   const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };

@@ -8,7 +8,7 @@
       "dom_id": "brief",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "evening",
@@ -17,7 +17,7 @@
       "dom_id": "evening",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "review",
@@ -62,7 +62,7 @@
       "dom_id": "updates",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "claude",
@@ -98,7 +98,7 @@
       "dom_id": "gaming_news",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "anime",
@@ -107,7 +107,7 @@
       "dom_id": "anime",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "news",
@@ -116,7 +116,7 @@
       "dom_id": "news",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "radar",
@@ -161,7 +161,7 @@
       "dom_id": "signals",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "atlas",
@@ -188,7 +188,7 @@
       "dom_id": "ideas",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "jobs",
@@ -197,7 +197,7 @@
       "dom_id": "jobs",
       "scope": "pro",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "creator",

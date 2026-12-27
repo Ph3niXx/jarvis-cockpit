@@ -134,5 +134,23 @@ const front = (m, corpus, read = {}) => P.firstReads(m, P.TABS[corpus], {}, read
   check("des articles comparés à des articles, même quand ceux du jour ne font qu'un sujet", [m.busy.line, m.busy.title, m.stories.length], ["Modèles, 12 contre 3", "12 articles depuis hier, 3 par jour d'habitude", 1]);
 }
 
+// ── Un flux qui ne date pas ses articles ──
+{
+  const undated = (hours) => row("Sans date", "Le pont fermé " + WORDS[hours % 26], ago(hours), { category: "paris", date_published: null });
+  const m = await open("news", "NEWS_DATA", "news_articles", [...press, undated(5), undated(9), undated(24 * 20)]);
+  const shown = m.items.filter((x) => x.source === "Sans date");
+  check("il s'affiche, à son heure de collecte ; plus vieux que la page lue, non", shown.map((x) => (NOW - x.at) / HOUR), [5, 9]);
+  check("et prend sa place dans la liste", m.items.findIndex((x) => x.source === "Sans date") > 5, true);
+}
+
+// ── Formats, jours ──
+{
+  const kind = async (...titles) => { const m = await open("anime", "ANIME_DATA", "anime_articles", titles.map((t, i) => row("Alpha", t, ago(1 + i)))); return m.items.map((x) => x.kind); };
+  check("bandes-annonces, au pluriel aussi", await kind("Les bandes-annonces de la semaine", "New trailers for the season", "Une bande-annonce pour le phare"), ["trailer", "trailer", "trailer"]);
+  check("une critique se reconnaît, pas le verbe ni l'adjectif", await kind("Critique du phare", "Le phare : critique d'un naufrage", "Notre critique du phare", "Un ancien développeur critique le studio", "Une situation critique au studio"), ["review", "review", "review", null, null]);
+  const dayName = new Function("fmt", cut("  const HOUR = 3600000", "  // Les lignes d'origine, déjà lues") + cut("  const { when } = fmt;", "  function byDay(") + "return dayName;")(fmtAt());
+  check("un jour d'il y a plus de dix mois porte son année", [new Date(2025, 11, 20, 9), new Date(2026, 11, 5, 9)].map((d) => dayName(d.getTime(), NOW).replace(/\u00a0/g, " ")), ["Samedi 20 décembre 2025", "Samedi 5 décembre"]);
+}
+
 console.log(failed ? `\n${failed} test(s) en échec` : "\nTous les tests passent");
 process.exit(failed ? 1 : 0);

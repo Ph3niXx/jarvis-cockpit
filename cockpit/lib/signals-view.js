@@ -56,6 +56,21 @@
     return Math.max(-1, ...old.map((r) => weeks.findIndex((w) => w.iso === String(r.week_start).slice(0, 10))));
   }
 
+  // Une semaine passée lue quelques jours sur sept porte bien moins de mentions que les
+  // autres : comptée pleine, elle ferait tout baisser, puis tout remonter. Chacune se juge
+  // à la médiane de celles comptées comme elle (avant ou après `old`), s'il y en a trois et
+  // assez de mentions pour qu'un creux ne soit pas du hasard.
+  const THIN = 0.6, ENOUGH = 40;
+  function thinWeeks(signals, axis, full, old) {
+    const total = axis.map((w, i) => signals.reduce((s, x) => s + (Number(x.history[i]) || 0), 0));
+    return full.filter((i) => {
+      const others = full.filter((j) => j !== i && (j <= old) === (i <= old)).map((j) => total[j]).sort((a, b) => a - b), mid = others.length >> 1;
+      if (others.length < 3) return false;
+      const usual = others.length % 2 ? others[mid] : (others[mid - 1] + others[mid]) / 2;
+      return usual >= ENOUGH && total[i] < THIN * usual;
+    });
+  }
+
   // health : data.pipeline_health ; now : l'instant de lecture.
   function readSignals(SIG, { health, now = Date.now() } = {}) {
     const axis = SIG.weeks || [], signals = (SIG.signals || []).filter((s) => s && Array.isArray(s.history));
@@ -72,15 +87,17 @@
     const behind = Number(SIG.weeks_behind || 0), current = !!SIG.week_in_progress;
     const digest = (health || []).find((p) => p && p.pipeline_id === "daily_digest");
     const cut = end >= 0 && !!digest && Date.parse(digest.data_last_seen) < Date.parse(weeks[end].iso) + WEEK * 5 / 7;
-    const stale = behind > 1 || (behind === 1 && (new Date(now).getDay() !== 1 || cut));
-    const full = weeks.map((w, i) => i).filter((i) => known[i] && !(i === end && (current || stale)));
+    const stale = behind > 1 || (behind === 1 && (new Date(now).getUTCDay() !== 1 || cut));
+    const whole = weeks.map((w, i) => i).filter((i) => known[i] && !(i === end && (current || stale)));
+    const old = lastLoose(SIG._raw, weeks), thin = thinWeeks(signals.map((s) => ({ history: s.history.slice(skip) })), weeks, whole, old);
+    const full = whole.filter((i) => !thin.includes(i));
     const counted = full.length ? full.slice(-SPAN) : [end], earlier = full.slice(-2 * SPAN, -SPAN), past = full.slice(0, -2 * SPAN);
     const terms = signals.map((s) => readTerm({ ...s, history: s.history.slice(skip).map((n, i) => (known[i] ? Number(n) || 0 : null)) }, weeks, counted, earlier, past));
     const pick = (trend, order) => terms.filter((t) => t.trend === trend).sort(order);
     const byCount = (a, b) => b.now - a.now || b.before - a.before;
     // Les semaines comparées suivent l'ancien comptage (loose), ou l'ont quitté
     // en route (stricter : la première comptée au mot entier).
-    const old = lastLoose(SIG._raw, weeks), latest = counted[counted.length - 1], oldest = earlier.length ? earlier[0] : counted[0];
+    const latest = counted[counted.length - 1], oldest = earlier.length ? earlier[0] : counted[0];
     return {
       weeks, current, stale, terms, fair: earlier.length === SPAN,
       over: `en ${plural(counted.length, "semaine", "semaines")}`,
@@ -89,6 +106,8 @@
       down: pick("down", (a, b) => a.delta - b.delta),
       steady: pick("steady", byCount),
       rare: pick("rare", (a, b) => String(b.last_seen_iso || "").localeCompare(String(a.last_seen_iso || "")) || b.now - a.now),
+      // Les semaines écartées parmi celles que la comparaison enjambe.
+      partial: thin.filter((i) => i > oldest).map((i) => weeks[i].iso),
       loose: old >= 0 && old >= latest,
       stricter: old >= 0 && old >= oldest && old < latest ? weeks[old + 1].iso : null,
     };

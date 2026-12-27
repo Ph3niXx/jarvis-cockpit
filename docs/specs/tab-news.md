@@ -32,7 +32,7 @@ Composant partagé : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx),
 ## Back : sources de données
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `news_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : un peu plus de deux jours |
+| `news_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus, plus celles que leur flux ne date pas (Le Parisien), placées à leur heure de collecte : un peu plus de deux jours |
 
 ## Back : pipelines qui alimentent
 - **News sync** ([pipelines/news_sync.py](../../pipelines/news_sync.py), cron `15 7 * * *` UTC, [news-sync.yml](../../.github/workflows/news-sync.yml)) : douze flux (trois pour Paris, cinq pour la France, quatre pour l'international), douze articles au plus par flux. La zone vient du flux, pas du texte.
@@ -50,8 +50,9 @@ Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé 
 
 ## Limitations connues / TODO
 - [ ] La lecture est bornée à 200 lignes : pas de vue sur la semaine.
-- [ ] La zone est celle du flux : un article national sur Paris reste en « France ».
+- [ ] La zone est celle du flux : un article national sur Paris reste en « France ». Présent dans deux flux, il prend la zone du plus précis (Paris, puis International, puis France).
 - [ ] Pas de rubrique économie, culture ou société : les flux suivis ne les distinguent pas.
 
 ## Dernière MAJ
+2026-12-27 : Le Parisien, dont le flux ne date pas ses articles, apparaît enfin ; un article international mis à la une n'est plus rangé en « France » (pour les prochains articles).
 2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs rédactions remplacent le bandeau, les cartes de tendances par zone, les pastilles de couleur et les formats devinés (interview, tribune, analyse). Détail commun dans [tab-updates.md](tab-updates.md).

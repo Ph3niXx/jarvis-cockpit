@@ -137,15 +137,25 @@ function App() {
   // Où l'on en était dans chaque onglet : le geste retour y ramène.
   const marks = useRef({});
   const leave = () => { marks.current[activePanel] = UI.scroller() && UI.bookmark(); };
+  const place = useRef(null);   // rendue par un geste retour, tant qu'on n'a rien touché
   useLayoutEffect(() => {
     const el = UI.scroller(), back = marks.current[activePanel];
+    place.current = null;
     if (!el || cameFrom.current !== "historique") return;
+    place.current = back;
     // À l'image suivante, avant qu'elle soit peinte. Plus tôt, la page n'a pas toute sa
     // hauteur : un tracé mesure sa place avant de se dessiner, et une lecture déjà faite
     // s'affiche juste après ce rendu.
     const frame = requestAnimationFrame(() => { if (back) back(); else el.scrollTop = 0; });
     return () => cancelAnimationFrame(frame);
   }, [activePanel]);
+  // Remonté peu après par une relecture, l'onglet repartirait du haut : la place est rendue de nouveau.
+  useLayoutEffect(() => {
+    const back = place.current;
+    if (!back) return;
+    const frame = requestAnimationFrame(() => back());
+    return () => cancelAnimationFrame(frame);
+  }, [dataVersion]);
   const handleNavigate = (id, via, opts) => {
     const target = isKnownPanel(id) ? id : "brief";
     cameFrom.current = typeof via === "string" ? via : "lien";
@@ -225,7 +235,7 @@ function App() {
   const touched = useRef(false);
   const [, redraw] = useReducer((n) => n + 1, 0);
   useEffect(() => {
-    const onTouch = () => { touched.current = true; };
+    const onTouch = () => { touched.current = true; place.current = null; };
     const kinds = ["pointerdown", "keydown", "wheel"], how = { capture: true, passive: true };
     kinds.forEach((k) => window.addEventListener(k, onTouch, how));
     return () => kinds.forEach((k) => window.removeEventListener(k, onTouch, how));

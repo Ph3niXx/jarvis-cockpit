@@ -484,11 +484,12 @@
   // `data.article_feedback` reste à jour pour les autres onglets.
   function useVotes(data) {
     const [votes, setVotes] = useState(() => Object.fromEntries((data.article_feedback || []).map((f) => [f.article_id, { verdict: f.verdict, reason: f.reason || null }])));
-    const put = (id, vote) => setVotes((v) => { const n = { ...v }; if (vote) n[id] = vote; else delete n[id]; return n; });
+    // `over` : ne remplacer que ce vote-là ; un autre, donné entre-temps, reste.
+    const put = (id, vote, over) => setVotes((v) => { if (over && v[id] !== over) return v; const n = { ...v }; if (vote) n[id] = vote; else delete n[id]; return n; });
     const send = async (id, day, verdict, reason = null) => {
       if (!id) return;
-      const before = votes[id];
-      put(id, { verdict, reason });
+      const before = votes[id], mine = { verdict, reason };
+      put(id, mine);
       try {
         await window.sb.write("POST", "article_feedback?on_conflict=article_id",
           [{ article_id: id, verdict, reason, pick_date: day || new Date().toISOString().slice(0, 10) }], "resolution=merge-duplicates");
@@ -496,7 +497,7 @@
         track("veille_feedback", { verdict, reason });
       } catch (e) {
         // Un vote qu'on croit enregistré et qui ne l'est pas fausse le tri.
-        put(id, before);
+        put(id, before, mine);
         toast("Vote non enregistré, réessaie.", { kind: "error" });
       }
     };

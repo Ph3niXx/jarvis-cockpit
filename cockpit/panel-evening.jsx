@@ -84,7 +84,8 @@
     const quiet = first > 1 ? `Depuis, ${first} journées silencieuses` : first > 0 ? "Depuis, une journée silencieuse" : null;
     const age = unread ? 0 : ageOf(rows[0].mirror_date);
     if (age >= 2) return { late: true, text: quiet ? quiet + ", puis plus rien d'écrit" : "Rien d'écrit depuis" };
-    return { late: false, text: quiet || (age === 1 && new Date().getHours() >= 17 ? "Celui de ce soir n'est pas encore écrit" : null) };
+    const tonight = age === 1 && new Date().getHours() >= 17 ? "Celui de ce soir n'est pas encore écrit" : null;
+    return { late: false, text: [quiet, tonight].filter(Boolean).join(". ") || null };
   }
 
   function DayTile({ day }) {
@@ -102,7 +103,11 @@
       let gone = false;
       setState((was) => ({ ...was, failed: false }));
       window.sb.query("daily_mirror", `select=mirror_date,summary_html,stats,generated_at&order=mirror_date.desc&limit=${ROWS}`)
-        .then((rows) => { kept = (rows || []).filter((r) => r && r.summary_html); if (!gone) setState({ rows: kept, failed: false, unread: false }); })
+        .then((rows) => {
+          kept = (rows || []).filter((r) => r && r.summary_html);
+          loader().invalidateCache("daily_mirror_last");   // le Brief relit le sien : celui-ci est peut-être arrivé depuis
+          if (!gone) setState({ rows: kept, failed: false, unread: false });
+        })
         .catch(() => { if (!gone) setState({ rows: kept, failed: true, unread: true }); });
       return () => { gone = true; };
     }, [attempt]);

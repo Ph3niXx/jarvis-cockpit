@@ -60,11 +60,12 @@
     ANIME_DATA: { name: "Anime et séries", catLabel: "Rubrique", rows: "anime_articles", kinds: true, works: true, order: ["released", "upcoming", "industry"] },
     NEWS_DATA: { name: "Actualités", catLabel: "Zone", rows: "news_articles", showCat: false, order: ["france", "international", "paris"] },
   };
-  // Deux formats se lisent sûrement dans un titre ; « annonce », « test » ou
+  // « Critique » est aussi un verbe et un adjectif : le mot ne vaut qu'en tête, après une
+  // ponctuation ou un article. Deux formats se lisent sûrement dans un titre ; « annonce », « test » ou
   // « note » y disent trop de choses. La bande-annonce se cherche d'abord.
   const KINDS = [
-    { id: "trailer", one: "Bande-annonce", many: "Bandes-annonces", find: /\b(?:bande[- ]annonce|teasers?|trailer|promo video)\b/i },
-    { id: "review", one: "Critique", many: "Critiques", find: /(?<!year in )\breviews?(?=\s*[:(]|$)|\bcritique\b|\bpremiers avis\b|^test\b/i },
+    { id: "trailer", one: "Bande-annonce", many: "Bandes-annonces", find: /\b(?:bandes?[- ]annonces?|teasers?|trailers?|promo video)\b/i },
+    { id: "review", one: "Critique", many: "Critiques", find: /(?<!year in )\breviews?(?=\s*[:(]|$)|(?:^|[:,(|–-]\s*|\b(?:la|notre|ma|une)\s+)critique\b|\bcritique(?=\s*[:(])|\bpremiers avis\b|^test\b/i },
   ];
   // ── Du corpus chargé à ce qu'on affiche ───────────────────────────────
   // Beaucoup de flux français oublient l'espace devant « : », « ? » ou dans les
@@ -235,7 +236,7 @@
   const whenIn = (at, now) => (at >= midnight(now) ? "à " : at < midnight(now, -6) ? "le " : "") + when(at, now);
   // Le nom d'une version dit déjà sa source.
   const byline = (x, now) => (x.version ? capital(when(x.at, now)) : x.source + ", " + when(x.at, now));
-  const dayName = (at, now) => (at >= midnight(now) ? "Aujourd'hui" : at >= midnight(now, -1) ? "Hier" : capital(fmt.day(at)));
+  const dayName = (at, now) => (at >= midnight(now) ? "Aujourd'hui" : at >= midnight(now, -1) ? "Hier" : capital(fmt.day(at)) + (at < midnight(now, -300) ? " " + new Date(at).getFullYear() : ""));
   function byDay(list, now) {
     const days = [];
     list.forEach((x) => {
@@ -353,9 +354,10 @@
   // ── Pièces ────────────────────────────────────────────────────────────
   // « Annuler » prend la place de ce qu'on vient de toucher : « Tout marquer lu »,
   // ou l'article qu'on vient d'archiver. short : le mot seul, le reste se lit au
-  // survol et par un lecteur d'écran ; la rangée garde sa hauteur.
+  // survol et par un lecteur d'écran ; la rangée garde sa hauteur. Le second clic d'un
+  // double clic tombe dessus : il ne défait pas le premier.
   const Undo = ({ onUndo, short, children }) => (
-    <p className="vl-undo" role="status"><span className={short ? "u-sr" : undefined}>{children}</span><Btn size="sm" kind="bare" icon="undo" title={short ? children : undefined} autoFocus onClick={onUndo}>Annuler</Btn></p>
+    <p className="vl-undo" role="status"><span className={short ? "u-sr" : undefined}>{children}</span><Btn size="sm" kind="bare" icon="undo" title={short ? children : undefined} autoFocus onClick={(e) => { if (e.detail < 2) onUndo(); }}>Annuler</Btn></p>
   );
   // « claude-opus-5-6 », « GPT-5.2 » ou « Paris-Nice » ne se coupent pas au trait
   // d'union, tant que le mot reste court pour une colonne étroite.
@@ -717,7 +719,7 @@
 
     return (
       <Split
-        className="vl" title={heading ? heads(heading) : "Prochaines sorties"} itemKey={open && open.id} onClose={close}
+        className="vl" title={heading ? heads(heading) : open && open.id === "agenda" ? "Prochaines sorties" : firstTitle || tab.name} itemKey={open && open.id} onClose={close}
         empty={<Front m={m} blocks={front} releases={releases} ahead={ahead} read={read} gone={(y) => gone(y, "front")} onOpen={(id) => show(id, "front")} />}
         detail={open && (x || open.id === "agenda") ? (
           <>
