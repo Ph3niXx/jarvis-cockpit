@@ -3,6 +3,7 @@
 // Run: node tests/test_jsx_loader.mjs
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +44,23 @@ for (const page of ["index.html", "mediatheque.html"]) {
 const store = /const STORE = "([^"]+)"/.exec(read("cockpit/lib/jsx-loader.js"))[1];
 const sw = read("sw.js");
 check("sw.js connaît le stock du chargeur", new RegExp(`const JSX_CACHE = "${store}"`).test(sw), store);
+
+// ── Le ménage : la version ouverte a été compilée d'avance, il n'y a rien à compiler ──
+{
+  const base = "https://x/", old = Array.from({ length: 120 }, (_, i) => `/__jsx/vieux${i}.js`), kept = new Set([...old, L.keyOf("babel", src)]);
+  const cache = {
+    match: async (k) => (kept.has(k) ? { text: async () => "" } : null), put: async (k) => { kept.add(k); },
+    keys: async () => [...kept].map((k) => ({ url: base.slice(0, -1) + k })), delete: async (req) => kept.delete(new URL(req.url).pathname),
+  };
+  const tag = { getAttribute: () => "app.jsx" }, win = { caches: { open: async () => cache } };
+  const document = { readyState: "complete", querySelectorAll: () => [tag], getElementById: () => ({ getAttribute: () => "babel" }),
+    createElement: () => ({ remove() {} }), body: { appendChild() {} } };
+  vm.runInNewContext(read("cockpit/lib/jsx-loader.js"), { window: win, caches: win.caches, document, location: { protocol: "https:" }, performance, URL, Response, console,
+    fetch: async () => ({ ok: true, text: async () => src }) });
+  await new Promise((r) => setTimeout(r, 50));
+  check("rien à compiler : le stock revient quand même à 90 fichiers", win.__jsxTiming.compiled === 0 && kept.size === 90, String(kept.size));
+  check("les plus anciens partent, le fichier de la page reste", kept.has(L.keyOf("babel", src)) && !kept.has(old[0]) && kept.has(old[119]));
+}
 
 console.log(failures ? `\n${failures} test(s) en échec` : "\nTous les tests passent");
 process.exit(failures ? 1 : 0);

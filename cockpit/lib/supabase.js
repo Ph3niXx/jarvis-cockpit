@@ -70,8 +70,12 @@
     console.error("[supabase] supabase-js not loaded before lib/supabase.js");
     return;
   }
-  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   const nativeFetch = window.fetch.bind(window);
+  // supabase-js n'abandonne jamais une demande restée sans réponse (réseau sans débit) : son
+  // renouvellement retiendrait alors tous les appels, qui attendent le jeton. Quinze secondes par essai.
+  const canTime = typeof AbortSignal !== "undefined" && !!AbortSignal.timeout;
+  const authFetch = (input, init) => nativeFetch(input, canTime && !(init && init.signal) ? Object.assign({}, init, { signal: AbortSignal.timeout(15000) }) : init);
+  const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: authFetch } });
 
   // Les en-têtes, récrits à la connexion et à chaque jeton renouvelé.
   let headers = { apikey: SUPABASE_KEY, Authorization: "Bearer " + SUPABASE_KEY };
@@ -114,6 +118,9 @@
     if (!forcing) {
       forcing = (async () => {
         try {
+          // Un 401 vient du serveur : le réseau répond. supabase-js garde pourtant une minute l'échec
+          // de son dernier renouvellement et le rend sans rien demander ; on l'oublie avant d'insister.
+          try { client.auth.lastRefreshFailure = null; } catch (e) {}
           const { data } = await client.auth.refreshSession();
           if (data && data.session) setSession(data.session);
         } catch (e) {

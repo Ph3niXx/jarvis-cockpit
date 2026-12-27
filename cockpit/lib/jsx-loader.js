@@ -108,7 +108,7 @@
 
     // Ménage : au-delà de 90 fichiers (trois versions du site), les plus anciens
     // que cette page n'utilise pas. L'autre page d'entrée partage le stock.
-    if (store && compiled) {
+    if (store) {
       try {
         const rest = (await store.keys()).filter((req) => !used.has(new URL(req.url).pathname));
         for (const req of rest.slice(0, Math.max(0, rest.length + used.size - 90))) await store.delete(req);

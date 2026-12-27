@@ -114,14 +114,31 @@
         if (minutes < (sameDay ? 120 : 30)) return;
         due = true;
         if (navigator.onLine === false) return;
-        const writing = [...written].some((el) => el.isConnected && el.value.trim());
-        if (!writing && !(sameDay && document.querySelector("dialog[open]"))) window.location.reload();
+        if (!busy(sameDay)) reloadIfReachable(sameDay);
+      };
+      const busy = (sameDay) => [...written].some((el) => el.isConnected && el.value.trim()) || (sameDay && !!document.querySelector("dialog[open]"));
+      // navigator.onLine dit « en ligne » dans un tunnel ou derrière un portail captif : on ne jette
+      // l'écran affiché que si la base répond. Sinon il reste, et on redemande trente secondes plus tard.
+      let probing = false, again = 0;
+      const reloadIfReachable = async (sameDay) => {
+        if (probing) return;
+        probing = true;
+        clearTimeout(again);
+        let reachable = false;
+        try {
+          await Promise.race([window.sb.query("pipeline_health", "select=pipeline_id&limit=1"), new Promise((_, no) => setTimeout(no, 5000))]);
+          reachable = true;
+        } catch (e) {}
+        probing = false;
+        // Pendant l'attente, un texte a pu être commencé : on regarde de nouveau.
+        if (reachable) { if (!busy(sameDay)) window.location.reload(); }
+        else again = setTimeout(() => { if (!document.hidden) onChange(); }, 30000);
       };
       const onOnline = () => { if (due && !document.hidden && !document.querySelector("dialog[open]")) onChange(); };
       document.addEventListener("input", onInput, true);
       document.addEventListener("visibilitychange", onChange);
       window.addEventListener("online", onOnline);
-      return () => { document.removeEventListener("input", onInput, true); document.removeEventListener("visibilitychange", onChange); window.removeEventListener("online", onOnline); };
+      return () => { clearTimeout(again); document.removeEventListener("input", onInput, true); document.removeEventListener("visibilitychange", onChange); window.removeEventListener("online", onOnline); };
     }, []);
   }
   // La soirée du Brief commence à 17 h et finit à 2 h, page restée ouverte ou non :

@@ -60,9 +60,12 @@
     // tard : un lecteur d'écran ne lit pas une région née pleine.
     const root = toastRoot();
     let timer = 0, gone = false;
-    requestAnimationFrame(() => { if (gone) return; root.appendChild(el); requestAnimationFrame(() => el.classList.add("is-in")); });
+    // Le délai ne court qu'une fois le message posé, et seulement page visible : demandé onglet
+    // en arrière-plan, il attend le retour au lieu de se fermer sans avoir été vu.
+    requestAnimationFrame(() => { if (gone) return; root.appendChild(el); start(); requestAnimationFrame(() => el.classList.add("is-in")); });
     const close = (now) => {
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", seen);
       gone = true;
       if (shown && shown.close === close) shown = null;
       el.classList.remove("is-in");
@@ -70,12 +73,13 @@
     };
     shown = { kind, close };
     // Sous la souris ou au clavier, il attend : « Annuler » ne part pas sous le geste.
-    const start = () => { clearTimeout(timer); timer = setTimeout(() => close(), opts.duration || (kind === "error" ? 5200 : 3600)); };
+    const start = () => { clearTimeout(timer); if (!el.isConnected || document.hidden) return; timer = setTimeout(() => close(), opts.duration || (kind === "error" ? 5200 : 3600)); };
+    const seen = () => { if (document.hidden) clearTimeout(timer); else start(); };
+    document.addEventListener("visibilitychange", seen);
     const wait = (e) => { if (e.pointerType !== "touch") clearTimeout(timer); };
     for (const type of ["pointerenter", "focusin"]) el.addEventListener(type, wait);
     for (const type of ["pointerleave", "focusout"]) el.addEventListener(type, start);
     el.addEventListener("click", close);
-    start();
     return close;
   }
 

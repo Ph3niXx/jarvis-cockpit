@@ -99,9 +99,24 @@
     const offline = navigator.onLine === false || !!(error && error.name === "AuthRetryableFetchError");
     if (!offline) hideOverlay();
     if (!document.getElementById("login-overlay")) makeOverlay(offline);
+    // Le réseau peut revenir sans événement « online » (4G sans débit, portail captif), et supabase-js
+    // garde une minute l'échec de son dernier renouvellement : tant que l'écran d'attente est là,
+    // on redemande la session toutes les cinq secondes. Un succès émet TOKEN_REFRESHED, plus bas.
+    let asking = false;
+    const again = offline ? setInterval(async () => {
+      if (asking || navigator.onLine === false) return;
+      asking = true;
+      try {
+        window.sb.client.auth.lastRefreshFailure = null;
+        const { data, error } = await window.sb.client.auth.getSession();
+        if (!(data && data.session) && !(error && error.name === "AuthRetryableFetchError")) location.reload();   // session perdue : l'écran de connexion
+      } catch (e) {}
+      asking = false;
+    }, 5000) : 0;
     return new Promise((resolve) => {
       const sub = window.sb.client.auth.onAuthStateChange((event, sess) => {
         if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED") && sess) {
+          clearInterval(again);
           window.sb.setSession(sess);
           hideOverlay();
           wireAuthWatcher();

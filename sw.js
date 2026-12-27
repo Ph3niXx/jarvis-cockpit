@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-39f3652c";
+const CACHE = "cockpit-d89a4de0";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -52,23 +52,23 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/icons.jsx?v=1d297034",
   "/jarvis-cockpit/cockpit/lib/anilist.js?v=27bf6387",
   "/jarvis-cockpit/cockpit/lib/article-view.js?v=a08c4128",
-  "/jarvis-cockpit/cockpit/lib/auth.js?v=c32ad0c1",
+  "/jarvis-cockpit/cockpit/lib/auth.js?v=bbb87889",
   "/jarvis-cockpit/cockpit/lib/boot-mediatheque.js?v=ca0f7dd4",
   "/jarvis-cockpit/cockpit/lib/bootstrap.js?v=0a805efc",
   "/jarvis-cockpit/cockpit/lib/brief-view.js?v=7745a8fc",
   "/jarvis-cockpit/cockpit/lib/creator-view.js?v=dae8ca47",
   "/jarvis-cockpit/cockpit/lib/data-loader.js?v=89483d82",
-  "/jarvis-cockpit/cockpit/lib/dialog.js?v=18e6a998",
+  "/jarvis-cockpit/cockpit/lib/dialog.js?v=cd14935b",
   "/jarvis-cockpit/cockpit/lib/games-view.js?v=705d6346",
   "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=7ccee1a9",
-  "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=81978aee",
+  "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=17947087",
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
   "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=333be18d",
   "/jarvis-cockpit/cockpit/lib/mobile-view.js?v=b64a7470",
   "/jarvis-cockpit/cockpit/lib/sante-view.js?v=64d24322",
   "/jarvis-cockpit/cockpit/lib/search-words.js?v=04b70288",
   "/jarvis-cockpit/cockpit/lib/signals-view.js?v=508a030e",
-  "/jarvis-cockpit/cockpit/lib/supabase.js?v=575d0161",
+  "/jarvis-cockpit/cockpit/lib/supabase.js?v=214d2b01",
   "/jarvis-cockpit/cockpit/lib/telemetry.js?v=d50fef34",
   "/jarvis-cockpit/cockpit/lib/theme.js?v=99942701",
   "/jarvis-cockpit/cockpit/lib/tmdb.js?v=fc7549ef",
@@ -99,7 +99,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-week.jsx?v=7f1d5926",
   "/jarvis-cockpit/cockpit/panel-wiki.jsx?v=87af2708",
   "/jarvis-cockpit/cockpit/shell.css?v=e6ae828a",
-  "/jarvis-cockpit/cockpit/shell.jsx?v=bbc49372",
+  "/jarvis-cockpit/cockpit/shell.jsx?v=fc593070",
   "/jarvis-cockpit/cockpit/styles-brief.css?v=230db18e",
   "/jarvis-cockpit/cockpit/styles-creator.css?v=117fe897",
   "/jarvis-cockpit/cockpit/styles-evening.css?v=26a5b731",
