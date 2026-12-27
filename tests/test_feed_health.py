@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Les pannes des collectes RSS (sport, gaming, anime, actualités) se voient.
+
+Elles sortaient vertes quoi qu'il arrive : toutes les sources en 404, la base qui
+refuse tout, IGN muet trois semaines. Aucun accès réseau.
+
+Run: python tests/test_feed_health.py
+"""
+import contextlib
+import io
+import os
+import sys
+import types
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+# La CI n'installe que requests et pyyaml.
+if "feedparser" not in sys.modules:
+    sys.modules["feedparser"] = types.ModuleType("feedparser")
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
+import anime_sync  # noqa: E402
+import gaming_sync  # noqa: E402
+import news_sync  # noqa: E402
+import sport_sync  # noqa: E402
+
+failures = 0
+
+
+def check(name, got, expected):
+    global failures
+    if got != expected:
+        failures += 1
+        print(f"FAIL {name}\n  attendu : {expected!r}\n  obtenu  : {got!r}")
+    else:
+        print(f"ok   {name}")
+
+
+requests = anime_sync.requests
+os.environ.update(SUPABASE_URL="https://base.test", SUPABASE_SERVICE_KEY="test")
+sys.argv = ["collecte"]
+sys.modules["feedparser"].parse = lambda content: types.SimpleNamespace(
+    entries=[] if content == b"vide" else [{"link": "https://a.test/1", "title": "Un article", "summary": "Texte."}])
+
+
+class Reply:
+    def __init__(self, status=200, body=None, content=b"plein"):
+        self.status_code, self.body, self.content, self.text = status, body, content, ""
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code}", response=self)
+
+    def json(self):
+        return self.body
+
+
+def ago(days):
+    return (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
+
+
+def run(sync, feeds=None, post=201, seen=0, jikan=None):
+    """Un passage. `feeds` : réponse par source ; `seen` : âge du dernier article en base."""
+    names = ("Alpha", "Bêta")
+    sync.RSS_FEEDS = [(n, f"https://{n}.test", "released") for n in names]
+    asked, pauses = [], []
+
+    def get(url, **kw):
+        asked.append(url)
+        if "base.test" in url:
+            age = seen.get(kw["params"]["source"][3:], 0) if isinstance(seen, dict) else seen
+            return Reply(body=[] if age is None else [{"fetch_date": ago(age)}])
+        if "jikan" in url:
+            return jikan or Reply(body={"data": [{"url": "https://mal.test/1", "title": "Une œuvre"}]})
+        return next(((feeds or {}).get(n) for n in names if n in url), None) or Reply()
+
+    saved = requests.get, requests.post, sync.time.sleep
+    requests.get, requests.post, sync.time.sleep = get, lambda *a, **k: Reply(post), pauses.append
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            code = sync.main()
+    finally:
+        requests.get, requests.post, sync.time.sleep = saved
+    said = [line for line in out.getvalue().splitlines() if line.startswith("::")]
+    return code, said, [p for p in pauses if p > 1], sum("jikan" in u for u in asked)
+
+
+for sync in (anime_sync, gaming_sync, news_sync, sport_sync):
+    name = sync.__name__
+    check(f"{name} : tout va bien, rien à dire", run(sync)[:2], (0, []))
+    code, said, *_ = run(sync, {"Alpha": Reply(403)})
+    check(f"{name} : une source refusée s'annonce, sans rougir", (code, len(said), "Alpha : HTTP 403" in said[0]), (0, 1, True))
+    code, said, *_ = run(sync, {"Alpha": Reply(404), "Bêta": Reply(content=b"vide")})
+    check(f"{name} : aucune source ne répond, rouge", (code, said[-1][:9], "aucune entrée lisible" in said[1]), (1, "::error::", True))
+    code, said, *_ = run(sync, post=401)
+    check(f"{name} : la base refuse, rouge", (code, "HTTP 401" in said[-1]), (1, True))
+    code, said, *_ = run(sync, seen={"Bêta": 20})
+    check(f"{name} : une source muette depuis vingt jours s'annonce", (code, len(said), "Bêta : répond, mais rien de neuf" in said[0], "il y a 20 j" in said[0]), (0, 1, True, True))
+    check(f"{name} : une source jamais lue aussi", "aucun article en base" in run(sync, seen={"Bêta": None})[1][0], True)
+
+code, said, pauses, tries = run(anime_sync, jikan=Reply(504), seen=0)
+check("Jikan en panne : trois essais, puis un avertissement qui date l'agenda", (code, tries, pauses, "HTTP 504" in said[0] and ago(0) in said[0]), (0, 3, [5, 15], True))
+code, said, pauses, tries = run(anime_sync, jikan=Reply(403))
+check("Jikan refuse : inutile d'insister", (tries, pauses, "HTTP 403" in said[0]), (1, [], True))
+check("Jikan ne rend aucune œuvre : cela se dit", "aucune œuvre rendue" in run(anime_sync, jikan=Reply(body={"data": []}))[1][0], True)
+
+print()
+if failures:
+    print(f"{failures} echec(s)")
+    sys.exit(1)
+print("Tous les checks passent.")

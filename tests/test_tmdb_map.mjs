@@ -159,6 +159,17 @@ check("live: la saison en diffusion compte les episodes deja sortis", V.released
 check("live: episode_run_time renseigne reste prioritaire",
   T.toEntryRows({ ...MID, episode_run_time: [52] }, "tv")[1].runtime_minutes, 52);
 
+// TMDB remplit next_episode_to_air des la date de la premiere : pas encore en diffusion.
+const LATER = {
+  ...SEVERANCE,
+  next_episode_to_air: { season_number: 3, episode_number: 1, air_date: "2999-03-16", runtime: 50 },
+  seasons: [...SEVERANCE.seasons.filter((s) => s.season_number !== 3), { season_number: 3, episode_count: 1, air_date: "2999-03-16", id: 703 }],
+};
+const third = (next) => T.toEntryRows({ ...LATER, next_episode_to_air: { ...LATER.next_episode_to_air, ...next } }, "tv").find((r) => r.season_number === 3);
+check("saison dont la premiere est datee : annoncee, sans episode a venir",
+  [third().airing_status, third().start_date, third().next_episode_number], ["NOT_YET_RELEASED", "2999-03-16", null]);
+check("... en diffusion le jour de la premiere", third({ air_date: new Date().toISOString().slice(0, 10) }).airing_status, "RELEASING");
+
 // ── Cas dégradés ───────────────────────────────────────────────
 check("serie sans saison => aucune entree, pas de crash",
   T.toEntryRows({ ...TV, seasons: [] }, "tv"), []);

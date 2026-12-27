@@ -123,6 +123,17 @@ def short_id(value):
     return str(value or "?").replace("-", "")[:8]
 
 
+def skipped_verdict(skipped, total):
+    """Code de sortie d'un passage qui a sauté des œuvres : rouge s'il les a toutes sautées."""
+    if not skipped:
+        return 0
+    if skipped == total:
+        print(f"::error::Les {total} œuvre(s) suivies ont toutes échoué : clé refusée, source ou base en panne.")
+        return 1
+    print(f"::warning::{skipped} œuvre(s) sautée(s) sur {total}, voir les lignes WARN.")
+    return 0
+
+
 def log_label(franchise, verbose=False):
     """Libellé d'une franchise dans les journaux.
 

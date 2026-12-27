@@ -27,6 +27,8 @@ from html.parser import HTMLParser
 import feedparser
 import requests
 
+from feed_health import FeedHealth, reason
+
 # ---------------------------------------------------------------------------
 # Feed sources
 # ---------------------------------------------------------------------------
@@ -57,6 +59,7 @@ SYNOPSIS_MAX = 320
 
 MAX_ARTICLES_PER_FEED = 12
 REQUEST_TIMEOUT = 15
+HEALTH = FeedHealth("anime_articles")
 USER_AGENT = "Mozilla/5.0 (compatible; AI-Cockpit-Anime/1.0; +https://github.com/)"
 
 
@@ -159,6 +162,7 @@ def fetch_rss(source, url, default_cat):
         resp.raise_for_status()
     except Exception as exc:
         print(f"FAIL ({exc})")
+        HEALTH.failed[source] = reason(exc)
         return []
 
     feed = feedparser.parse(resp.content)
@@ -180,6 +184,8 @@ def fetch_rss(source, url, default_cat):
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
         })
     print(f"{len(out)} items")
+    if not out:
+        HEALTH.failed.setdefault(source, "aucune entrée lisible")
     return out
 
 
@@ -187,20 +193,36 @@ def fetch_rss(source, url, default_cat):
 # Jikan API — upcoming anime
 # ---------------------------------------------------------------------------
 
+JIKAN_PAUSES = (5, 15)   # deux nouveaux essais : Jikan rend souvent 429, 500 ou 504
+
+
+def ask_jikan():
+    for pause in (*JIKAN_PAUSES, None):
+        try:
+            resp = requests.get(
+                JIKAN_UPCOMING_URL,
+                params={"page": 1, "limit": JIKAN_UPCOMING_LIMIT},
+                timeout=REQUEST_TIMEOUT,
+                headers={"User-Agent": USER_AGENT},
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if pause is None or (status and status != 429 and status < 500):
+                raise
+            print(f"{reason(exc)}, nouvel essai dans {pause} s...", end=" ", flush=True)
+            time.sleep(pause)
+
+
 def fetch_jikan_upcoming():
+    """Rend (œuvres annoncées, motif de l'échec ou None)."""
     print(f"  [upcoming] Jikan API /seasons/upcoming...", end=" ", flush=True)
     try:
-        resp = requests.get(
-            JIKAN_UPCOMING_URL,
-            params={"page": 1, "limit": JIKAN_UPCOMING_LIMIT},
-            timeout=REQUEST_TIMEOUT,
-            headers={"User-Agent": USER_AGENT},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
+        payload = ask_jikan()
     except Exception as exc:
         print(f"FAIL ({exc})")
-        return []
+        return [], reason(exc)
 
     # Par adresse : Jikan rend parfois deux fois la même œuvre, et la base refuse
     # tout un envoi qui met à jour deux fois la même ligne.
@@ -227,7 +249,7 @@ def fetch_jikan_upcoming():
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
         }
     print(f"{len(out)} upcoming anime")
-    return list(out.values())
+    return list(out.values()), None if out else "aucune œuvre rendue"
 
 
 # ---------------------------------------------------------------------------
@@ -256,6 +278,7 @@ def upsert_batch(rows, supabase_url, supabase_key, duplicates):
             saved += len(chunk)
         else:
             print(f"  WARN: batch {i // batch + 1}: {resp.status_code} {resp.text[:200]}")
+            HEALTH.refused.append(f"HTTP {resp.status_code}")
     return saved
 
 
@@ -265,6 +288,7 @@ def upsert_batch(rows, supabase_url, supabase_key, duplicates):
 
 def main():
     dry_run = "--dry-run" in sys.argv
+    HEALTH.reset()
 
     if dry_run:
         supabase_url = os.environ.get("SUPABASE_URL", "")
@@ -281,7 +305,7 @@ def main():
     for source, url, default_cat in RSS_FEEDS:
         articles.extend(fetch_rss(source, url, default_cat))
         time.sleep(0.2)
-    announced = fetch_jikan_upcoming()
+    announced, jikan_down = fetch_jikan_upcoming()
     all_rows = articles + announced
 
     print(f"\nFetched {len(all_rows)} items in {time.time() - t0:.1f}s")
@@ -293,7 +317,7 @@ def main():
 
     if dry_run:
         print("\n[dry-run] skipping DB write")
-        return
+        return 0
 
     print("\nUpserting to Supabase...")
     # Un article ne change plus. Une annonce, si : sa date se précise ou recule,
@@ -301,7 +325,15 @@ def main():
     saved = (upsert_batch(articles, supabase_url, supabase_key, "ignore")
              + upsert_batch(announced, supabase_url, supabase_key, "merge"))
     print(f"  -> {saved}/{len(all_rows)} rows posted (known articles skipped, known announcements updated)")
+    if jikan_down:
+        try:
+            seen = HEALTH.last_seen(supabase_url, supabase_key, "MyAnimeList", category="eq.upcoming")
+        except Exception:  # noqa: BLE001 (simple précision)
+            seen = None
+        print(f"::warning::Annonces MyAnimeList (Jikan) : {jikan_down}, dernières reçues le {seen or 'jour inconnu'}. "
+              "L'agenda « Prochaines sorties » reste figé à ce jour.")
+    return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

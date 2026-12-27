@@ -173,6 +173,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-27 : une saison dont la première est seulement datée n'est plus « en diffusion ».
 2026-12-27 : un film en tournage n'est plus proposé comme sorti ; un épisode TMDB du jour est dit « aujourd'hui » ; les licences longues s'ouvrent ; une recherche remplacée ne fait plus attendre la suivante ; annuler un épisode garde la note.
 2026-12-27 : un mot su revient après deux soirées, et non après 48 heures.
 2026-12-23 : section « Bandes-annonces » (ADR-73).

@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-df8bfff7";
+const CACHE = "cockpit-3b21d4aa";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -71,7 +71,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/supabase.js?v=214d2b01",
   "/jarvis-cockpit/cockpit/lib/telemetry.js?v=d50fef34",
   "/jarvis-cockpit/cockpit/lib/theme.js?v=99942701",
-  "/jarvis-cockpit/cockpit/lib/tmdb.js?v=15b888f4",
+  "/jarvis-cockpit/cockpit/lib/tmdb.js?v=ac89f3d0",
   "/jarvis-cockpit/cockpit/lib/veille-view.js?v=5cfeb56f",
   "/jarvis-cockpit/cockpit/lib/version.js?v=d0c76839",
   "/jarvis-cockpit/cockpit/lib/wiki-tooltip.js?v=326b1529",
@@ -95,7 +95,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-stacks.jsx?v=25bdaa27",
   "/jarvis-cockpit/cockpit/panel-top.jsx?v=ff46c7bf",
   "/jarvis-cockpit/cockpit/panel-veille-outils.jsx?v=b59e9ad0",
-  "/jarvis-cockpit/cockpit/panel-veille.jsx?v=fe9f5e92",
+  "/jarvis-cockpit/cockpit/panel-veille.jsx?v=f9b226d0",
   "/jarvis-cockpit/cockpit/panel-week.jsx?v=496a409c",
   "/jarvis-cockpit/cockpit/panel-wiki.jsx?v=87af2708",
   "/jarvis-cockpit/cockpit/shell.css?v=e6ae828a",

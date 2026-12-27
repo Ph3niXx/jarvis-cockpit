@@ -29,6 +29,7 @@ os.environ["SUPABASE_SERVICE_KEY"] = "factice"
 sent = []
 sync.fetch_feed = lambda source, url, category: [{"source": source, "url": "https://exemple.invalid/partage", "category": category}]
 sync.upsert_batch = lambda rows, *_: sent.extend(rows) or len(rows)
+sync.requests.get = lambda *_, **k: types.SimpleNamespace(raise_for_status=lambda: None, json=lambda: [{"fetch_date": "2999-01-01"}])
 sync.time.sleep = lambda *_: None
 sys.argv = ["news_sync.py"]
 try:

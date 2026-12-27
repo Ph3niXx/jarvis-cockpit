@@ -14,7 +14,7 @@ if hasattr(sys.stdout, "reconfigure"):
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
 import media_tracker_common  # noqa: E402
 from media_tracker_common import (ask_gemini, diff_events, release_rows, log_label, short_id,  # noqa: E402
-                                  save_trailers, trailer_rows, wants_trailers)  # noqa: E402
+                                  save_trailers, skipped_verdict, trailer_rows, wants_trailers)  # noqa: E402
 
 failures = 0
 
@@ -228,6 +228,11 @@ except RuntimeError:
 check("ecriture ratee : la recherche n'est pas datee, le prochain passage recommence", calls, [])
 media_tracker_common.sb_upsert, media_tracker_common.sb_patch = keep
 
+
+with contextlib.redirect_stdout(io.StringIO()) as said:
+    codes = [skipped_verdict(*c) for c in ((0, 0), (0, 8), (1, 8), (8, 8))]
+check("toutes les oeuvres sautees : rouge ; une seule : un avertissement",
+      (codes, [line[:9] for line in said.getvalue().splitlines()]), ([0, 0, 0, 1], ["::warning", "::error::"]))
 
 print(f"\n{failures} test(s) en echec" if failures else "\nTous les tests passent")
 sys.exit(1 if failures else 0)

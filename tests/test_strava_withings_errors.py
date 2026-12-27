@@ -220,6 +220,14 @@ played = [{"appid": 1, "name": "Un"}, {"appid": 2, "name": "Deux"}, {"appid": 3,
 answers = {1: FakeResponse(403, payload={"playerstats": {"error": "Profile is not public", "success": False}}),
            2: FakeResponse(403, payload={"playerstats": {"error": "Profile is not public", "success": False}}),
            3: FakeResponse(400, payload={"playerstats": {"error": "Requested app has no stats", "success": False}})}
+_sleep, steam_sync.time.sleep = steam_sync.time.sleep, lambda s: None
+# Trois 503 de suite donnaient une bibliothèque vide, donc un jour sans relevé, au vert.
+for title, reply, word in (("Steam en panne", FakeResponse(503), "5xx"),
+                           ("bibliothèque vide", FakeResponse(200, payload={"response": {}}), "profil privé")):
+    _, err_lib, log_lib = run_with(steam_sync, lambda: steam_sync.sync_library("key", "id", "https://x", "key", False),
+                                   get=lambda *a, _r=reply, **k: _r)
+    check(f"{title} : passage rouge, cause nommée", (type(err_lib).__name__, word in log_lib), ("SystemExit", True))
+steam_sync.time.sleep = _sleep
 saved_get, saved_pause = steam_sync.sb_get, steam_sync.DELAY_BETWEEN_REQUESTS
 steam_sync.sb_get, steam_sync.DELAY_BETWEEN_REQUESTS = lambda *a, **k: played, 0
 _, err_steam, log_steam = run_with(steam_sync,

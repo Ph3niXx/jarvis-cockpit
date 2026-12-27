@@ -373,7 +373,7 @@ pipelines:
     avg_duration_s: 60
     budget_usd: 0
     status: active
-    notes: "Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
+    notes: "Une source qui échoue ou reste muette 14 jours donne un avertissement ; le passage n'est rouge que si aucune ne répond ou si la base refuse (pipelines/feed_health.py, partagé par les collectes sport, gaming, anime et actualités). Jikan a trois essais. Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
 
   - id: anime_tracker_sync
     name: "Médiathèque anime (tracker AniList)"

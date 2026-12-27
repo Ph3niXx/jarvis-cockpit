@@ -116,10 +116,13 @@
     // en ce moment est l'existence d'un next_episode_to_air, qui désigne
     // lui-même sa saison, pas forcément la dernière listée, puisqu'une saison
     // future peut déjà figurer au catalogue.
-    const airingSeason = next
+    // TMDB le remplit dès que la première d'une saison est datée : annoncée,
+    // elle n'est pas encore en diffusion.
+    const today = new Date().toISOString().slice(0, 10);
+    const premiere = !!next && (next.episode_number || 0) <= 1 && (next.air_date || "") > today;
+    const airingSeason = next && !premiere
       ? (next.season_number != null ? next.season_number : lastNumberedOf(seasons))
       : null;
-    const today = new Date().toISOString().slice(0, 10);
 
     return seasons.map((s, i) => {
       const number = s.season_number || 0;

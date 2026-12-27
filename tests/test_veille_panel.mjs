@@ -62,7 +62,7 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
     announced("PV", "Marée haute", "2027-10-01T00:00:00Z"), announced("CM", "Le gardien", "2027-10-02T00:00:00Z"), announced("Movie", "Le phare, le film", "2026-11-01T00:00:00Z"),
   ]);
   check("chaque œuvre annoncée est une sortie, quel que soit son genre, et porte un nom français", m.releases.map((r) => [r.title, r.kind]),
-    [["La chanson des marées", "Clip"], ["Le phare englouti", "Série"], ["Une nuit au phare", "Épisode spécial"], ["Marée haute", "Bande-annonce"], ["Le gardien", "Anime"]]);
+    [["La chanson des marées", "Clip"], ["Une nuit au phare", "Épisode spécial"], ["Marée haute", "Bande-annonce"], ["Le gardien", "Anime"], ["Le phare englouti", "Série"]]);
   check("aucune n'est prise pour un article", m.items.filter((x) => x.source === "MyAnimeList").length, 0);
   check("un article dont le titre s'ouvre sur un crochet reste un article", m.items.filter((x) => /^\[EXCLU\]/.test(x.title)).map((x) => x.title), ["[EXCLU] Une rencontre avec la monteuse"]);
   check("un vieil article ne fait pas croire à trois semaines d'actualités : ni période, ni hausse en trop", [m.spans.map((s) => s.label), m.busy], [["1 jour", "Tout"], null]);
@@ -78,7 +78,11 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
     announced("Movie", "Sorti ce matin, lu à minuit", "2026-12-22T00:00:00Z", { source: "TMDB", date_fetched: "2026-12-22T00:20:00Z" }),
   ]);
   check("une œuvre sans date ferme la marche et le dit, l'heure de la collecte n'en est pas une", m.releases.map((r) => [r.title, P.dueFrom(r, NOW)]),
-    [["Sorti ce matin, lu à minuit", "dès aujourd'hui"], ["Daté", "dès janvier"], ["Ancienne ligne à l'heure de sa collecte", "date inconnue"], ["Sans date, revue ce matin", "date inconnue"]]);
+    [["Sorti ce matin, lu à minuit", "dès aujourd'hui"], ["Daté", "en 2027"], ["Ancienne ligne à l'heure de sa collecte", "date inconnue"], ["Sans date, revue ce matin", "date inconnue"]]);
+}
+{
+  const lines = await DL.cache[P.TABS.ANIME_DATA.rows], later = P.buildModel(window.ANIME_DATA, lines, P.TABS.ANIME_DATA, new Date("2027-02-02T09:00").getTime());
+  check("un 1er janvier de MyAnimeList est une année seule : encore annoncé en février", later.releases.some((r) => r.title === "Daté"), true);
 }
 check("quand vient la première sortie", [["2026-12-01", false], ["2026-12-22", true], ["2027-01-09", true], ["2027-10-01", false]].map(([day, exact]) => P.dueFrom({ at: new Date(day + "T00:00").getTime(), exact }, NOW)),
   ["dès ce mois-ci", "dès aujourd'hui", "dès le 9 janv.", "dès octobre"]);

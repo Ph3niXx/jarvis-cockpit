@@ -80,27 +80,31 @@
   function toRelease(f, r) {
     const named = /^(?:MyAnimeList|TMDB)$/.test(f.actor) && /^\[([^\]]+)\]\s*(.+)/.exec(f.title);
     if (!named) return null;
-    const { summary, date_published, date_fetched } = r || {}, mal = f.actor === "MyAnimeList";
+    const { summary, date_published, date_fetched, fetch_date } = r || {}, mal = f.actor === "MyAnimeList";
     // « Studio : X · Synopsis ». D'anciennes lignes y mettent aussi la date, en
     // anglais, et coupent le synopsis à 320 signes : sans point final, en plein mot.
     const m = /^(?:Studio|Producteur)\s*:\s*(.*?)(?:\s*\u2014\s*Diffusion[^·]*)?(?:\s*·\s*(.*))?$/s.exec(summary || ""), said = (m ? m[2] : summary) || "";
     const out = {
       id: f.id, url: f.url, site: f.actor, title: tidy(named[2]), kind: RELEASE_KIND[named[1].toUpperCase()] || "Anime",
-      studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
+      seen: mal ? Date.parse(fetch_date) || null : null, studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
     };
     // Sans date connue, elle ferme la marche ; d'anciennes lignes portent à la place
     // l'heure de leur collecte.
     const due = Date.parse(date_published);
     if (!due || (mal && Math.abs(due - Date.parse(date_fetched)) < HOUR)) return { ...out, at: Infinity, until: Infinity, exact: false };
     // MyAnimeList ne donne que le mois et l'écrit au 1er : on n'invente pas le
-    // jour, et l'œuvre reste annoncée jusqu'à la fin de ce mois.
+    // jour, et l'œuvre reste annoncée jusqu'à la fin de ce mois. Au 1er janvier,
+    // c'est le plus souvent l'année seule : elle le reste toute l'année, après
+    // celles dont on sait le mois.
     const day = new Date(due), date = day.getUTCDate(), exact = !(mal && date === 1);
     const local = (d, months = 0) => new Date(day.getUTCFullYear(), day.getUTCMonth() + months, d).getTime();
+    if (!exact && !day.getUTCMonth()) return { ...out, at: local(1, 12) - 1, until: local(1, 12), exact, year: day.getUTCFullYear() };
     return { ...out, at: local(date), until: exact ? local(date + 1) : local(1, 1), exact };
   }
   // Quand vient la première des sorties annoncées.
-  function dueFrom({ at, exact }, now) {
+  function dueFrom({ at, exact, year }, now) {
     if (at === Infinity) return "date inconnue";
+    if (year) return `en ${year}`;
     if (at <= now) return exact ? "dès aujourd'hui" : "dès ce mois-ci";
     return "dès " + (exact ? "le " + fmt.dayShort(at) : new Date(at).toLocaleDateString("fr-FR", { month: "long", year: at - now > 300 * DAY ? "numeric" : undefined }));
   }
@@ -411,15 +415,18 @@
 
   // Les sorties annoncées, mois par mois ; une ligne se déplie sur le synopsis. view :
   // ce qui est déplié, tenu par l'onglet, car l'agenda passe de la fiche à la fenêtre.
+  // `seen` : quand la source des annonces a répondu pour la dernière fois. Figée, elle le dit.
   function Agenda({ releases, view: [{ limit, unfolded }, setView] }) {
     const fold = (id, on) => setView((v) => (v.unfolded.includes(id) === on ? v : { ...v, unfolded: on ? v.unfolded.concat(id) : v.unfolded.filter((x) => x !== id) }));
     const months = [];
     releases.slice(0, limit).forEach((r) => {
-      const label = r.at === Infinity ? "Date inconnue" : capital(new Date(r.at).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })), last = months[months.length - 1];
+      const label = r.at === Infinity ? "Date inconnue" : r.year ? `En ${r.year}, sans mois connu` : capital(new Date(r.at).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })), last = months[months.length - 1];
       if (last && last.label === label) last.list.push(r); else months.push({ label, list: [r] });
     });
+    const seen = Math.max(...releases.map((r) => r.seen || 0));
     return (
       <div className="vl-agenda">
+        {seen && Date.now() - seen > 3 * DAY ? <p className="u-note">Annonces relevées pour la dernière fois le {fmt.dayShort(seen)}{"\u00a0"}: une date a pu changer depuis.</p> : null}
         {months.map((mo) => (
           <section key={mo.label}>
             <h3 className="u-h3">{mo.label}</h3>

@@ -61,6 +61,11 @@ class Reply:
         return {"data": ANNOUNCED}
 
 
+class Known(Reply):
+    def json(self):
+        return [{"fetch_date": "2999-01-01"}]
+
+
 sent = []
 
 
@@ -69,7 +74,7 @@ def fake_post(url, headers, json, timeout):
     return Reply()
 
 
-sync.requests.get = lambda url, **_: Reply()
+sync.requests.get = lambda url, **_: Known() if "/rest/v1/" in url else Reply()
 sync.requests.post = fake_post
 sync.time.sleep = lambda s: None
 sync.feedparser.parse = lambda content: types.SimpleNamespace(

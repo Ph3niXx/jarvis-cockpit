@@ -36,7 +36,7 @@ except ImportError:
 
 from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
                                   has_column, log_label, release_rows, save_trailers,
-                                  trailer_rows, wants_trailers)
+                                  skipped_verdict, trailer_rows, wants_trailers)
 
 BASE = "https://api.themoviedb.org/3"
 POSTER = "https://image.tmdb.org/t/p/w342"
@@ -180,6 +180,10 @@ def _tv_rows(detail):
         if airing_season is None:
             airing_season = _last_numbered(seasons)
     today = datetime.now(timezone.utc).date().isoformat()
+    # TMDB le remplit dès que la première d'une saison est datée : annoncée,
+    # elle n'est pas encore en diffusion.
+    if nxt and (nxt.get("episode_number") or 0) <= 1 and (nxt.get("air_date") or "") > today:
+        airing_season = None
 
     rows = []
     for i, s in enumerate(seasons):
@@ -385,7 +389,7 @@ def run_sync(dry_run, verbose=False):
           f"{total_trailers} nouvelle(s) bande(s)-annonce(s), {skipped} franchise(s) sautée(s).")
     if lost:
         print(f"::warning::Bandes-annonces non lues pour {lost} œuvre(s).")
-    return 0
+    return skipped_verdict(skipped, len(franchises))
 
 
 if __name__ == "__main__":

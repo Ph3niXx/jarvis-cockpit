@@ -71,7 +71,8 @@ def steam_get(api_key, interface, method, version=1, params=None):
             if resp.status_code >= 500:
                 wait = 2 ** attempt
                 print(f"[steam] Server error {resp.status_code}, retrying in {wait}s")
-                time.sleep(wait)
+                if attempt < MAX_RETRIES:
+                    time.sleep(wait)
                 continue
             return resp.json()
         except requests.RequestException as e:
@@ -79,6 +80,11 @@ def steam_get(api_key, interface, method, version=1, params=None):
                 raise
             print(f"[steam] Request failed: {e}, retrying...")
             time.sleep(2 ** attempt)
+    if 'GetOwnedGames' in method:
+        # Prise pour une bibliothèque vide, la panne laissait un jour sans relevé
+        # et un passage vert.
+        print(f"FATAL: Steam n'a répondu que des erreurs 5xx en {MAX_RETRIES} essais")
+        sys.exit(1)
     return {}
 
 
@@ -158,8 +164,8 @@ def sync_library(api_key, steam_id, supabase_url, service_key, dry_run):
     print(f"[steam] Library: {len(games)} games owned")
 
     if not games:
-        print("[steam] WARNING: No games returned — profile might be private")
-        return []
+        print("FATAL: Steam rend une bibliothèque vide : profil privé, ou panne de Steam (cf. docs/steam-setup.md)")
+        sys.exit(1)
 
     # Get recently played
     recent_data = steam_get(api_key, "IPlayerService", "GetRecentlyPlayedGames", params={
