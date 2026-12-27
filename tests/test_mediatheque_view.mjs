@@ -792,6 +792,13 @@ check("jpIsDue: jamais vu => du ; su hier (serie 1) => pas du ; su il y a 3 j =>
   [V.jpIsDue(null, NOW_JP), V.jpIsDue(seenAt("known", 1, 1), NOW_JP), V.jpIsDue(seenAt("known", 1, 3), NOW_JP)],
   [true, false, true]);
 
+{
+  // Des soirees, pas des tranches de 24 h (une soiree va jusqu'a 2 h du matin).
+  const due = (from, to) => V.jpIsDue({ status: "known", seen_count: 1, updated_at: new Date(...from).toISOString() }, new Date(...to).getTime());
+  check("jpIsDue: su a 22 h 40, il revient deux soirees plus tard des 20 h 30, pas la veille",
+    [due([2026, 11, 21, 22, 40], [2026, 11, 22, 23, 30]), due([2026, 11, 21, 22, 40], [2026, 11, 23, 20, 30]), due([2027, 2, 27, 22], [2027, 2, 29, 21])], [false, true, true]);
+}
+
 const W_ = (word, franchise_id, sort_order, reading = "よみ") => ({ word, reading, meaning_fr: "sens", franchise_id, sort_order });
 const JP_WORDS = [
   W_("異世界", "A", 0), W_("転生", "A", 1), W_("本気", "A", 2), W_("無職", "A", 3),

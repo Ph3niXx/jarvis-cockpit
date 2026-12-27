@@ -705,7 +705,9 @@
     if (!Number.isFinite(at)) {
       return { level: "none", days: null, text: "Aucune copie complète faite depuis cet appareil." };
     }
-    const days = Math.max(0, Math.floor((now - at) / 86400000));
+    // Des jours du calendrier : faite hier soir, c'était hier.
+    const dayStart = (ms) => { const x = new Date(ms); return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); };
+    const days = Math.max(0, Math.round((dayStart(now) - dayStart(at)) / 86400000));
     const size = last.bytes ? " · " + fmtBytes(last.bytes) : "";
     let when;
     if (days === 0) when = "aujourd'hui";

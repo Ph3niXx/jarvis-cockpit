@@ -169,6 +169,11 @@ check("rappel : quelques jours, avec la date",
     text: "Dernière copie complète il y a 3 jours, le 21 novembre." });
 check("rappel : a 14 jours, il est temps", V.exportReminder({ at: at(14) }, T0).level, "due");
 check("rappel : 13 jours, encore ok", V.exportReminder({ at: at(13.5) }, T0).level, "ok");
+const copied = (...from) => (...now) => { const r = V.exportReminder({ at: new Date(...from).toISOString() }, new Date(...now).getTime()); return [r.level, r.text]; };
+check("rappel : des jours du calendrier, pas des tranches de 24 heures",
+  [copied(2026, 11, 26, 22)(2026, 11, 27, 8), copied(2026, 11, 25, 22)(2026, 11, 27, 8), copied(2026, 11, 31, 23, 50)(2027, 0, 1, 0, 10)].map((r) => r[1]),
+  ["Dernière copie complète hier.", "Dernière copie complète il y a 2 jours, le 25 décembre.", "Dernière copie complète hier."]);
+check("rappel : quatorze jours du calendrier, il est temps", copied(2026, 11, 13, 22)(2026, 11, 27, 8)[0], "due");
 check("rappel : date illisible => comme jamais", V.exportReminder({ at: "bientot" }, T0).level, "none");
 check("seuil de rappel", V.EXPORT_REMINDER_DAYS, 14);
 

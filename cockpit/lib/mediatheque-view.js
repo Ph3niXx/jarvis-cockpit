@@ -1148,6 +1148,8 @@
     if (!row) return true;
     const t = toMs(row.updated_at);
     if (!Number.isFinite(t)) return true;
+    // « Il revient dans 2 jours » compte des soirées, pas des heures.
+    if (row.status === "known") return daysBetween(sessionDayOf(nowMs), sessionDayOf(t)) >= Math.round(jpIntervalMs(row) / DAY);
     return nowMs - t >= jpIntervalMs(row);
   }
 

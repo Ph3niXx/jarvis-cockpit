@@ -321,7 +321,9 @@
     if (!t) return null;
     const jan1 = isoOf(t.y, 1, 1);
     const back = addDays(today, -((days || 90) - 1));
-    return back < jan1 ? back : jan1;
+    // Au lundi : une semaine lue en partie ferait une première barre trop courte.
+    const from = back < jan1 ? back : jan1, p = parseIso(from);
+    return addDays(from, -((new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay() + 6) % 7));
   }
 
   // ── Ce que Steam dit du temps de jeu ─────────────────────────
@@ -585,7 +587,11 @@
     return (cards || []).filter((c) => {
       const state = statusOf(c);
       if (!(c.minutes2w > 0) || state === "playing") return false;
-      return state === "unqualified" || String(c.lastDay || "") > String(c.prog.updated_at || "").slice(0, 10);
+      if (state === "unqualified") return true;
+      // Le relevé date une soirée du lendemain (il compare deux relevés pris le matin) : une
+      // partie datée du lendemain de la réponse peut l'avoir précédée. On ne redemande qu'au-delà.
+      const answered = String(c.prog.updated_at || "").slice(0, 10);
+      return String(c.lastDay || "") > (addDays(answered, 1) || answered);
     });
   }
 

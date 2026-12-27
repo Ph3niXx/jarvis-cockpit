@@ -350,10 +350,14 @@ def main():
                       f"&order=date_fetched.desc&limit=100")
 
     articles = articles_of(day)
-    if not articles and "--date" not in sys.argv and datetime.now(timezone.utc).hour == 0:
-        # Le digest a fini juste avant minuit UTC : ses articles sont ceux d'hier.
-        day = (date.today() - timedelta(days=1)).isoformat()
-        articles = articles_of(day)
+    if not articles and "--date" not in sys.argv:
+        # Le digest a fini avant minuit UTC et ce passage a attendu sa place :
+        # ses articles sont ceux d'hier, s'ils n'ont pas déjà leur sélection.
+        eve = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        if not sb_get(url, headers, "daily_picks", f"pick_date=eq.{eve}&select=rank&limit=1"):
+            left = articles_of(eve)
+            if left:
+                day, articles = eve, left
     if not articles:
         # Premier vide : la table du jour est remplie par daily_digest, donc zéro
         # article ne dit rien de la journée — il dit que l'amont n'a pas écrit.

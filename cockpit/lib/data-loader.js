@@ -1142,7 +1142,8 @@
       return once("steam_stats_" + today, () => {
         const gv = window.gamesView;
         const from = (gv && gv.statsWindowStart) ? gv.statsWindowStart(today, 90) : today.slice(0, 4) + "-01-01";
-        return q("gaming_stats_daily", `stat_date=gte.${from}&order=stat_date.desc&limit=1000`);
+        // La fenêtre des barres, et les jours joués d'avant : la dernière partie d'un jeu n'a pas d'âge.
+        return q("gaming_stats_daily", `or=(stat_date.gte.${from},total_playtime_minutes.gt.0)&order=stat_date.desc&limit=1000`);
       });
     },
     async steam_achievements(){ return once("steam_achievements", () => q("steam_achievements", "order=unlocked_at.desc&limit=50")); },

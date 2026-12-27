@@ -254,7 +254,7 @@ pipelines:
       - steam_game_details
       - steam_achievements
     read_tables:
-      - steam_games_snapshot  # la veille, pour le temps joué par différence
+      - steam_games_snapshot  # le relevé d'avant (7 jours au plus), pour le temps joué par différence
       - steam_game_details    # les jeux déjà complétés
     avg_duration_s: 180
     budget_usd: 0
@@ -544,7 +544,8 @@ pipelines:
       l'amont pour sortir rouge sur une table vide. Un daily_digest rouge déclenche quand même
       la sélection (son verdict tombe après l'écriture des articles) ; annulé ou sauté, non.
       Nouvelles tentatives Gemini sur 429/5xx (10 puis 30 s) : le 503 du 2026-11-16 avait
-      laissé la journée sans sélection. Pipeline SÉPARÉ de
+      laissé la journée sans sélection. Digest fini avant minuit UTC et jour encore vide : il sert
+      la veille, si elle n'a pas déjà sa sélection. Pipeline SÉPARÉ de
       main.py délibérément : si la sélection casse, le brief doit continuer. Le Brief montre
       alors les articles que la synthèse résume (buildBriefTop), et le Top la dernière sélection
       ou, passé deux jours, les derniers arrivés (buildTop, `picked: false`). Mais « continuer » n'est

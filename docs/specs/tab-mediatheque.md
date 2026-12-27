@@ -173,6 +173,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-27 : un mot su revient après deux soirées, et non après 48 heures.
 2026-12-23 : section « Bandes-annonces » (ADR-73).
 
 2026-12-23 : **refonte (ADR-69).** Une réponse d'abord, en grand et à toute heure, au lieu d'une mise en avant le jour et de trois cartes le soir. La collection sort de son repli et tient sa propre bande, à côté sur le Duo ouvert couché et le PC. L'agenda devient une liste sans jours vides. Chaque geste s'annule à l'endroit où il a été fait, au lieu d'un message en bas d'écran. La section ne gouverne plus que la collection (modifie ADR-42). La recherche trouve aussi une saison par son nom et dit quand TMDB n'a pas pu être interrogé. « Vu ? » se pose aussi après un lien suivi depuis le Brief, et survit à la fermeture de l'application. Une saison coupée en deux par la source garde son numéro. Retirés : le repli de la collection et son état mémorisé, la ligne des jours « rien de prévu », les pastilles d'état sur les affiches, l'accroche de la soirée dans l'onglet (elle reste dans le Brief). « Tard » couvre maintenant minuit à 2 h.

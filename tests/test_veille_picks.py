@@ -294,6 +294,34 @@ check("une coupure à l'écriture est rattrapée", (code_w, writes[-1][2][0][2])
 code_w, writes = run_main_write(ARTICLES, [PICK_TWO], old=OLD, refuse=3)
 check("trois coupures : l'ancienne sélection revient, et le passage rougit",
       (code_w, writes[-1]), ("levée", ("upsert", "daily_picks", [("2026-11-24", 1, "zzz")])))
+
+
+# ── Digest fini avant minuit UTC, sélection lancée après ────────
+def run_after_midnight(eve_articles, eve_picks):
+    """Sans --date, un matin où la table du jour est encore vide."""
+    eve = (veille_picks.date.today() - veille_picks.timedelta(days=1)).isoformat()
+    saved = (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete, veille_picks.sb_upsert, veille_picks.genai.Client)
+    wrote = []
+    sys.argv = ["veille_picks.py"]
+    veille_picks.sb_env = lambda: ("https://fake.supabase.co", {})
+    veille_picks.sb_get = lambda url, headers, table, qs: (
+        eve_articles if table == "articles" and f"fetch_date=eq.{eve}" in qs else eve_picks if table == "daily_picks" and f"pick_date=eq.{eve}" in qs else [])
+    veille_picks.sb_delete = lambda *a: None
+    veille_picks.sb_upsert = lambda url, headers, table, rows, oc: wrote.extend(r["pick_date"] == eve for r in rows if table == "daily_picks")
+    veille_picks.genai.Client = lambda api_key=None, **_: types.SimpleNamespace(models=_ScriptedModels([PICK_TWO]))
+    os.environ["GEMINI_API_KEY"] = "fake-key"
+    try:
+        with redirect_stdout(io.StringIO()):
+            return veille_picks.main(), wrote
+    finally:
+        (sys.argv, veille_picks.sb_env, veille_picks.sb_get, veille_picks.sb_delete, veille_picks.sb_upsert, veille_picks.genai.Client) = saved
+        os.environ.pop("GEMINI_API_KEY", None)
+
+
+check("la veille sans sélection la reçoit, à toute heure", run_after_midnight(ARTICLES, []), (0, [True, True]))
+check("la veille déjà servie garde la sienne, et le vide du jour rougit", run_after_midnight(ARTICLES, [{"rank": 1}]), (1, []))
+check("rien ni aujourd'hui ni la veille : le passage rougit", run_after_midnight([], []), (1, []))
+
 VOTES = [{"article_id": "aaa", "verdict": "up", "reason": None}] * veille_picks.MIN_VOTES_TO_RECALIBRATE
 logged.clear()
 code_w, writes = run_main_write(ARTICLES, [_Err(503), _Err(503), _Err(503), PICK_TWO], votes=VOTES)

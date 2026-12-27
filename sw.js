@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-24dc8a2c";
+const CACHE = "cockpit-78a38dca";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -57,15 +57,15 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/bootstrap.js?v=0a805efc",
   "/jarvis-cockpit/cockpit/lib/brief-view.js?v=8601784e",
   "/jarvis-cockpit/cockpit/lib/creator-view.js?v=dae8ca47",
-  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=5934580c",
+  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=8e617c96",
   "/jarvis-cockpit/cockpit/lib/dialog.js?v=cd14935b",
-  "/jarvis-cockpit/cockpit/lib/games-view.js?v=705d6346",
+  "/jarvis-cockpit/cockpit/lib/games-view.js?v=1d01b3d8",
   "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=7ccee1a9",
   "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=17947087",
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
-  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=333be18d",
+  "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=1a01e46d",
   "/jarvis-cockpit/cockpit/lib/mobile-view.js?v=b64a7470",
-  "/jarvis-cockpit/cockpit/lib/sante-view.js?v=64d24322",
+  "/jarvis-cockpit/cockpit/lib/sante-view.js?v=d15dbe7c",
   "/jarvis-cockpit/cockpit/lib/search-words.js?v=04b70288",
   "/jarvis-cockpit/cockpit/lib/signals-view.js?v=01bab359",
   "/jarvis-cockpit/cockpit/lib/supabase.js?v=214d2b01",
@@ -80,7 +80,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-creator.jsx?v=c9c36a57",
   "/jarvis-cockpit/cockpit/panel-evening.jsx?v=4bd140ed",
   "/jarvis-cockpit/cockpit/panel-forme.jsx?v=b82d64b6",
-  "/jarvis-cockpit/cockpit/panel-gaming.jsx?v=45048334",
+  "/jarvis-cockpit/cockpit/panel-gaming.jsx?v=e04d7541",
   "/jarvis-cockpit/cockpit/panel-history.jsx?v=875af44c",
   "/jarvis-cockpit/cockpit/panel-ideas.jsx?v=b932d807",
   "/jarvis-cockpit/cockpit/panel-jarvis-lab.jsx?v=57e3e720",

@@ -122,6 +122,7 @@ Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des 
 - [ ] **Relancer depuis le cockpit** : la fiche ouvre la page GitHub du traitement ; elle ne le lance pas.
 
 ## Dernière MAJ
+2026-12-27 : le rappel de copie compte des jours du calendrier.
 2026-12-23 : **refonte (ADR-69).** Un tableau d'annonciateurs sur verre noir remplace les sections à déplier ; la fiche à côté réunit l'état, les dates, la réparation et les onglets touchés. Seules les pannes de moins d'une semaine s'allument. Ajoutés : l'état écrit sous le nombre de jours, la réparation en étapes avec leurs boutons, le mode d'emploi écrit dans la fiche sur PC ou ouvert dans Jarvis Lab, le retour à la fiche, la copie proposée dans la fiche de la sauvegarde et qui continue quand on change d'onglet, la date des cases éteintes sur ordinateur, la déconnexion. Changés : un passage en échec aux données fraîches n'est plus compté comme une panne, une collecte à jour ne montre plus que son nom, et un état non mesuré ne passe plus pour « Tout fonctionne ». Retirés : le compteur « mesurées sur total », le pli mémorisé des sections, les phrases d'effet par section.
 
 Avant : voir l'historique git de ce fichier.

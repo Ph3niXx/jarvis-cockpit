@@ -13,12 +13,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # Deux fuseaux : en UTC, un jour UTC pris pour le jour du lecteur ne se voit pas.
       - name: Tests node
         run: |
           status=0
-          for f in tests/test_*.mjs; do
-            echo "── $f"
-            node "$f" || status=1
+          for tz in UTC Europe/Paris; do
+            for f in tests/test_*.mjs; do
+              echo "── $f ($tz)"
+              TZ=$tz node "$f" || status=1
+            done
           done
           exit $status
 

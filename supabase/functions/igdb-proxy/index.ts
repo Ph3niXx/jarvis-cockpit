@@ -50,11 +50,11 @@ let cached: { token: string; expires: number } | null = null;
 async function getToken(id: string, secret: string): Promise<string> {
   const now = Date.now();
   if (cached && cached.expires > now + 60_000) return cached.token;
-  const u = new URL("https://id.twitch.tv/oauth2/token");
-  u.searchParams.set("client_id", id);
-  u.searchParams.set("client_secret", secret);
-  u.searchParams.set("grant_type", "client_credentials");
-  const r = await fetch(u, { method: "POST" });
+  // Dans le corps, jamais dans l'adresse : l'erreur d'un fetch cite l'adresse entiere.
+  const r = await fetch("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "client_credentials" }),
+  });
   if (!r.ok) throw new Error(`twitch ${r.status}`);
   const j = await r.json();
   cached = { token: j.access_token, expires: now + (j.expires_in ?? 3600) * 1000 };
@@ -143,12 +143,15 @@ Deno.serve(async (req: Request) => {
 
   try {
     const token = await getToken(id, secret);
-    const igdb = (endpoint: string, body: string) =>
-      fetch(`https://api.igdb.com/v4/${endpoint}`, {
+    const igdb = async (endpoint: string, body: string) => {
+      const r = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
         method: "POST",
         headers: { "Client-ID": id, Authorization: `Bearer ${token}` },
         body,
       });
+      if (r.status === 401) cached = null;   // jeton revoque : l'appel suivant en demande un autre
+      return r;
+    };
 
     // ── Mode collection : les titres pas encore sortis d'une licence ──
     if (collection !== null) {
@@ -183,6 +186,7 @@ Deno.serve(async (req: Request) => {
     }
     return json(games.map((g: any) => mapGame(g, names)));
   } catch (e) {
-    return json({ error: String(e) }, 502);
+    console.error("igdb-proxy", e instanceof Error ? e.message : "erreur");
+    return json({ error: "IGDB injoignable" }, 502);
   }
 });

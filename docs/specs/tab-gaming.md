@@ -83,7 +83,7 @@ Fichiers : [cockpit/panel-gaming.jsx](../../cockpit/panel-gaming.jsx) (gestes et
 | Table | Colonnes utiles | Lecture | Écriture depuis l'onglet |
 |-------|-----------------|---------|--------------------------|
 | `steam_games_snapshot` | `appid, name, playtime_forever_minutes, playtime_2weeks_minutes, snapshot_date` | le dernier relevé, quel que soit son jour | aucune |
-| `gaming_stats_daily` | `stat_date, total_playtime_minutes, top_game_name, top_game_minutes` | depuis le 1er janvier, et au moins 90 jours | aucune |
+| `gaming_stats_daily` | `stat_date, total_playtime_minutes, top_game_name, top_game_minutes` | depuis le 1er janvier et sur 90 jours au moins, à partir d'un lundi, plus tous les jours joués d'avant : la dernière partie d'un jeu n'a pas d'âge | aucune |
 | `steam_achievements` | `appid, achievement_name, achievement_api_name, unlocked_at` | les 50 derniers | aucune |
 | `game_titles` | fiche IGDB du jeu, `steam_appid`, `franchise_id`, `time_to_beat_minutes` | tous les titres, y compris ceux des licences suivies | ajout ; mise à jour des prochaines sorties d'une licence qu'on vient de suivre ; suppression du titre qu'un ajout manqué vient de créer |
 | `game_franchises` | `name, igdb_collection_id, watched, bootstrapped_at` | toutes | ajout, `watched` |
@@ -95,7 +95,7 @@ Fichiers : [cockpit/panel-gaming.jsx](../../cockpit/panel-gaming.jsx) (gestes et
 - Local : `gm-passed`, les jeux passés dans « Classer » (500 au plus).
 
 ## Back : pipelines qui alimentent
-- **Relevé Steam** ([pipelines/steam_sync.py](../../pipelines/steam_sync.py), `steam-sync.yml`), prévu chaque jour à 5 h 30 UTC, écrit en pratique entre 13 h et 16 h. Il relève la bibliothèque, en déduit le temps joué par différence avec la veille, puis complète fiches et succès.
+- **Relevé Steam** ([pipelines/steam_sync.py](../../pipelines/steam_sync.py), `steam-sync.yml`), prévu chaque jour à 5 h 30 UTC, lancé en pratique entre 5 h et 23 h UTC. Il relève la bibliothèque, en déduit le temps joué par différence avec le relevé d'avant (sept jours au plus : un passage qui glisse après minuit ne perd rien), puis complète fiches et succès.
 - **Suivi IGDB** ([pipelines/igdb_tracker_sync.py](../../pipelines/igdb_tracker_sync.py), `igdb-tracker-sync.yml`), chaque jour à 8 h 30 UTC. Il ajoute les jeux Steam lancés au moins une fois, relit les licences suivies, écrit les annonces par différence, puis les durées de jeu. Un jeu qui a déjà dix heures à son entrée en base fait suivre sa licence d'office ; les heures jouées ensuite n'y changent rien.
 - Décisions : ADR-34, 35, 36, 40 et 59. Flux : [perso-jeux.yaml](../architecture/flows/perso-jeux.yaml) et [perso-steam.yaml](../architecture/flows/perso-steam.yaml).
 
@@ -126,7 +126,7 @@ Fichiers : [cockpit/panel-gaming.jsx](../../cockpit/panel-gaming.jsx) (gestes et
 - **Jour de la sortie** : les quatre états reviennent dès le premier jour possible (« mars » : le 1er mars).
 - **Jeu sans licence sur IGDB** : pas de case à cocher, la synchronisation n'aurait rien à parcourir.
 - **Jeu de console** : Steam n'en sait rien, donc pas d'heures, et jamais « jamais lancé ».
-- **Jeu fini puis relancé** : « Classer » redemande s'il est en cours, une fois. L'état ne change pas tout seul.
+- **Jeu fini puis relancé** : « Classer » redemande s'il est en cours, une fois. L'état ne change pas tout seul. Une partie datée du lendemain de la réponse ne compte pas : le relevé date une soirée du jour où il passe.
 - **Jeu absent du relevé Steam** : sans état, il sortirait de la bibliothèque. Le bouton s'appelle donc « Retirer de la bibliothèque ».
 - **Programme Steam qu'IGDB ne connaît pas** : la recherche le trouve et dit qu'il n'a pas été reconnu.
 - **Note mal saisie** : elle reste dans le champ, avec ce qui est attendu (« Un nombre de 0 à 100 »). Rien n'est écrit.
@@ -148,6 +148,7 @@ Fichiers : [cockpit/panel-gaming.jsx](../../cockpit/panel-gaming.jsx) (gestes et
 - [ ] **Tables Steam** : créées à la main, sans migration versionnée.
 
 ## Dernière MAJ
+2026-12-27 : au changement d'année, un jeu garde sa « Dernière partie » et la première semaine du graphique est entière ; un relevé Steam glissé après minuit ne perd plus le temps joué ; « Annuler » rend la date d'origine ; un jeu fini le soir n'est plus redemandé le lendemain.
 2026-12-23 : **refonte (ADR-69).** Le temps de jeu et l'agenda sur la tôle, la bibliothèque sur la fiche. Les quatre boutons d'état de chaque carte sont remplacés par un mot sur la jaquette, une fiche et « Classer », un jeu à la fois. Retirés : les blocs PlayStation et Xbox qui affichaient des zéros, les jalons, les genres sur quatorze jours, le bloc de succès vide, la courbe sur 30 ou 90 jours (remplacée par les heures par semaine) et les titres numérotés. Ajoutés : l'ordre « À jouer », la recherche par mots, les filtres qui restent en haut de l'écran, les jeux Steam jamais lancés, l'annulation à l'endroit du geste, le retrait d'un état, l'ajout depuis une recherche sans résultat, et l'aveu d'une lecture incomplète, qui passait pour une liste vide. Un enregistrement refusé ou lent ne laisse plus à l'écran un état que la base n'a pas.
 
 Avant : voir l'historique git de ce fichier.

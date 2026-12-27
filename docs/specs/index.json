@@ -260,7 +260,7 @@
       "dom_id": "gaming",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "mediatheque",
@@ -269,7 +269,7 @@
       "dom_id": "mediatheque",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "stacks",
@@ -296,7 +296,7 @@
       "dom_id": "sante",
       "scope": "mixte",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     }
   ]
 }
