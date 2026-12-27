@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-3b21d4aa";
+const CACHE = "cockpit-a8869115";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -57,7 +57,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/bootstrap.js?v=0a805efc",
   "/jarvis-cockpit/cockpit/lib/brief-view.js?v=8601784e",
   "/jarvis-cockpit/cockpit/lib/creator-view.js?v=c2fb840b",
-  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=780837fe",
+  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=c5e849d9",
   "/jarvis-cockpit/cockpit/lib/dialog.js?v=cd14935b",
   "/jarvis-cockpit/cockpit/lib/games-view.js?v=1d01b3d8",
   "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=b85d574a",
@@ -65,7 +65,7 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
   "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=90ee4548",
   "/jarvis-cockpit/cockpit/lib/mobile-view.js?v=b64a7470",
-  "/jarvis-cockpit/cockpit/lib/sante-view.js?v=d15dbe7c",
+  "/jarvis-cockpit/cockpit/lib/sante-view.js?v=74c8cd9c",
   "/jarvis-cockpit/cockpit/lib/search-words.js?v=a58dbefa",
   "/jarvis-cockpit/cockpit/lib/signals-view.js?v=01bab359",
   "/jarvis-cockpit/cockpit/lib/supabase.js?v=214d2b01",
@@ -89,13 +89,13 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/panel-profile.jsx?v=52dc3fac",
   "/jarvis-cockpit/cockpit/panel-radar.jsx?v=1bd7d91c",
   "/jarvis-cockpit/cockpit/panel-review.jsx?v=c8b4feb0",
-  "/jarvis-cockpit/cockpit/panel-sante.jsx?v=f2938d8d",
+  "/jarvis-cockpit/cockpit/panel-sante.jsx?v=b3226268",
   "/jarvis-cockpit/cockpit/panel-search.jsx?v=e5a52a4a",
   "/jarvis-cockpit/cockpit/panel-signals.jsx?v=dc33080a",
-  "/jarvis-cockpit/cockpit/panel-stacks.jsx?v=25bdaa27",
+  "/jarvis-cockpit/cockpit/panel-stacks.jsx?v=69409b8c",
   "/jarvis-cockpit/cockpit/panel-top.jsx?v=ff46c7bf",
   "/jarvis-cockpit/cockpit/panel-veille-outils.jsx?v=b59e9ad0",
-  "/jarvis-cockpit/cockpit/panel-veille.jsx?v=f9b226d0",
+  "/jarvis-cockpit/cockpit/panel-veille.jsx?v=04560666",
   "/jarvis-cockpit/cockpit/panel-week.jsx?v=496a409c",
   "/jarvis-cockpit/cockpit/panel-wiki.jsx?v=87af2708",
   "/jarvis-cockpit/cockpit/shell.css?v=e6ae828a",

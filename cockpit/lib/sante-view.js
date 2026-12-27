@@ -262,6 +262,9 @@
     [/\s*\(ADR-\d+\)/g, ""],
     [/\s*→\s*/g, ", puis "],
     [/\s+·\s+/g, ", "],
+    // Le contrôle abrège ses délais : « depuis 19 j », « depuis 30,5 h ».
+    [/\b(depuis|tous les|seuil\s*:)\s+(\d+)([.,]\d+)?\s(h|j)\b(?!\s*\d)/g, (w, lead, n, part, unit) =>
+      lead + " " + (unit === "j" ? plural(Number(n), "jour", "jours") : spanFr(Number(n + (part || "").replace(",", "."))))],
     [/(\d+)(?:[.,]\d+)? h\b/g, (whole, h) => (Number(h) >= 48 ? Math.floor(Number(h) / 24) + " jours" : whole)],
     [/\b([Rr])uns?\b/g, (w, r) => (r === "R" ? "Passage" : "passage") + (/s$/.test(w) ? "s" : "")],
     [/\bAucun passage depuis [^(]*\(seuil : ([^)]*)\) : GitHub ne la lance plus/, "GitHub ne la lance plus : elle doit passer au moins tous les $1"],
@@ -697,6 +700,15 @@
     return (d.getDate() === 1 ? "1er" : d.getDate()) + " " + MONTHS_FR[d.getMonth()];
   }
 
+  // Ce que la copie protège que la sauvegarde ne protège plus. Une base sans la
+  // migration sql/040 ne sait pas noter une pause : la ligne manque au relevé.
+  function backupNote(rows) {
+    if (!rows || !rows.length) return null;
+    const row = rows.find((r) => r.pipeline_id === BACKUP_ID);
+    const how = !row ? "ne tourne pas" : isPaused(row) ? "est en pause" : isDegraded(row) ? "est à l'arrêt" : null;
+    return how ? typo("La sauvegarde automatique " + how + " : seule cette copie protège tes saisies.") : null;
+  }
+
   // Le rappel affiché sous le bouton. `last` = ce que le navigateur a retenu de
   // la dernière copie COMPLÈTE ({ at, bytes, ... }) ; il ne vaut que pour cet
   // appareil, et la phrase le dit.
@@ -777,7 +789,7 @@
     groupByDomain,
     EXPORT_TABLES, EXPORT_PAGE_SIZE, EXPORT_REMINDER_DAYS, EXPORT_STORAGE_KEY,
     isSecretKey, redactRows, orderClause, exportPageQuery, parseContentRange, pageIsLast,
-    localIsoDate, exportFileName, fmtInt, fmtBytes, exportReminder, buildExportEnvelope,
+    localIsoDate, exportFileName, fmtInt, fmtBytes, backupNote, exportReminder, buildExportEnvelope,
     exportSummary,
   };
   if (typeof window !== "undefined") window.santeView = Object.assign(window.santeView || {}, api);

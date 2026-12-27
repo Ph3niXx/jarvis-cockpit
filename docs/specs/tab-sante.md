@@ -33,7 +33,7 @@ L'onglet surveille aussi son surveillant : si le contrôle quotidien s'arrête, 
 - **Ce qu'elle alimente** : les onglets à ouvrir d'un geste et, en cas de panne ou de pause, une phrase qui dit que leurs données datent d'avant. Si l'onglet concerné a été retiré du cockpit, la fiche le dit : la réparer ne sert plus à rien ici. Une collecte sans onglet donne à la place « Ce qui en dépend ».
 - **Ce qui n'est pas mesuré ne passe pas pour sain** : une collecte dont la fraîcheur ne se mesure pas affiche « inconnu », et sa fiche l'explique. Tant qu'il en reste une, un tableau sans panne s'intitule « Aucune panne connue », ou « État inconnu » quand c'est la majorité, jamais « Tout fonctionne ». Une source qui n'a rien de neuf depuis longtemps, sans délai d'alerte, est dite au repos, pas à jour.
 - **Copie de tes données** : une copie de tout ce que rien ne sait refabriquer (candidatures, médiathèque, jeux, profil, idées, chiffres de la chaîne, historique d'usage). Elle est lue avec la session en cours et n'est envoyée nulle part ; les clés et les jetons en sont retirés. S'il manque des tables, le fichier est marqué incomplet et la phrase les nomme : « 2 tables non lues », puis lesquelles. La copie continue quand on change d'onglet : un message dit alors comment elle a fini et, s'il manque quelque chose, ramène à Santé.
-- **Rappel de la dernière copie** : sa date et son poids, propres à l'appareil ; au bout de quatorze jours, il est temps d'en refaire une. Seule une copie complète compte. Tant que la sauvegarde automatique est en pause ou à l'arrêt, la section le rappelle et, au téléphone, sa fiche propose ce bouton dès l'ouverture, avant la réparation.
+- **Rappel de la dernière copie** : sa date et son poids, propres à l'appareil ; au bout de quatorze jours, il est temps d'en refaire une. Seule une copie complète compte. Tant que la sauvegarde automatique est en pause, à l'arrêt ou absente du relevé, la section le rappelle et, au téléphone, sa fiche propose ce bouton dès l'ouverture, avant la réparation.
 - **Cet appareil** : le compte connecté, et « Se déconnecter », qui demande confirmation et ne ferme que cette session.
 - **Écran honnête sans relevé** : si la base ne répond pas, le titre dit « L'état des collectes n'a pas pu être lu » ; si elle répond sans rien, « Aucun relevé ». Ni l'un ni l'autre ne dit que tout va bien, et « Réessayer » relance la lecture.
 
@@ -110,11 +110,12 @@ Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des 
 - **Mode d'emploi retiré du dépôt** : l'étape se lit sans bouton. S'il est au catalogue mais ne se lit pas, la fiche garde les étapes du relevé et le redemande à l'ouverture suivante.
 - **Copie sans session** : refusée avec sa raison. Sinon la base rendrait des tables vides sans erreur, et le fichier se croirait complet.
 - **Deux clics rapprochés** : une seule copie part.
+- **Table qui ne répond pas** : au bout d'une minute elle est abandonnée, et la copie se termine en « incomplète », avec tout le reste.
 - **Stockage du navigateur bloqué** : la copie marche, mais son rappel est perdu au rechargement de la page.
 - **Déconnexion sans réseau** : la session reste ouverte, et un message le dit.
 
 ## Limitations connues / TODO
-- [ ] **Migration `sql/040`** : tant qu'elle n'est pas appliquée, le statut `paused` n'arrive pas : une collecte en pause (Strava, la sauvegarde) sort du tableau au contrôle suivant, et le rappel lié à la sauvegarde avec elle. Le statut `degraded`, lui, est déduit à la lecture.
+- [ ] **Migration `sql/040`** : tant qu'elle n'est pas appliquée, le statut `paused` n'arrive pas : une collecte en pause (Strava, la sauvegarde) sort du tableau au contrôle suivant, et la fiche de la sauvegarde avec elle ; la section de la copie, elle, dit que la sauvegarde ne tourne pas. Le statut `degraded`, lui, est déduit à la lecture.
 - [ ] **Anciens textes de réparation** : jusqu'au premier contrôle après la mise en ligne, le relevé garde les textes d'une seule phrase ; la fiche les lit, en moins bien rangés.
 - [ ] **Trois collectes sans mesure de fraîcheur** : le suivi des jeux (le cockpit écrit aussi dans ses tables), la sauvegarde et le contrôle. À cause du premier, un tableau sans panne ne s'intitule jamais « Tout fonctionne ».
 - [ ] **Fichier en clair** : la copie est à garder hors du dépôt, qui est public.
@@ -122,6 +123,7 @@ Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des 
 - [ ] **Relancer depuis le cockpit** : la fiche ouvre la page GitHub du traitement ; elle ne le lance pas.
 
 ## Dernière MAJ
+2026-12-27 : la section de la copie dit que la sauvegarde automatique ne tourne pas, même quand elle manque au relevé ; une table qui ne répond pas n'arrête plus la copie.
 2026-12-27 : le rappel de copie compte des jours du calendrier.
 2026-12-23 : **refonte (ADR-69).** Un tableau d'annonciateurs sur verre noir remplace les sections à déplier ; la fiche à côté réunit l'état, les dates, la réparation et les onglets touchés. Seules les pannes de moins d'une semaine s'allument. Ajoutés : l'état écrit sous le nombre de jours, la réparation en étapes avec leurs boutons, le mode d'emploi écrit dans la fiche sur PC ou ouvert dans Jarvis Lab, le retour à la fiche, la copie proposée dans la fiche de la sauvegarde et qui continue quand on change d'onglet, la date des cases éteintes sur ordinateur, la déconnexion. Changés : un passage en échec aux données fraîches n'est plus compté comme une panne, une collecte à jour ne montre plus que son nom, et un état non mesuré ne passe plus pour « Tout fonctionne ». Retirés : le compteur « mesurées sur total », le pli mémorisé des sections, les phrases d'effet par section.
 

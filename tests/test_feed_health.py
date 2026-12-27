@@ -58,11 +58,15 @@ class Reply:
         return self.body
 
 
+def page(media):
+    return {"data": {"Page": {"media": media}}}
+
+
 def ago(days):
     return (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
 
 
-def run(sync, feeds=None, post=201, seen=0, jikan=None):
+def run(sync, feeds=None, post=201, seen=0, anilist=None):
     """Un passage. `feeds` : réponse par source ; `seen` : âge du dernier article en base."""
     names = ("Alpha", "Bêta")
     sync.RSS_FEEDS = [(n, f"https://{n}.test", "released") for n in names]
@@ -73,12 +77,16 @@ def run(sync, feeds=None, post=201, seen=0, jikan=None):
         if "base.test" in url:
             age = seen.get(kw["params"]["source"][3:], 0) if isinstance(seen, dict) else seen
             return Reply(body=[] if age is None else [{"fetch_date": ago(age)}])
-        if "jikan" in url:
-            return jikan or Reply(body={"data": [{"url": "https://mal.test/1", "title": "Une œuvre"}]})
         return next(((feeds or {}).get(n) for n in names if n in url), None) or Reply()
 
+    def send(url, **kw):
+        if "anilist" not in url:
+            return Reply(post)
+        asked.append(url)
+        return anilist or Reply(body=page([{"siteUrl": "https://anilist.test/1", "title": {"romaji": "Une œuvre"}}]))
+
     saved = requests.get, requests.post, sync.time.sleep
-    requests.get, requests.post, sync.time.sleep = get, lambda *a, **k: Reply(post), pauses.append
+    requests.get, requests.post, sync.time.sleep = get, send, pauses.append
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
@@ -86,7 +94,7 @@ def run(sync, feeds=None, post=201, seen=0, jikan=None):
     finally:
         requests.get, requests.post, sync.time.sleep = saved
     said = [line for line in out.getvalue().splitlines() if line.startswith("::")]
-    return code, said, [p for p in pauses if p > 1], sum("jikan" in u for u in asked)
+    return code, said, [p for p in pauses if p > 1], sum("anilist" in u for u in asked)
 
 
 for sync in (anime_sync, gaming_sync, news_sync, sport_sync):
@@ -102,11 +110,11 @@ for sync in (anime_sync, gaming_sync, news_sync, sport_sync):
     check(f"{name} : une source muette depuis vingt jours s'annonce", (code, len(said), "Bêta : répond, mais rien de neuf" in said[0], "il y a 20 j" in said[0]), (0, 1, True, True))
     check(f"{name} : une source jamais lue aussi", "aucun article en base" in run(sync, seen={"Bêta": None})[1][0], True)
 
-code, said, pauses, tries = run(anime_sync, jikan=Reply(504), seen=0)
-check("Jikan en panne : trois essais, puis un avertissement qui date l'agenda", (code, tries, pauses, "HTTP 504" in said[0] and ago(0) in said[0]), (0, 3, [5, 15], True))
-code, said, pauses, tries = run(anime_sync, jikan=Reply(403))
-check("Jikan refuse : inutile d'insister", (tries, pauses, "HTTP 403" in said[0]), (1, [], True))
-check("Jikan ne rend aucune œuvre : cela se dit", "aucune œuvre rendue" in run(anime_sync, jikan=Reply(body={"data": []}))[1][0], True)
+code, said, pauses, tries = run(anime_sync, anilist=Reply(504), seen=0)
+check("AniList en panne : trois essais, puis un avertissement qui date l'agenda", (code, tries, pauses, "HTTP 504" in said[0] and ago(0) in said[0]), (0, 3, [5, 15], True))
+code, said, pauses, tries = run(anime_sync, anilist=Reply(400))
+check("AniList refuse : inutile d'insister", (tries, pauses, "HTTP 400" in said[0]), (1, [], True))
+check("AniList ne rend aucune œuvre : cela se dit", "aucune œuvre rendue" in run(anime_sync, anilist=Reply(body=page([])))[1][0], True)
 
 print()
 if failures:

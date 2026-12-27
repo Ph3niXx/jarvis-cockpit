@@ -22,7 +22,7 @@ Un relevé qui manque se dit. Il ne passe ni pour un zéro, ni pour une bonne no
 ## Fonctionnalités
 - **Phrase d'état** : sous le titre, ce qui est proche de sa limite, sinon ce qui n'a pas pu être lu, sinon que rien n'approche. Quand la moitié au moins des appels à Gemini échouent, elle le dit : « 7 appels Gemini sur 8 échouent », ou « Aucun appel à Gemini depuis le 10 décembre » s'ils ont cessé.
 - **Une case par service mesuré** : la part de la limite utilisée. Ambre à partir de 75 % pour la base et de 70 % pour Gemini, rouge à partir de 90 %. En dessous, rien n'est allumé et les repères de la jauge restent en retrait.
-- **Refus du jour** : si Gemini a refusé des appels aujourd'hui, sa case les compte à la place de sa part de quota, et dit quand le compteur repart de zéro.
+- **Refus du jour** : quand la moitié au moins des appels du jour sont refusés, la case de Gemini les compte à la place de sa part de quota, et dit quand le compteur repart de zéro. Quelques refus parmi des réussites viennent de la limite par minute : la case passe à l'ambre et le dit. Un refus d'avant la remise à zéro, vers 9 h, n'est plus qu'un rappel.
 - **Service sans mesure** : une lecture ratée s'écrit « non lu », sans part ni jauge. GitHub ne donne pas son usage : il n'a pas de case, seulement une phrase et sa console sur la fiche.
 - **Trente jours d'appels** : une barre par jour, les échecs au-dessus des réussites, et les deux totaux en légende. Un refus est un échec ; un jour sans appel vaut zéro. Le titre dit si les échecs viennent du quota, et si les appels ont cessé.
 - **Détail de la base** : les huit plus grosses tables avec leur poids, puis tout le reste ; douze sur un très grand écran. Chaque barre dit la part de toute la base. Les tables d'articles ressortent, et leur part sert de titre à partir de 40 %. Sur un ordinateur, chaque table donne aussi son nombre de lignes.
@@ -96,6 +96,7 @@ Une seule écriture : ces cinq clés de `user_profile`, en fusion sur `key`. Les
 - [ ] Pas de relevé automatique : il date du dernier passage sur l'onglet ou de « Rafraîchir ».
 
 ## Dernière MAJ
+2026-12-27 : un refus isolé, ou d'avant 9 h, n'annonce plus une limite atteinte ; erreurs et refus s'additionnent.
 2026-12-23 : **refonte (ADR-69).** Une case par service mesuré, rangées de la plus proche de sa limite à la plus loin, et allumées seulement passé un seuil. Ajoutés : les échecs dans les trente jours d'appels et ce qu'ils disent du quota, le renvoi vers Santé quand ils dominent, la part et le nombre de lignes de chaque table, l'oubli d'un vieux plafond noté. Retirés : la phrase d'intention, les pastilles de marque, les filtres par type et par statut, les compteurs d'alertes, les alertes répétées sous chaque service, les courbes de Supabase et de GitHub (elles n'étaient pas mesurées), l'estimation « articles × 2 ».
 
 2026-11-24 : retrait du service Claude et de tout le volet coût (ADR-58) ; une mesure absente ne s'affiche plus comme un vert. Avant : voir l'historique git de ce fichier.

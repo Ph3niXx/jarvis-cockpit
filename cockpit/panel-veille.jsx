@@ -78,25 +78,25 @@
   // rédaction écrit aussi « [EXCLU] ».
   const RELEASE_KIND = { TV: "Série", MOVIE: "Film", OVA: "OVA", ONA: "ONA", SPECIAL: "Épisode spécial", "TV SPECIAL": "Épisode spécial", MUSIC: "Clip", PV: "Bande-annonce" };
   function toRelease(f, r) {
-    const named = /^(?:MyAnimeList|TMDB)$/.test(f.actor) && /^\[([^\]]+)\]\s*(.+)/.exec(f.title);
+    const named = /^(?:AniList|MyAnimeList|TMDB)$/.test(f.actor) && /^\[([^\]]+)\]\s*(.+)/.exec(f.title);
     if (!named) return null;
-    const { summary, date_published, date_fetched, fetch_date } = r || {}, mal = f.actor === "MyAnimeList";
+    const { summary, date_published, date_fetched, fetch_date } = r || {}, loose = f.actor !== "TMDB";
     // « Studio : X · Synopsis ». D'anciennes lignes y mettent aussi la date, en
     // anglais, et coupent le synopsis à 320 signes : sans point final, en plein mot.
     const m = /^(?:Studio|Producteur)\s*:\s*(.*?)(?:\s*\u2014\s*Diffusion[^·]*)?(?:\s*·\s*(.*))?$/s.exec(summary || ""), said = (m ? m[2] : summary) || "";
     const out = {
       id: f.id, url: f.url, site: f.actor, title: tidy(named[2]), kind: RELEASE_KIND[named[1].toUpperCase()] || "Anime",
-      seen: mal ? Date.parse(fetch_date) || null : null, studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
+      seen: loose ? Date.parse(fetch_date) || null : null, studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
     };
     // Sans date connue, elle ferme la marche ; d'anciennes lignes portent à la place
     // l'heure de leur collecte.
     const due = Date.parse(date_published);
-    if (!due || (mal && Math.abs(due - Date.parse(date_fetched)) < HOUR)) return { ...out, at: Infinity, until: Infinity, exact: false };
-    // MyAnimeList ne donne que le mois et l'écrit au 1er : on n'invente pas le
+    if (!due || (loose && Math.abs(due - Date.parse(date_fetched)) < HOUR)) return { ...out, at: Infinity, until: Infinity, exact: false };
+    // Quand AniList ne donne que le mois, la collecte l'écrit au 1er : on n'invente pas le
     // jour, et l'œuvre reste annoncée jusqu'à la fin de ce mois. Au 1er janvier,
     // c'est le plus souvent l'année seule : elle le reste toute l'année, après
     // celles dont on sait le mois.
-    const day = new Date(due), date = day.getUTCDate(), exact = !(mal && date === 1);
+    const day = new Date(due), date = day.getUTCDate(), exact = !(loose && date === 1);
     const local = (d, months = 0) => new Date(day.getUTCFullYear(), day.getUTCMonth() + months, d).getTime();
     if (!exact && !day.getUTCMonth()) return { ...out, at: local(1, 12) - 1, until: local(1, 12), exact, year: day.getUTCFullYear() };
     return { ...out, at: local(date), until: exact ? local(date + 1) : local(1, 1), exact };
@@ -111,7 +111,8 @@
   function buildModel(v, rows, tab, now) {
     const raw = new Map((rows || []).map((r) => [r.id, r]));
     const known = new Map((v.categories || []).map((c) => [c.id, c.label]));
-    const items = [], releases = [], told = new Set();
+    const items = [], told = new Set();
+    let releases = [];
     for (const f of v.feed || []) {
       const r = raw.get(f.id), out = toRelease(f, r);
       if (out) { if (out.until > now) releases.push(out); continue; }
@@ -130,6 +131,8 @@
       });
     }
     items.sort((a, b) => b.at - a.at);
+    // Avant AniList, les annonces venaient de MyAnimeList : plus rien ne les tient à jour.
+    if (releases.some((r) => r.site === "AniList")) releases = releases.filter((r) => r.site !== "MyAnimeList");
     releases.sort((a, b) => a.at - b.at || a.title.localeCompare(b.title, "fr"));
     // Le même article republié par la même source : le dernier suffit.
     const list = items.filter((x) => { const k = x.source + "\n" + x.title.toLowerCase(); return !told.has(k) && told.add(k); });

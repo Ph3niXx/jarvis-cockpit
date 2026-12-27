@@ -132,10 +132,10 @@ check("sans seuil de fraicheur, une brique lancee par GitHub alerte sur l'age de
 check("igdb alerte aussi l'onglet Gaming",
       sorted(by_id["igdb_tracker_sync"]["health"]["panels"]), ["brief", "gaming"])
 
-# Les annonces de MyAnimeList sont redatées à chaque passage : elles diraient la
+# Les annonces d'AniList sont redatées à chaque passage : elles diraient la
 # collecte vivante quand plus aucun flux ne rend d'article.
 check("anime mesure ses articles, pas ses annonces",
-      by_id["anime_sync"]["health"]["filter"], "source=neq.MyAnimeList")
+      by_id["anime_sync"]["health"]["filter"], "source=neq.AniList")
 check("une selection en panne se dit dans chaque onglet qui la montre",
       by_id["veille_picks"]["health"]["panels"], ["brief", "updates", "top", "review"])
 

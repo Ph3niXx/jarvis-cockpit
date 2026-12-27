@@ -57,7 +57,8 @@
     for (let pageNo = 0; ; pageNo++) {
       if (pageNo >= MAX_PAGES) throw new Error("pagination sans fin");
       const url = `${window.SUPABASE_URL}/rest/v1/${table}?${V.exportPageQuery(order, rows.length, V.EXPORT_PAGE_SIZE)}`;
-      const res = await window.sb.fetch(url, { headers: { Prefer: "count=exact" } });
+      // Une page qui n'arrive jamais laissait la copie « en cours », sans fichier.
+      const res = await window.sb.fetch(url, { headers: { Prefer: "count=exact" }, signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined });
       if (!res.ok) throw new Error("erreur " + res.status);
       const page = await res.json();
       if (!Array.isArray(page)) throw new Error("réponse inattendue");
@@ -367,7 +368,6 @@
     }
 
     const news = V.boardNews(board, now, data);
-    const saver = tiles.find((t) => t.id === V.BACKUP_ID), unsaved = saver && (V.isDegraded(saver.row) || V.isPaused(saver.row));
 
     return (
       <Split className="sante" title={tile && nameOf(tile.row)} itemKey={tile && tile.id} onClose={() => setPicked(null)}
@@ -378,7 +378,7 @@
         <Head title={news.title} meta={news.detail} actions={rows.length ? null : <Btn icon="refresh" onClick={() => window.location.reload()}>Réessayer</Btn>} />
         {rows.length ? <SaBoard board={board} current={tile && tile.id} onPick={setPicked} /> : null}
         <Section title="Copie de tes données" className="sa-mine"
-          note={unsaved ? V.typo(`La sauvegarde automatique est ${V.isPaused(saver.row) ? "en pause" : "à l'arrêt"} : seule cette copie protège tes saisies.`) : null} actions={<CopyBtn backup={backup} />}>
+          note={V.backupNote(rows)} actions={<CopyBtn backup={backup} />}>
           <CopyState backup={backup} mute={!wide && tile && tile.id === V.BACKUP_ID} />
           <More summary="Ce que contient la copie" open={room > 3}>
             <p className="sa-text">Tout ce que rien ne sait refabriquer{"\u00a0"}: candidatures, médiathèque, jeux, profil, idées, chiffres de la chaîne, historique d'usage. Lue avec ta session et enregistrée sur cet appareil, elle n'est envoyée nulle part. Les clés d'API et les jetons en sont retirés.</p>

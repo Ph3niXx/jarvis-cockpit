@@ -42,7 +42,7 @@ const WORDS = "abricot bateau cerise domino érable fanfare girafe hamac igloo j
 let n = 0;
 const row = (source, title, at, more) => ({ id: "l" + ++n, source, title, url: "https://exemple.test/" + n, summary: "Un texte de la source, assez long pour être lu.", category: "released", date_published: at, date_fetched: at, fetch_date: at.slice(0, 10), ...more });
 const filler = (source, hours, more) => row(source, `${WORDS[n % 26]} ${WORDS[(n * 7 + 3) % 26]} ${n}`, ago(hours), more);
-const announced = (type, title, due, more) => row("MyAnimeList", `[${type}] ${title}`, ago(24 * 30), { summary: "Studio : Studio Exemple · Un synopsis.", category: "upcoming", date_published: due, fetch_date: "2026-12-22", ...more });
+const announced = (type, title, due, more) => row("AniList", `[${type}] ${title}`, ago(24 * 30), { summary: "Studio : Studio Exemple · Un synopsis.", category: "upcoming", date_published: due, fetch_date: "2026-12-22", ...more });
 // Le modèle de l'onglet, comme il le calcule à l'ouverture.
 async function open(id, corpus, table, rows) {
   const base = new Map([[table, rows]]);
@@ -63,7 +63,7 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
   ]);
   check("chaque œuvre annoncée est une sortie, quel que soit son genre, et porte un nom français", m.releases.map((r) => [r.title, r.kind]),
     [["La chanson des marées", "Clip"], ["Une nuit au phare", "Épisode spécial"], ["Marée haute", "Bande-annonce"], ["Le gardien", "Anime"], ["Le phare englouti", "Série"]]);
-  check("aucune n'est prise pour un article", m.items.filter((x) => x.source === "MyAnimeList").length, 0);
+  check("aucune n'est prise pour un article", m.items.filter((x) => x.source === "AniList").length, 0);
   check("un article dont le titre s'ouvre sur un crochet reste un article", m.items.filter((x) => /^\[EXCLU\]/.test(x.title)).map((x) => x.title), ["[EXCLU] Une rencontre avec la monteuse"]);
   check("un vieil article ne fait pas croire à trois semaines d'actualités : ni période, ni hausse en trop", [m.spans.map((s) => s.label), m.busy], [["1 jour", "Tout"], null]);
   check("les rubriques ne promettent pas des sorties : la collecte y range tout article qu'elle ne reconnaît pas", m.cats.map((c) => c.label), ["Films et séries", "À venir", "Industrie"]);
@@ -82,7 +82,12 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
 }
 {
   const lines = await DL.cache[P.TABS.ANIME_DATA.rows], later = P.buildModel(window.ANIME_DATA, lines, P.TABS.ANIME_DATA, new Date("2027-02-02T09:00").getTime());
-  check("un 1er janvier de MyAnimeList est une année seule : encore annoncé en février", later.releases.some((r) => r.title === "Daté"), true);
+  check("un 1er janvier est une année seule : encore annoncé en février", later.releases.some((r) => r.title === "Daté"), true);
+}
+{
+  const m = await anime([...press, announced("TV", "Annonce d'avant", "2027-05-01T00:00:00Z", { source: "MyAnimeList" }), announced("TV", "Annonce tenue à jour", "2027-05-01T00:00:00Z")]);
+  const alone = await anime([...press, announced("TV", "Annonce d'avant", "2027-05-01T00:00:00Z", { source: "MyAnimeList" })]);
+  check("les annonces d'avant AniList s'effacent devant les siennes", [m, alone].map((x) => x.releases.map((r) => r.title)), [["Annonce tenue à jour"], ["Annonce d'avant"]]);
 }
 check("quand vient la première sortie", [["2026-12-01", false], ["2026-12-22", true], ["2027-01-09", true], ["2027-10-01", false]].map(([day, exact]) => P.dueFrom({ at: new Date(day + "T00:00").getTime(), exact }, NOW)),
   ["dès ce mois-ci", "dès aujourd'hui", "dès le 9 janv.", "dès octobre"]);

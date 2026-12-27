@@ -1233,7 +1233,7 @@
         const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
         const [rows, dated] = await Promise.all([
           q("anime_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200"),
-          q("anime_articles", `source=in.(MyAnimeList,TMDB)&title=like.%5B*&or=(date_published.gte.${month},and(date_published.is.null,fetch_date.gte.${isoDaysAgo(7)}))&order=date_published.asc&limit=100`),
+          q("anime_articles", `source=in.(AniList,MyAnimeList,TMDB)&title=like.%5B*&or=(date_published.gte.${month},and(date_published.is.null,fetch_date.gte.${isoDaysAgo(7)}))&order=date_published.asc&limit=100`),
         ]);
         const seen = new Set((rows || []).map((r) => r.id));
         return [...(rows || []), ...(dated || []).filter((r) => !seen.has(r.id))];

@@ -285,6 +285,12 @@ check("resume incomplet",
     ["Rien à signaler au relevé du 20 août", "En panne au relevé du 20 août", "À l'arrêt depuis le 20 août"]);
   check("fiche : la cause écrite par le contrôle, en français", plain(V.storyOf(old, noon, V.boardModel(all, noon)).detail),
     "Ses passages réussissent, mais rien n'arrive depuis 19 jours.");
+  check("délais abrégés par le contrôle, écrits en entier ; une heure d'horloge reste",
+    ["Run au vert mais essais n'a rien reçu depuis 19 j", "Aucune écriture dans essais depuis 30,5 h", "Aucune écriture dans essais depuis 1 j", "Aucun run depuis 9 j (seuil : 8 j) : le cron ne se déclenche plus", "Relancer à 9 h 30"].map((s) => plain(V.plainText(s))),
+    ["Ses passages réussissent, mais rien n'arrive depuis 19 jours", "Rien de reçu depuis 31 heures", "Rien de reçu depuis 1 jour", "GitHub ne la lance plus : elle doit passer au moins tous les 8 jours", "Relancer à 9 h 30"]);
+  const saver = (status) => row("backup_supabase", "socle", status, { data_last_seen: null, max_age_hours: null });
+  check("copie : ce que la sauvegarde automatique ne protège plus", [[], [fine], [fine, saver("ok")], [saver("paused")], [saver("failing")]].map((rows) => plain(V.backupNote(rows))),
+    [null, "La sauvegarde automatique ne tourne pas : seule cette copie protège tes saisies.", null, "La sauvegarde automatique est en pause : seule cette copie protège tes saisies.", "La sauvegarde automatique est à l'arrêt : seule cette copie protège tes saisies."]);
   const facts = (r) => plain(V.factsOf(r, noon, V.boardModel(all, noon)).map((f) => [f.label, f.value]));
   check("fiche : les données clés ne répètent pas sa ligne d'état", [facts(down), facts(calm), facts(control)],
     [[["Échecs d'affilée", "3"]], [["Dernières données", "le 8 août"]], [["Dernier relevé", "aujourd'hui à 10 h 30"]]]);

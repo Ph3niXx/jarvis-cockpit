@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Anime / Cinema / Series RSS + Jikan upcoming -> Supabase.
+Anime / Cinema / Series RSS + AniList upcoming -> Supabase.
 
 Fetches:
 - 11 FR+EN news feeds (AlloCiné, Première, Écran Large, Anime News Network,
   MyAnimeList, Deadline, Variety, Hollywood Reporter, IndieWire)
-- Jikan API /seasons/upcoming for real upcoming anime (title + studio +
-  air date + synopsis + MAL url)
+- AniList, the most awaited announced anime (title + studio + air date +
+  synopsis + url)
 
 Auto-categorises articles into released / upcoming / industry via
 source + title regex. Upserts into anime_articles: an article is written
@@ -52,9 +52,16 @@ RSS_FEEDS = [
     ("IndieWire",            "https://www.indiewire.com/feed/",                 "industry"),
 ]
 
-# Jikan API (MyAnimeList, no auth required, 3 req/s limit)
-JIKAN_UPCOMING_URL = "https://api.jikan.moe/v4/seasons/upcoming"
-JIKAN_UPCOMING_LIMIT = 25  # 25 most anticipated upcoming anime
+# AniList, et non plus Jikan (MyAnimeList), que les machines de GitHub ne joignent
+# plus depuis juillet 2026 : le suivi de la Médiathèque passe déjà par lui.
+ANILIST_URL = "https://graphql.anilist.co"
+ANILIST_PAUSES = (5, 15)
+UPCOMING_LIMIT = 25  # les plus attendues
+ANILIST_QUERY = """query ($n: Int) { Page(perPage: $n) {
+  media(type: ANIME, status: NOT_YET_RELEASED, sort: POPULARITY_DESC, isAdult: false) {
+    siteUrl format title { romaji english } startDate { year month day }
+    description(asHtml: false) studios(isMain: true) { nodes { name } }
+  } } }"""
 SYNOPSIS_MAX = 320
 
 MAX_ARTICLES_PER_FEED = 12
@@ -190,61 +197,56 @@ def fetch_rss(source, url, default_cat):
 
 
 # ---------------------------------------------------------------------------
-# Jikan API — upcoming anime
+# AniList — upcoming anime
 # ---------------------------------------------------------------------------
 
-JIKAN_PAUSES = (5, 15)   # deux nouveaux essais : Jikan rend souvent 429, 500 ou 504
-
-
-def ask_jikan():
-    for pause in (*JIKAN_PAUSES, None):
+def ask_anilist():
+    for pause in (*ANILIST_PAUSES, None):
         try:
-            resp = requests.get(
-                JIKAN_UPCOMING_URL,
-                params={"page": 1, "limit": JIKAN_UPCOMING_LIMIT},
-                timeout=REQUEST_TIMEOUT,
-                headers={"User-Agent": USER_AGENT},
-            )
+            resp = requests.post(ANILIST_URL, json={"query": ANILIST_QUERY, "variables": {"n": UPCOMING_LIMIT}},
+                                 timeout=REQUEST_TIMEOUT, headers={"User-Agent": USER_AGENT})
             resp.raise_for_status()
-            return resp.json()
+            return resp.json()["data"]["Page"]["media"]
         except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            if pause is None or (status and status != 429 and status < 500):
+            # AniList répond parfois 403 quelques minutes (cf. anime_tracker_sync).
+            if pause is None or status in (400, 404):
                 raise
             print(f"{reason(exc)}, nouvel essai dans {pause} s...", end=" ", flush=True)
             time.sleep(pause)
 
 
-def fetch_jikan_upcoming():
-    """Rend (œuvres annoncées, motif de l'échec ou None)."""
-    print(f"  [upcoming] Jikan API /seasons/upcoming...", end=" ", flush=True)
+def fetch_upcoming():
+    """Les œuvres annoncées les plus attendues. Rend (lignes, motif de l'échec ou None)."""
+    print("  [upcoming] AniList...", end=" ", flush=True)
     try:
-        payload = ask_jikan()
+        media = ask_anilist()
     except Exception as exc:
-        print(f"FAIL ({exc})")
+        print(f"FAIL ({reason(exc)})")
         return [], reason(exc)
 
-    # Par adresse : Jikan rend parfois deux fois la même œuvre, et la base refuse
-    # tout un envoi qui met à jour deux fois la même ligne.
+    # Par adresse : la base refuse tout un envoi qui met à jour deux fois la même ligne.
     out = {}
-    for a in payload.get("data", [])[:JIKAN_UPCOMING_LIMIT]:
-        mal_url = a.get("url") or ""
-        title = (a.get("title_english") or a.get("title") or "").strip()
-        if not mal_url or not title:
+    for m in media:
+        names = m.get("title") or {}
+        url, title = m.get("siteUrl") or "", (names.get("english") or names.get("romaji") or "").strip()
+        if not url or not title:
             continue
-        studios = ", ".join(s.get("name", "") for s in (a.get("studios") or []) if s.get("name")) or "Studio inconnu"
-        synopsis = (a.get("synopsis") or "").replace("[Written by MAL Rewrite]", "").strip()
+        studios = ", ".join(s["name"] for s in (m.get("studios") or {}).get("nodes") or [] if s.get("name")) or "Studio inconnu"
+        synopsis = re.sub(r"\(Source:[^)]*\)", "", strip_html(m.get("description") or "")).strip()
         if len(synopsis) > SYNOPSIS_MAX:   # à un mot entier, et le texte le dit
             synopsis = re.sub(r"[\s,;:.]*\S*$", "", synopsis[:SYNOPSIS_MAX]) + "…"
-        atype = a.get("type") or "Anime"
-        out[mal_url] = {
-            "source": "MyAnimeList",
-            "title": f"[{atype}] {title}"[:500],
-            "url": mal_url,
+        due = m.get("startDate") or {}
+        kind = {"TV_SHORT": "TV"}.get(m.get("format"), m.get("format")) or "Anime"
+        out[url] = {
+            "source": "AniList",
+            "title": f"[{kind}] {title}"[:500],
+            "url": url,
             "summary": " · ".join(filter(None, [f"Studio : {studios}", synopsis])),
-            # Vide pour une œuvre annoncée sans date : l'heure de la collecte
-            # passerait pour celle de sa sortie.
-            "date_published": (a.get("aired") or {}).get("from"),
+            # Vide pour une œuvre annoncée sans date. Sinon le mois seul s'écrit au
+            # 1er, l'année seule au 1er janvier : l'onglet les relit ainsi.
+            "date_published": (f"{due['year']:04}-{due.get('month') or 1:02}-{due.get('day') or 1:02}T00:00:00+00:00"
+                               if due.get("year") else None),
             "category": "upcoming",
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
         }
@@ -297,7 +299,7 @@ def main():
         supabase_url = env_required("SUPABASE_URL")
         supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_SERVICE_KEY")
 
-    print(f"Anime sync starting ({len(RSS_FEEDS)} RSS feeds + Jikan upcoming)")
+    print(f"Anime sync starting ({len(RSS_FEEDS)} RSS feeds + AniList upcoming)")
     print(f"  dry_run={dry_run}")
 
     t0 = time.time()
@@ -305,7 +307,7 @@ def main():
     for source, url, default_cat in RSS_FEEDS:
         articles.extend(fetch_rss(source, url, default_cat))
         time.sleep(0.2)
-    announced, jikan_down = fetch_jikan_upcoming()
+    announced, anilist_down = fetch_upcoming()
     all_rows = articles + announced
 
     print(f"\nFetched {len(all_rows)} items in {time.time() - t0:.1f}s")
@@ -325,12 +327,12 @@ def main():
     saved = (upsert_batch(articles, supabase_url, supabase_key, "ignore")
              + upsert_batch(announced, supabase_url, supabase_key, "merge"))
     print(f"  -> {saved}/{len(all_rows)} rows posted (known articles skipped, known announcements updated)")
-    if jikan_down:
+    if anilist_down:
         try:
-            seen = HEALTH.last_seen(supabase_url, supabase_key, "MyAnimeList", category="eq.upcoming")
+            seen = HEALTH.last_seen(supabase_url, supabase_key, "AniList", category="eq.upcoming")
         except Exception:  # noqa: BLE001 (simple précision)
             seen = None
-        print(f"::warning::Annonces MyAnimeList (Jikan) : {jikan_down}, dernières reçues le {seen or 'jour inconnu'}. "
+        print(f"::warning::Annonces AniList : {anilist_down}, dernières reçues le {seen or 'jour inconnu'}. "
               "L'agenda « Prochaines sorties » reste figé à ce jour.")
     return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 

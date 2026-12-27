@@ -348,7 +348,7 @@ pipelines:
     status: active
 
   - id: anime_sync
-    name: "Veille anime / ciné / séries (+ Jikan)"
+    name: "Veille anime / ciné / séries (+ AniList)"
     cron: "0 7 * * *"
     human_time: "Quotidien 07:00 UTC"
     workflow_file: ".github/workflows/anime-sync.yml"
@@ -357,24 +357,24 @@ pipelines:
       panels: [anime]
       table: anime_articles
       date_column: fetch_date
-      # Les œuvres annoncées de MyAnimeList sont redatées à chaque passage : sans
+      # Les œuvres annoncées (AniList) sont redatées à chaque passage : sans
       # filtre, elles masqueraient des flux d'actualité muets.
-      filter: "source=neq.MyAnimeList"
+      filter: "source=neq.AniList"
       max_age_hours: 30
       remediation: |-
-        Une source ne répond plus, ou MyAnimeList limite les appels.
+        Une source ne répond plus, ou AniList limite les appels.
         1. Ouvrir le dernier passage : son journal dit lequel des deux.
         2. Une limite se lève toute seule : attendre le passage suivant.
         3. Une source : corriger son adresse dans pipelines/anime_sync.py.
     script: "pipelines/anime_sync.py"
-    input_api: "RSS (AlloCiné, Première, ANN, Deadline, Variety…) + Jikan API v4 (MyAnimeList)"
+    input_api: "RSS (AlloCiné, Première, ANN, Deadline, Variety…) + AniList GraphQL (œuvres annoncées)"
     output_tables:
       - anime_articles
     read_tables: []
     avg_duration_s: 60
     budget_usd: 0
     status: active
-    notes: "Une source qui échoue ou reste muette 14 jours donne un avertissement ; le passage n'est rouge que si aucune ne répond ou si la base refuse (pipelines/feed_health.py, partagé par les collectes sport, gaming, anime et actualités). Jikan a trois essais. Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
+    notes: "Une source qui échoue ou reste muette 14 jours donne un avertissement ; le passage n'est rouge que si aucune ne répond ou si la base refuse (pipelines/feed_health.py, partagé par les collectes sport, gaming, anime et actualités). Les annonces viennent d'AniList (trois essais) depuis le 2026-12-27 : les machines de GitHub ne joignaient plus Jikan (Errno 101) et l'agenda était figé depuis le 10 juillet. Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
 
   - id: anime_tracker_sync
     name: "Médiathèque anime (tracker AniList)"

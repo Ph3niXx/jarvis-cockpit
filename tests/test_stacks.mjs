@@ -69,9 +69,11 @@ vm.runInContext(panel.slice(from, to) + "\nthis.S = { read, rowsOf, newsOf, days
 const { read, rowsOf, newsOf, daysOf, failingOf, conclusionOf } = screen.S;
 
 const plain = (text) => text.replace(/[\u00a0\u202f]/g, " ");
-const ago = (days) => new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+// Des jours de Paris et des erreurs comptées à part des refus, comme get_gemini_usage_stats.
+const paris = (t) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris" }).format(new Date(t));
+const ago = (days) => new Date(Date.parse(paris(Date.now())) - days * 86400000).toISOString().slice(0, 10);
 const base = (mb) => ({ db_size_bytes: mb * 1024 * 1024, top_tables: [], generated_at: new Date().toISOString() });
-const calls = (today, refused = 0) => ({ series: [{ date: ago(0), calls: today, errors: refused, rate_limits: refused }], today_calls: today, today_rate_limits: refused, total_calls: today, total_tokens: 0, total_rate_limits: refused });
+const calls = (today, refused = 0) => ({ series: [{ date: ago(0), calls: today, errors: 0, rate_limits: refused }], today_calls: today, today_rate_limits: refused, total_calls: today, total_tokens: 0, total_rate_limits: refused });
 const noted = (days, peak, hit = false) => [["rate_limit_hit", String(hit)], ["peak_rpm", String(peak)], ["peak_rpm_limit", "10"], ["model_limited", "Modèle"], ["observed_at", ago(days)]].map(([k, value]) => ({ key: "stacks.gemini_" + k, value }));
 // Une ligne par service mesuré : [nom, voyant, part en %], son rappel, et la
 // phrase sous le titre.
@@ -98,7 +100,12 @@ check("base à 96 % : voyant rouge et phrase", [look(base(480), calls(6)).news, 
 check("ambre à 75 %, rien juste en dessous", [look(base(375), calls(6)).rows[0][1], look(base(374), calls(6)).rows[0][1]], ["warn", "éteint"]);
 check("un seuil franchi passe avant un relevé illisible", look(base(480), null).news, "Supabase est à 96 % de sa limite");
 check("deux seuils franchis : les deux sont dits", look(base(480), calls(750)).news, "Supabase est à 96 % de sa limite, Gemini est à 75 % de sa limite du jour");
-check("un refus du jour met Gemini en tête", [look(base(480), calls(12, 3)).news.split(",")[0], look(base(480), calls(12, 3)).rows[0]], ["Gemini a refusé 3 appels aujourd'hui", ["Gemini", "bad", 100]]);
+check("un quota épuisé met Gemini en tête", [look(base(480), calls(12, 7)).news.split(",")[0], look(base(480), calls(12, 7)).rows[0]], ["Gemini a refusé 7 appels aujourd'hui", ["Gemini", "bad", 100]]);
+// Un refus isolé est la limite par minute : la collecte a recommencé et tout est passé.
+const one = look(base(140), calls(12, 1));
+check("un refus parmi des réussites : ambre, sans « limite atteinte »", [one.news, one.rows[1]], ["Gemini a refusé 1 appel sur 12 aujourd'hui", ["Gemini", "warn", 1]]);
+const old = look(base(140), { ...calls(12, 8), last_rate_limit_at: new Date(Date.now() - 86400000).toISOString() });
+check("un refus d'avant la remise à zéro ne compte plus, mais se rappelle", [old.rows[1], old.more], [["Gemini", "éteint", 1], "8 refus avant la remise à zéro de 9 h"]);
 
 check("plafond noté du jour : il commande la case", look(base(140), calls(6), noted(0, 9.5)).rows[0], ["Gemini", "bad", 95]);
 check("une limite atteinte aujourd'hui se dit", look(base(140), calls(6), noted(0, 10, true)).news, "Gemini a atteint son plafond par minute aujourd'hui");
@@ -129,7 +136,7 @@ check("un refus compte comme un échec", daysOf({ series: [{ date: ago(0), calls
 check("aucun appel", title([]), "Aucun appel à Gemini en 30 jours");
 check("aucun échec", title([{ date: ago(0), calls: 5 }]), "Gemini : aucun échec en 30 jours");
 check("les échecs l'emportent, et le quota est mis hors de cause", title([{ date: ago(1), calls: 8, errors: 6 }, { date: ago(0), calls: 8, errors: 7 }]), "13 appels Gemini sur 16 en échec en 30 jours, aucun refus de quota");
-check("des refus dans le mois sont comptés", title([{ date: ago(1), calls: 8, errors: 6, rate_limits: 2 }, { date: ago(0), calls: 8, errors: 7 }]), "13 appels Gemini sur 16 en échec en 30 jours, 2 refus de quota");
+check("des refus dans le mois sont comptés", title([{ date: ago(1), calls: 8, errors: 6, rate_limits: 2 }, { date: ago(0), calls: 8, errors: 7 }]), "15 appels Gemini sur 16 en échec en 30 jours, 2 refus de quota");
 check("les appels ont cessé : le titre est daté", title([{ date: ago(12), calls: 8, errors: 7 }]).replace(/le \d.+?,/, "le JOUR,"), "7 appels Gemini sur 8 ont échoué le JOUR, aucun appel depuis");
 const failing = { series: [{ date: ago(0), calls: 8, errors: 7, rate_limits: 0 }], today_calls: 8, today_rate_limits: 0 };
 check("aucun quota proche, mais des appels qui échouent : la phrase garde la nouvelle", look(base(140), failing).news, "7 appels Gemini sur 8 échouent");
@@ -138,6 +145,17 @@ check("les appels ont cessé : la phrase donne le dernier jour", look(base(140),
 check("des appels refusés ne sont pas comptés deux fois", look(base(140), calls(8, 8)).news, "Gemini a refusé 8 appels aujourd'hui");
 check("un échec isolé aujourd'hui", title([{ date: ago(1), calls: 8 }, { date: ago(0), calls: 8, errors: 1 }]), "1 appel Gemini sur 8 a échoué aujourd'hui");
 check("des échecs passés", title([{ date: ago(4), calls: 8, errors: 2 }, { date: ago(0), calls: 8 }]), "Gemini : 2 appels en échec en 30 jours");
+
+// ── à 0 h 30 à Paris, la base a déjà changé de jour ──
+{
+  const night = Date.parse("2026-12-26T23:30:00Z");
+  class Clock extends Date { constructor(...a) { super(...(a.length ? a : [night])); } static now() { return night; } }
+  const box = { window: {}, fmt: fmtAt(Clock), Date: Clock };
+  vm.createContext(box);
+  vm.runInContext(panel.slice(from, to) + "\nthis.S = { daysOf };", box);
+  const last = box.S.daysOf({ series: [{ date: "2026-12-27", calls: 8, errors: 7 }] })[29];
+  check("la barre du jour est celle de Paris", [last.date, last.failed], ["2026-12-27", 7]);
+}
 
 console.log();
 if (failures) { console.log(`${failures} echec(s)`); process.exit(1); }
