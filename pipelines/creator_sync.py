@@ -49,7 +49,7 @@ NETWORKS = ("tiktok", "youtube", "instagram")
 SCHEDULE_TZ = ZoneInfo("America/New_York")   # créneaux du dépôt youtuber (publish/schedule.json)
 PARIS = ZoneInfo("Europe/Paris")              # un relevé d'abonnés par jour de Paris
 FREE_INSIGHTS_DAYS = 31                       # « Free-plan Insights are limited to the last 31 days »
-READINGS_LOOKBACK_DAYS = 40                   # au-delà, Buffer gratuit ne relit plus un post : inutile de le redemander (3 000 appels par 30 jours)
+READINGS_LOOKBACK_DAYS = 40                   # au-delà, Buffer ne relit presque plus un post (YouTube une fois encore, un mois après) : 3 000 appels par 30 jours
 EPISODE_IN_URL = re.compile(r"/onceuponanerd/(\d{3}-[a-z0-9-]+)\.mp4")
 YOUTUBE_ID = re.compile(r"(?:shorts/|[?&]v=|youtu\.be/)([\w-]{11})")
 PUBLIC_WINDOW_DAYS = 14                       # compteurs publics : les posts des deux dernières semaines

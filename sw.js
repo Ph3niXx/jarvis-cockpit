@@ -3,7 +3,7 @@
 // (Supabase, TMDB, AniList) : toujours demandées au réseau.
 // CACHE, STATIC et LIBS sont écrits par scripts/sync-sw.mjs, jamais à la main :
 // le nom du cache suit le contenu des fichiers.
-const CACHE = "cockpit-78a38dca";
+const CACHE = "cockpit-60404842";
 
 // Code JSX déjà compilé sur cet appareil (cockpit/lib/jsx-loader.js), retrouvé
 // par l'empreinte du source : il survit aux changements de version.
@@ -56,11 +56,11 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/boot-mediatheque.js?v=ca0f7dd4",
   "/jarvis-cockpit/cockpit/lib/bootstrap.js?v=0a805efc",
   "/jarvis-cockpit/cockpit/lib/brief-view.js?v=8601784e",
-  "/jarvis-cockpit/cockpit/lib/creator-view.js?v=dae8ca47",
-  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=8e617c96",
+  "/jarvis-cockpit/cockpit/lib/creator-view.js?v=c2fb840b",
+  "/jarvis-cockpit/cockpit/lib/data-loader.js?v=780837fe",
   "/jarvis-cockpit/cockpit/lib/dialog.js?v=cd14935b",
   "/jarvis-cockpit/cockpit/lib/games-view.js?v=1d01b3d8",
-  "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=7ccee1a9",
+  "/jarvis-cockpit/cockpit/lib/jobs-view.js?v=b85d574a",
   "/jarvis-cockpit/cockpit/lib/jsx-loader.js?v=17947087",
   "/jarvis-cockpit/cockpit/lib/jsx-worker.js?v=f9e11e54",
   "/jarvis-cockpit/cockpit/lib/mediatheque-view.js?v=1a01e46d",
@@ -77,14 +77,14 @@ const STATIC = [
   "/jarvis-cockpit/cockpit/lib/wiki-tooltip.js?v=326b1529",
   "/jarvis-cockpit/cockpit/nav.js?v=343279ec",
   "/jarvis-cockpit/cockpit/panel-atlas.jsx?v=75541614",
-  "/jarvis-cockpit/cockpit/panel-creator.jsx?v=c9c36a57",
+  "/jarvis-cockpit/cockpit/panel-creator.jsx?v=1e5a9333",
   "/jarvis-cockpit/cockpit/panel-evening.jsx?v=4bd140ed",
   "/jarvis-cockpit/cockpit/panel-forme.jsx?v=b82d64b6",
   "/jarvis-cockpit/cockpit/panel-gaming.jsx?v=e04d7541",
   "/jarvis-cockpit/cockpit/panel-history.jsx?v=875af44c",
   "/jarvis-cockpit/cockpit/panel-ideas.jsx?v=b932d807",
   "/jarvis-cockpit/cockpit/panel-jarvis-lab.jsx?v=57e3e720",
-  "/jarvis-cockpit/cockpit/panel-jobs-radar.jsx?v=a8e5649d",
+  "/jarvis-cockpit/cockpit/panel-jobs-radar.jsx?v=b69b2557",
   "/jarvis-cockpit/cockpit/panel-mediatheque.jsx?v=e054917c",
   "/jarvis-cockpit/cockpit/panel-profile.jsx?v=52dc3fac",
   "/jarvis-cockpit/cockpit/panel-radar.jsx?v=1bd7d91c",

@@ -283,9 +283,9 @@
   function curves(eps, sel) {
     const out = [];
     for (const ep of eps) {
-      const parts = netsOf(sel).map(n => slot(ep, n.id))
-        .filter(sl => sl && sl.sent_at && ((sl.readings && sl.readings.length) || (sl.live && sl.live.length)))
-        .map(sl => ({ sent: ts(sl.sent_at), p: points(sl) }));
+      const slots = netsOf(sel).map(n => slot(ep, n.id));
+      const parts = slots.filter(sl => sl && sl.sent_at && ((sl.readings && sl.readings.length) || (sl.live && sl.live.length)))
+        .map(sl => ({ sl, sent: ts(sl.sent_at), p: points(sl) }));
       if (!parts.length) continue;
       const maxAge = Math.max(...parts.map(x => (x.p[x.p.length - 1][0] - x.sent) / DAY));
       if (!(maxAge > 0)) continue;
@@ -294,7 +294,11 @@
       const from = first > LATE ? first : 0, pts = from && from < maxAge ? [[from, at(from)]] : [];
       for (let j = 0; j < maxAge; j += 0.25) if (!from || j > from) pts.push([j, at(j)]);
       pts.push([maxAge, at(maxAge)]);
-      out.push({ ep, pts, maxAge, pub: pubTime(ep) });
+      // `nets` : ce que standing() compare, réseau par réseau. `missing` : ceux où
+      // l'épisode a un post qui n'a pas encore de chiffres.
+      const nets = netsOf(sel).map((n, i) => ({ net: n.id, part: parts.find(x => x.sl === slots[i]) }));
+      out.push({ ep, pts, maxAge, pub: pubTime(ep), missing: nets.filter((x, i) => !x.part && slots[i]).map(x => x.net),
+                 nets: nets.filter(x => x.part).map(({ net, part: { sent, p } }) => ({ net, sent, p })) });
     }
     return out;
   }
@@ -375,15 +379,28 @@
   // norme (null sous trois épisodes). L'âge est celui de son dernier relevé, plafonné
   // par opts.maxAge, jamais avant son premier ; sans maxAge, la norme est celle de la
   // fenêtre que le graphique choisirait. opts.target comme pour startBand().
+  // Les réseaux ne se relèvent pas à la même heure : chaque épisode n'est compté que sur
+  // les réseaux relevés de la cible, et jusqu'à l'âge du dernier relevé de chacun. Sans
+  // cela le dernier, qui en a un ou deux, passait pour le moins vu de tous chaque soir.
   // `span` : les jours que ces épisodes ont tous, null si la norme les prend tous.
-  // → { ep, age (jours), value, rank, of, median, n, span } ou null sans courbe.
+  // `missing` : les réseaux de la cible encore sans chiffres, comptés pour personne.
+  // → { ep, age (jours), value, rank, of, median, n, span, missing } ou null sans courbe.
   function standing(cs, opts) {
     const o = opts || {}, c = curveOf(cs, o.target);
     if (!c) return null;
-    const age = Math.max(c.pts[0][0], Math.min(c.maxAge, o.maxAge == null ? Infinity : o.maxAge)), r = rankAt(cs, c.ep, age);
+    const age = Math.max(c.pts[0][0], Math.min(c.maxAge, o.maxAge == null ? Infinity : o.maxAge));
+    const at = x => {
+      const whole = valueAt(x, age);
+      if (whole == null || !c.nets || !x.nets) return whole;
+      return c.nets.reduce((sum, mine) => {
+        const its = x.nets.find(y => y.net === mine.net), seen = (mine.p[mine.p.length - 1][0] - mine.sent) / DAY;
+        return its ? sum + interpAt(its.p, its.sent + Math.min(age, seen) * DAY) : sum;
+      }, 0);
+    };
+    const value = at(c), all = cs.map(at).filter(v => v != null);
     const span = o.maxAge == null ? startWindow(c.maxAge) : o.maxAge, norm = startGroup(cs, { target: c, maxAge: span });
-    const prev = norm.map(x => valueAt(x, age)).filter(v => v != null);
-    return { ep: c.ep, age, value: Math.round(r.value), rank: r.rank, of: r.of, median: prev.length >= 3 ? Math.round(median(prev)) : null,
+    const prev = norm.map(at).filter(v => v != null);
+    return { ep: c.ep, age, value: Math.round(value), rank: 1 + all.filter(v => v > value + 1e-9).length, of: all.length, missing: c.missing || [], median: prev.length >= 3 ? Math.round(median(prev)) : null,
              n: prev.length, span: norm.every(x => x.maxAge >= span - 1e-9) ? span : null };
   }
   // Un épisode sorti depuis le dernier relevé n'a pas encore de courbe : celui qu'on
@@ -463,7 +480,8 @@
     return list;
   }
 
-  // Abonnés : dernier relevé du réseau et écart avec celui d'il y a une semaine.
+  // Abonnés : dernier relevé du réseau et écart avec celui d'il y a une semaine, ou le
+  // précédent si les pages sont restées illisibles ; `span`, les jours entre les deux.
   function audience(rows, network) {
     const a = (rows || []).filter(r => r.network === network && num(r.followers) != null)
       .sort((x, y) => String(x.day).localeCompare(String(y.day)));
@@ -471,7 +489,8 @@
     const now = a[a.length - 1];
     const weekAgo = [...a].reverse().find(r => ts(r.day) <= ts(now.day) - 6.5 * DAY);
     return { followers: num(now.followers), likes: num(now.likes), day: now.day,
-             change: weekAgo ? num(now.followers) - num(weekAgo.followers) : null };
+             change: weekAgo ? num(now.followers) - num(weekAgo.followers) : null,
+             span: weekAgo ? Math.round((ts(now.day) - ts(weekAgo.day)) / DAY) : null };
   }
   // Fraîcheur : dernier passage du pipeline, dernier relevé Buffer.
   function freshness(raw) {
@@ -1285,12 +1304,12 @@
     const nets = [...NETWORKS.map(n => ({ id: n.id, label: n.label })), { id: "all", label: "Tous" }];
     const state = table(
       ["Réseau", "Posts en ligne", "Vues", "Gain 24 h", "J'aime", "Commentaires", "Partages", "Enregistrements",
-       "Engagement", "Regardé", "Abonnés (écart 7 j)"],
+       "Engagement", "Regardé", "Abonnés (écart)"],
       nets.map(o => {
         const a = agg(eps, o.id), aud = o.id === "all" ? null : audience(raw && raw.audience, o.id);
         return [o.label, `${n0(a.live)} sur ${n0(a.planned)}`, n0(a.views), n0(gain24(eps, o.id)),
                 ...INTERACTIONS.map(k => n0(total(eps, o.id, k))), pc(a.eng), pc(a.watched),
-                aud ? `${n0(aud.followers)}${aud.change != null ? ` (${aud.change > 0 ? "+" : ""}${n0(aud.change)})` : ""}` : "–"];
+                aud ? `${n0(aud.followers)}${aud.change != null ? ` (${aud.change > 0 ? "+" : ""}${n0(aud.change)} en ${aud.span} j)` : ""}` : "–"];
       }));
 
     const live = eps.filter(isLive);
@@ -1348,7 +1367,7 @@
       "- Engagement = (j'aime + commentaires + partages + enregistrements) / vues. Regardé = durée moyenne de visionnage / durée de la vidéo, pondérée par les vues (TikTok et Instagram seulement).",
       "- J+1, J+3, J+7 = vues cumulées tous réseaux, chaque post compté depuis sa propre mise en ligne. « – » = pas encore de donnée, âge pas encore atteint, ou premier relevé arrivé trop tard pour cet âge.",
       `- Verdict à J+1, post par post, sur les vues interpolées 24 h après la mise en ligne : « poussé » au-delà de ${nf.format(PUSH_AT.tiktok)} vues sur TikTok, ${nf.format(PUSH_AT.youtube)} sur YouTube et ${nf.format(PUSH_AT.instagram)} sur Instagram (le réseau a élargi la diffusion après son public test) ; « non diffusé » sous ${pf0.format(FLOOR)} de la médiane des ${ROLLING} derniers posts diffusés du réseau, ou à 0 vue ; « test initial » entre les deux. « Décolle » : le 2e jour ajoute au moins ${pf0.format(TAKEOFF.tiktok)} des vues de J+1 sur TikTok, ${pf0.format(TAKEOFF.youtube)} sur YouTube et ${pf0.format(TAKEOFF.instagram)} sur Instagram, et au moins la moitié du seuil « poussé ».`,
-      "- Au bout d'une quarantaine de jours, Buffer ne relit plus un post : il garde ses derniers chiffres.",
+      "- Au bout d'une quarantaine de jours, un post n'est plus relu : il garde ses derniers chiffres.",
       `- Dates en heure locale (${tz}).`,
       "",
       `## État au ${when(now)}`,

@@ -127,7 +127,8 @@ check("a republier : horizon de 60 jours, reglable",
       [V.toRepublish(gone, Date.parse("2027-01-05T00:00:00Z")).length,
        V.toRepublish(gone, Date.parse("2027-01-05T00:00:00Z"), { horizon: 90 }).length], [0, 1]);
 check("abonnes : dernier releve et ecart sur 7 jours", V.audience(raw.audience, "tiktok"),
-      { followers: 25, likes: null, day: "2026-10-09", change: 15 });
+      { followers: 25, likes: null, day: "2026-10-09", change: 15, span: 7 });
+check("abonnes : apres un trou de releves, l'ecart dit ses jours", (a => [a.change, a.span])(V.audience([["2026-12-15", 100], ["2026-12-22", 114], ["2026-12-26", 122]].map(([day, followers]) => ({ day, network: "youtube", followers })), "youtube")), [22, 11]);
 check("fraicheur : dernier releve Buffer", V.freshness(raw).metricsAt, "2026-10-09T20:00:00.000Z");
 check("dernier releve d'un reseau", ["tiktok", "instagram", undefined].map(n => V.latestReading(eps, n)), [Date.parse("2026-10-09T20:00:00Z"), null, Date.parse("2026-10-09T20:00:00Z")]);
 // Buffer accepte un brouillon sans date : il ne programme rien et ne fait rien tomber.
@@ -479,7 +480,7 @@ check("plafond : sans fenetre, toute la courbe ; sans courbe, zero",
       [V.startCap(normal.slice(0, 3)).cap, V.startCap([], 7)], [600, { cap: 0, max: 0, over: [] }]);
 check("rang a un age donne", [V.rankAt(cs12, newest.ep, 1), V.rankAt(cs12, "011-ep", 1).rank, V.rankAt(cs12, newest.ep, 3)],
       [{ rank: 9, of: 12, value: 350 }, 1, null]);
-const place = (cs, opts) => { const s = V.standing(cs, opts); return s && { ...s, ep: V.label(s.ep) }; };
+const place = (cs, opts) => { const s = V.standing(cs, opts); if (!s) return s; const { missing, ...rest } = s; return { ...rest, ep: V.label(s.ep) }; };
 check("depart du dernier episode : vues, rang et mediane des precedents au meme age",
       [place(cs12), place(cs12, { maxAge: 1 })],
       [{ ep: "#12", age: 2, value: 700, rank: 9, of: 12, median: 1200, n: 11, span: 2 },
@@ -498,6 +499,31 @@ check("depart du dernier episode : vues, rang et mediane des precedents au meme 
         (s => [s.median, s.n, s.span])(place(all.slice(4), { maxAge: 30 })), [1003, 4, null]);
 }
 check("depart : pas de mediane sous trois precedents, rien sans courbe", [place(cs12.slice(0, 2)).median, place([])], [null, null]);
+{
+  // Vingt episodes identiques, un par jour, releves aux vraies heures : le dernier n'a
+  // d'abord que TikTok et YouTube, puis un Instagram en retard. A egalite, il est premier
+  // ex aequo et « dans la mediane », a toute heure.
+  const H = 3600e3, D = 24 * H, at0 = Date.UTC(2026, 11, 26), iso = t => new Date(t).toISOString();
+  const NETS = { tiktok: [17.5, 500, 11.1], youtube: [19, 700, 0.8], instagram: [23.5, 600, 10.6] }, CRON = [4.3, 6.7, 11.4, 15.6, 17.9, 19.4, 21.7, 23.9];
+  const seen = now => {
+    const raw = { episodes: [], posts: [], readings: [], live: [], audience: [] };
+    for (let k = 0; k < 20; k++) {
+      const slug = `${String(k + 1).padStart(3, "0")}-ep`, d = at0 - (19 - k) * D;
+      raw.episodes.push({ slug, number: k + 1, title: slug });
+      for (const [network, [hour, top, first]] of Object.entries(NETS)) {
+        const sent = d + hour * H, post_id = network + k, out = sent <= now, views = t => Math.round(top * (1 - Math.exp(-(t - sent) / H / 8)));
+        raw.posts.push({ post_id, episode: slug, network, status: out ? "sent" : "scheduled", due_at: iso(sent), sent_at: out ? iso(sent) : null, updated_at: iso(now) });
+        if (network !== "instagram") for (let j = 0; j < 14; j++) for (const h of CRON) { const t = d + j * D + h * H; if (t > sent && t <= now) raw.live.push({ post_id, read_at: iso(t), views: views(t), likes: 0 }); }
+        for (let t = sent + first * H; t <= now; t += D) raw.readings.push({ post_id, read_at: iso(t), views: views(t), reactions: 0 });
+      }
+    }
+    return V.standing(V.curves(V.build(raw), "all"));
+  };
+  const all = [20, 22, 31, 36, 40, 41.7].map(h => seen(at0 + h * H));
+  check("a egalite, le dernier episode n'est jamais dit sous la mediane faute de releves",
+        all.map(s => [V.standingText(s, s.age).includes("dans la médiane"), s.of]), all.map(() => [true, 20]));
+  check("les reseaux sans chiffres sont nommes, puis plus", all.map(s => s.missing.join()), ["instagram", "instagram", "instagram", "", "", ""]);
+}
 check("fenetre par defaut selon l'age du dernier episode", [0.99, 2, 3.5, 12, 80].map(a => V.startWindow(a)), [2, 2, 7, 30, 30]);
 
 // ── Franchises ────────────────────────────────────────────────

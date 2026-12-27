@@ -23,15 +23,20 @@
   // Ce que cet écran a le droit d'écrire sur une offre ; le reste appartient
   // au radar.
   const WRITABLE = ["status", "user_notes", "user_verdict", "user_verdict_reason", "user_verdict_at", "closed_at", "applied_at", "last_followup_at", "followup_count"];
-  async function writeJobs(ids, patch) {
+  // `only` : une condition sur l'état en base. L'onglet a pu être ouvert avant une
+  // candidature notée sur un autre appareil : un lot ne la range pas avec le reste.
+  // Rend les offres vraiment écrites.
+  async function writeJobs(ids, patch, only) {
     const safe = Object.fromEntries(Object.entries(patch).filter(([key]) => WRITABLE.includes(key)));
     const list = ids.map(encodeURIComponent);
-    await window.sb.write("PATCH", "jobs?id=" + (list.length === 1 ? "eq." + list[0] : `in.(${list.join(",")})`) + "&select=id", safe);
+    const rows = await window.sb.write("PATCH", "jobs?id=" + (list.length === 1 ? "eq." + list[0] : `in.(${list.join(",")})`) + (only ? "&" + only : "") + "&select=id", safe);
+    const wrote = only ? ids.filter((id) => rows.some((r) => String(r.id) === String(id))) : ids;
     // Le chargeur garde les offres lues : sans cet oubli, une offre écartée
     // reviendrait en rouvrant l'onglet.
     if (window.cockpitDataLoader) window.cockpitDataLoader.invalidateCache("jobs_");
-    window.JOBS_DATA.offers = V.applyPatchList(window.JOBS_DATA.offers, ids.map((id) => ({ id, patch })));
+    window.JOBS_DATA.offers = V.applyPatchList(window.JOBS_DATA.offers, wrote.map((id) => ({ id, patch })));
     draw();
+    return wrote;
   }
   // L'écran montre les offres lues (window.JOBS_DATA) et, posés dessus, les gestes en
   // route vers la base (`sending`) : une relecture finie avant eux ne les défait pas,
@@ -709,11 +714,13 @@
     // s'afficher, sa fenêtre l'attend. Après un échec, le texte saisi revient, et
     // l'offre aussi, sauf si on est déjà passé à autre chose : un message propose
     // alors de la revoir.
-    const run = async (targets, patch, { done, gesture, emit, from, draft, first }) => {
+    const run = async (targets, patch, { done, gesture, emit, from, draft, first, only }) => {
       const [o] = targets, mine = (turn.current += 1);
-      const before = targets.map((x) => ({ id: x.id, patch: V.inversePatch(x, patch) }));
+      let before = targets.map((x) => ({ id: x.id, patch: V.inversePatch(x, patch) }));
       try {
-        await (first ? writeJobs : patchJobs)(targets.map((x) => x.id), patch);
+        const ids = targets.map((x) => x.id);
+        if (first) { const wrote = await writeJobs(ids, patch, only); before = before.filter((x) => wrote.includes(x.id)); }
+        else await patchJobs(ids, patch);
       } catch {
         if (first) { say("Écriture impossible, rien n'a changé.", { bad: true, over: true }); return; }
         if (drafts[draft] !== undefined) setDrafts((all) => ({ ...all, [draft]: drafts[draft] }));
@@ -725,10 +732,15 @@
         return;
       }
       recount();
-      if (first) first();
+      if (first) {
+        first();
+        // Laissées de côté par la base : on relit où elles en sont.
+        const left = targets.filter((x) => !before.some((b) => b.id === x.id)).map((x) => x.id);
+        if (left.length) window.cockpitDataLoader.fetchJobsByIds(left).then(() => draw(), () => {});
+      }
       if (draft) window.UI.drafts.keep("jobs." + draft, null);
-      emit();
-      say(done, { o: from && o, act: { label: "Annuler", onClick: undo(before, gesture, from) }, ms: from ? 6000 : 8000 });
+      emit(before.length);
+      say(typeof done === "function" ? done(before.length) : done, { o: from && o, act: { label: "Annuler", onClick: undo(before, gesture, from) }, ms: from ? 6000 : 8000 });
     };
     // Les offres d'un lot n'avaient pas toutes le même état : une requête par état,
     // et chacune peut échouer sans les autres. Ce qui n'est pas passé reste comme
@@ -815,8 +827,11 @@
       const n = list.length, gesture = late ? "bulk_dismiss" : "bulk_ghosted";
       return run(list, late ? V.patchDismiss() : V.patchGhosted(), {
         first: () => { setBatch(null); if (late && n === z.late.length) { setReview(false); setPick(null); } },
-        done: late ? `${fmt.plural(n, "offre écartée", "offres écartées")} sans avis.` : `${fmt.plural(n, "candidature classée", "candidatures classées")} sans réponse.`,
-        gesture, emit: () => track("jobs_action", { action: gesture, job_id: "", value: String(n) }),
+        // Une candidature notée entre-temps sur un autre appareil garde son état.
+        only: late ? "status=not.in.(applied,interview,rejected,ghosted)" : "status=eq.applied",
+        done: (did) => (late ? `${fmt.plural(did, "offre écartée", "offres écartées")} sans avis.` : `${fmt.plural(did, "candidature classée", "candidatures classées")} sans réponse.`)
+          + (did < n ? ` ${n - did > 1 ? `${n - did} ont changé` : "Une a changé"} depuis, laissée${n - did > 1 ? "s" : ""} telle${n - did > 1 ? "s" : ""} quelle${n - did > 1 ? "s" : ""}.` : ""),
+        gesture, emit: (did) => track("jobs_action", { action: gesture, job_id: "", value: String(did) }),
       });
     };
 

@@ -21,7 +21,7 @@ const iso = (t) => new Date(t).toISOString();
 // `run` : l'heure de départ d'un passage, celle qu'il écrit partout ; `posts`, `live` et
 // `followers` : quand il écrit chaque table (jamais, si aucune page publique ne répond).
 // `readAt` : quand la page a lu ses tables. `skew` : l'avance de l'horloge de l'appareil.
-function stage(pass, { sick = () => false, readAt = BEFORE, skew = 0 } = {}) {
+function stage(pass, { sick = () => false, readAt = BEFORE, skew = 0, call } = {}) {
   let now = T0;
   const timers = [], loads = [], asked = [];
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [now + skew])); } static now() { return now + skew; } }
@@ -34,7 +34,7 @@ function stage(pass, { sick = () => false, readAt = BEFORE, skew = 0 } = {}) {
   const window = {
     SUPABASE_URL: "https://base.test", CREATOR_DATA: tables(readAt),
     sb: {
-      fetch: async () => ({ ok: true, json: async () => ({ dispatched_at: iso(now) }) }),
+      fetch: call || (async () => ({ ok: true, json: async () => ({ dispatched_at: iso(now) }) })),
       query: async (table, qs) => { asked.push(qs); if (sick(now)) throw new Error("503"); return tables(now)[table === "creator_posts" ? "posts" : "live"]; },
     },
     cockpitDataLoader: {
@@ -43,8 +43,8 @@ function stage(pass, { sick = () => false, readAt = BEFORE, skew = 0 } = {}) {
     },
   };
   const store = {}, localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
-  const tab = new Function("window", "localStorage", "track", "V", "Date", "setTimeout", src.slice(from, to) + "\nreturn { bus, crRunRefresh, crOnOpen };")(
-    window, localStorage, () => {}, V, Clock, (fn, ms) => { timers.push({ at: now + ms, fn }); });
+  const tab = new Function("window", "localStorage", "track", "V", "Date", "setTimeout", "clearTimeout", src.slice(from, to) + "\nreturn { bus, crRunRefresh, crOnOpen, lastLaunch };")(
+    window, localStorage, () => {}, V, Clock, (fn, ms) => { timers.push({ at: now + ms, fn }); }, (id) => {});
   return { ...tab, until, loads, asked };
 }
 // Un passage parti `start` s après T0 : Buffer en `buffer` s, puis 28 pages publiques de
@@ -90,6 +90,38 @@ check("clic : rien que des lectures d'une ligne, une vingtaine au plus", [all.ev
   const at = [];
   for (const readAt of [BEFORE, T0]) { const tab = stage({ run: T0 - 60 * MIN, posts: T0 - 59 * MIN, live: Infinity, followers: Infinity }, { readAt }); tab.crOnOpen(); await tab.until(T0 + 5 * MIN); at.push(tab.loads.map((l) => (l.at - T0) / S)); }
   check("une heure après un passage sans compteur public : rechargé sans attendre, ou pas du tout si la page a déjà ses posts", at, [[0], []]);
+}
+
+{
+  const calls = [], tab = stage(passOf(40, 6, 0.7), { call: () => { calls.push(1); return new Promise(() => {}); } });
+  tab.crRunRefresh();
+  await tab.until(T0 + 31 * S);
+  const { phase, text } = tab.bus.state.refresh;
+  tab.crRunRefresh();
+  await tab.until(T0 + 32 * S);
+  check("une fonction muette : dit au bout de 30 s, et un nouveau clic repart", [phase, text, calls.length], ["error", "Le relevé n'a pas pu partir\u00a0: pas de réponse en 30 s. Réessaie.", 2]);
+}
+{
+  const said = [];
+  console.warn = () => {};
+  for (const [status, error] of [[502, "github 401"], [502, "github 503"], [403, "authentification requise"], [500, "secret absent"], [0]]) {
+    const tab = stage(passOf(40, 6, 0.7), { call: async () => { if (!status) throw new TypeError("Failed to fetch"); return { ok: false, status, json: async () => ({ error }) }; } });
+    tab.crRunRefresh();
+    await tab.until(T0 + 5 * S);
+    said.push([/: (.*?)[.,]/.exec(tab.bus.state.refresh.text)[1], tab.lastLaunch() > 0]);
+  }
+  check("un refus dit le sien, et ne compte pas pour un lancement", said,
+    ["GitHub refuse le jeton de relance", "GitHub ne répond pas", "ta session a expiré", "la demande a été refusée", "pas de réseau"].map((x) => [x, false]));
+}
+{
+  const tab = stage(passOf(8 * 60, 6, 0.7));
+  tab.crRunRefresh();
+  await tab.until(T0 + 7 * MIN);
+  const before = tab.bus.state.refresh.phase;
+  await tab.until(T0 + 12 * MIN);
+  tab.crOnOpen();
+  await tab.until(T0 + 13 * MIN);
+  check("un relevé arrivé après l'attente efface la ligne rouge", [before, tab.bus.state.refresh.phase, tab.loads.at(-1)?.fresh], ["error", "idle", "posts live followers"]);
 }
 
 console.log(failed ? `\n${failed} échec(s)` : "\nTous les tests passent");

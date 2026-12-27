@@ -223,9 +223,6 @@
     if (d === 1) return "hier";
     return `il\u00a0y\u00a0a\u00a0${d}\u00a0j`;
   }
-  function daysSince(iso, nowMs) {
-    return Math.max(0, Math.floor((nowMs - tsOf(iso)) / DAY));
-  }
   // « envoyée hier » : en jours de calendrier, pas en tranches de 24 heures. Sans
   // date d'envoi, le jour où le radar a vu l'offre la situe encore.
   const agoWord = (iso, nowMs) => dayWord(Math.max(0, calendarDaysSince(iso, nowMs) || 0));
@@ -500,9 +497,10 @@
   function familyOf(o) {
     return o ? roleFamily(o.role_category, o.title) : null;
   }
-  // Clé de filtre et de répartition : une offre non classée compte en « Autre ».
+  // Clé de filtre et de répartition : sans rôle donné par le radar, l'intitulé décide ;
+  // une offre qu'il ne situe pas compte en « Autre ».
   function familyKey(o) {
-    return familyOf(o) || "autre";
+    return familyOf(o) || roleFromTitle(o && o.title) || "autre";
   }
   function roleLabel(id) {
     const f = ROLE_FAMILIES.find((x) => x.id === id);
@@ -861,7 +859,7 @@
   function activityAgeDays(o, nowMs) {
     const ref = o && (o.last_followup_at || o.applied_at);
     if (!ref || !Number.isFinite(Date.parse(ref))) return null;
-    return daysSince(ref, nowMs);
+    return Math.max(0, calendarDaysSince(ref, nowMs));
   }
   // Relance proposée entre J+7 et J+21 seulement, deux fois au plus. Avant,
   // c'est trop tôt ; après, « Classer sans réponse » dit mieux la réalité.

@@ -1363,7 +1363,7 @@
     } else push("Plafond", plafond);
     push("Pénalités", first(rubric.penalties, rubric.penalty, rubric.penalites));
     push("Veto", rubric.veto);
-    push("Note", rubric.note);
+    push("Note", first(rubric.note, rubric.status_reason));
 
     if (out.length) return out;
 
