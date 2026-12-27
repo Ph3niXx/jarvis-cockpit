@@ -81,8 +81,8 @@
 pipelines:
   - id: daily_digest
     name: "Veille IA quotidienne (Gemini)"
-    cron: "23 3 * * *"
-    human_time: "Tous les jours 03:23 UTC"
+    cron: "7 0 * * *"
+    human_time: "Tous les jours 00:07 UTC"
     workflow_file: ".github/workflows/daily_digest.yml"
     health:
       domain: veille_ia
@@ -121,10 +121,10 @@ pipelines:
     budget_usd: 0
     status: active
     notes: >-
-      Cron unique tous les jours à 03:23 UTC depuis le 2026-11-24 (avant : 06:00).
-      Minute non ronde en pleine nuit, parce que GitHub retarde d'abord les crons
-      du début d'heure : `0 6 * * *` partait entre 06:37 et 07:24 UTC mi-août, à
-      14:06 UTC en médiane en novembre (7 à 9 h de retard). veille_picks démarre à
+      Cron unique tous les jours à 00:07 UTC depuis le 2026-12-27 (03:23 depuis le
+      2026-11-24, 06:00 avant). Une minute non ronde ne suffit pas : à 03:23, départ
+      vers 10:40 UTC (7 h de retard, du 24 au 26 décembre), quand les créneaux
+      voisins de minuit n'en avaient que 2 à 5. veille_picks démarre à
       la fin de ce workflow (workflow_run). L'entrée manuelle `recount_weeks` (un
       nombre) ne fait que recompter les signaux des semaines d'avant, sans collecte
       ni Gemini. Ordre des 10 étapes : ping Supabase, collecte RSS,

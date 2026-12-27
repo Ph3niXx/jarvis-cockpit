@@ -90,7 +90,7 @@ Les fonctions de lecture sont testées sous node par [tests/test_signals_ideas_t
 La première apparition d'un terme vient de sa fiche du wiki. Sans fiche, seule la plus ancienne semaine chargée est connue : le terme n'est jamais dit nouveau.
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)), après l'enregistrement des articles : `refresh_week_signals()` recompte la semaine en cours depuis `articles` et la réécrit en entier. Un terme vaut le nombre d'articles de la semaine qui le citent en mot entier, casse et accents ignorés. Le dictionnaire `CONCEPT_KEYWORDS` fait correspondre 75 mots-clés à 61 termes.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)), après l'enregistrement des articles : `refresh_week_signals()` recompte la semaine en cours depuis `articles` et la réécrit en entier. Un terme vaut le nombre d'articles de la semaine qui le citent en mot entier, casse et accents ignorés. Le dictionnaire `CONCEPT_KEYWORDS` fait correspondre 75 mots-clés à 61 termes.
 - Les semaines comptées avant cette règle gardent leurs chiffres, plus généreux : le comptage cherchait des morceaux de mots.
 
 ## Appels externes

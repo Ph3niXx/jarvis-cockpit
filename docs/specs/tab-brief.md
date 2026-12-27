@@ -109,7 +109,7 @@ Seuls les statuts `failing` et `stale` comptent : `degraded` (échec, données e
 
 ## Back : pipelines qui alimentent
 
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : `articles`, puis compteurs de `signal_tracking`, puis `generate_brief()` (Gemini Flash-Lite) vers `daily_briefs`. Trois nouvelles tentatives sur 429 et 5xx ; un brief en échec n'est pas enregistré.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : `articles`, puis compteurs de `signal_tracking`, puis `generate_brief()` (Gemini Flash-Lite) vers `daily_briefs`. Trois nouvelles tentatives sur 429 et 5xx ; un brief en échec n'est pas enregistré.
 - **`veille_picks`** : la sélection, à la fin de chaque run du daily.
 - **Chaîne** : `creator-sync`. **Offres** : la routine distante Jobs Radar (lundi, mercredi, vendredi). **Sorties** : `anime_tracker_sync`, `tmdb_tracker_sync`, `igdb_tracker_sync`. **Miroir** : la routine du soir, vers 19 h UTC.
 

@@ -1,3 +1,6 @@
+-- JAMAIS APPLIQUÉE, ABANDONNÉE : la colonne n'existe pas en base (relevé du
+-- 2026-12-26) et aucun code ne la lit. Gardée pour mémoire, à ne pas exécuter.
+--
 -- Add source_type to wiki_concepts to distinguish auto-detected entries
 -- (from the daily pipeline) from user-authored personal notes.
 --

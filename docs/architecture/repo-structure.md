@@ -123,7 +123,7 @@ D'autres, `001` à `008`, sont dans `jarvis/migrations/`.
 
 | Fichier | Rôle |
 |---|---|
-| `daily_digest.yml` | Cron quotidien 03:23 UTC (`main.py`) |
+| `daily_digest.yml` | Cron quotidien 00:07 UTC (`main.py`) |
 | `veille-picks.yml` | Sélection de la veille, lancée par la fin de `daily_digest.yml` (workflow_run) |
 | `strava-sync.yml`, `withings-sync.yml`, `steam-sync.yml` | API perso (Strava en lancement manuel seulement) |
 | `sport-sync.yml`, `gaming-sync.yml`, `anime-sync.yml`, `news-sync.yml` | Crons RSS satellites |

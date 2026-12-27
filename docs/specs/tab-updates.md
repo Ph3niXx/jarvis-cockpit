@@ -81,7 +81,7 @@ L'onglet est un `Split` : la liste sur la tôle, la fiche à côté dès 800 px 
 L'onglet n'écrit rien en base.
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : 43 flux RSS, quatre articles au plus par flux, parus depuis moins d'une semaine : un billet daté à minuit, ou mis en ligne en retard, n'est plus perdu. La synthèse, elle, ne lit que les 36 dernières heures et ce qui vient d'arriver. La rubrique vient du flux déclaré, pas du texte. Les articles sont enregistrés avant tout appel à Gemini.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : 43 flux RSS, quatre articles au plus par flux, parus depuis moins d'une semaine : un billet daté à minuit, ou mis en ligne en retard, n'est plus perdu. La synthèse, elle, ne lit que les 36 dernières heures et ce qui vient d'arriver. La rubrique vient du flux déclaré, pas du texte. Les articles sont enregistrés avant tout appel à Gemini.
 - **`veille_picks`** ([veille-picks.yml](../../.github/workflows/veille-picks.yml)) : la sélection, à la fin de chaque run du daily.
 
 ## Appels externes
