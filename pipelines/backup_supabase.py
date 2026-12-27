@@ -169,7 +169,13 @@ EXCLUDED = {
     "jarvis_status_snapshot": "état machine éphémère de l'assistant retiré",
     "gemini_api_calls": "journal technique des appels Gemini, sans valeur après coup",
     "pipeline_health": "recalculée à chaque contrôle quotidien",
-    "rte_articles": "résultats de recherche web qu'aucun écran ne lit",
+    "rte_articles": "résultats de recherche web qu'aucun écran n'a jamais lus",
+    "creator_readings_removed": "relevés répétés, retirés de la chaîne : le premier et le "
+                                "dernier de chaque palier sont sauvegardés",
+    "anime_model_articles": "corpus public de modèles d'images, vide",
+    "anime_model_sources": "réglages d'une veille jamais branchée, invisibles du cockpit "
+                           "(la copie de Santé doit lire les mêmes tables)",
+    "anime_model_terms": "réglages d'une veille jamais branchée, comme anime_model_sources",
     "articles": "corpus RSS public",
     "sport_articles": "corpus RSS public",
     "gaming_articles": "corpus RSS public",

@@ -3,7 +3,7 @@
 Anime / Cinema / Series RSS + AniList upcoming -> Supabase.
 
 Fetches:
-- 11 FR+EN news feeds (AlloCiné, Première, Écran Large, Anime News Network,
+- 10 FR+EN news feeds (AlloCiné, Écran Large, Anime News Network,
   MyAnimeList, Deadline, Variety, Hollywood Reporter, IndieWire)
 - AniList, the most awaited announced anime (title + studio + air date +
   synopsis + url)
@@ -38,7 +38,6 @@ RSS_FEEDS = [
     ("AlloCiné News",        "https://www.allocine.fr/rss/news.xml",           "released"),
     ("AlloCiné Cinéma",      "https://www.allocine.fr/rss/news-cine.xml",      "released"),
     ("AlloCiné Séries",      "https://www.allocine.fr/rss/news-series.xml",    "released"),
-    ("Première",             "https://www.premiere.fr/rss.xml",                "released"),
     ("Écran Large",          "https://www.ecranlarge.com/feed",                "released"),
 
     # EN — anime
@@ -334,6 +333,7 @@ def main():
             seen = None
         print(f"::warning::Annonces AniList : {anilist_down}, dernières reçues le {seen or 'jour inconnu'}. "
               "L'agenda « Prochaines sorties » reste figé à ce jour.")
+    HEALTH.purge(supabase_url, supabase_key)
     return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 
 

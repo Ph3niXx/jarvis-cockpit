@@ -445,6 +445,18 @@ def sb_upsert(url, key, table, rows):
     return len(rows)
 
 
+def compact_readings(url, key):
+    """Retire les relevés du milieu d'un palier (sql/042) : la courbe de l'onglet ne bouge pas.
+    Un refus n'est qu'un avertissement, tout est déjà écrit."""
+    try:
+        resp = requests.post(f"{url}/rest/v1/rpc/compact_creator_readings", headers=sb_headers(key), json={}, timeout=60)
+        resp.raise_for_status()
+        print(f"[relevés] {resp.json()} répétition(s) retirée(s)")
+    except (requests.RequestException, ValueError) as err:
+        status = getattr(getattr(err, "response", None), "status_code", None)
+        print(f"::warning title=Relevés::répétitions non retirées ({f'HTTP {status}' if status else type(err).__name__})")
+
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -514,6 +526,7 @@ def sync(dry_run=False, full=False):
             print(f"[dry-run] public {mapping.get(row['post_id'], '?')} {row['post_id']} vues={row['views']} j'aime={row['likes']}")
         return
     sb_upsert(supabase_url, service_key, "creator_audience", audience)
+    compact_readings(supabase_url, service_key)
     print("DONE")
 
 

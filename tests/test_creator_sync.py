@@ -2,6 +2,8 @@
 """Garde-fous du sync Buffer de l'onglet Chaîne (ADR-54).
 Run: python tests/test_creator_sync.py
 """
+import io
+import contextlib
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -224,6 +226,24 @@ with patch.multiple(creator_sync, env_required=lambda name: name, sb_get_all=lam
         written.append(str(err))
 check("liste des chaines refusee : les compteurs publics sont deja ecrits, apres les lignes de Buffer",
       written, ["creator_episodes", "creator_posts", "creator_post_readings", "creator_public_readings", "refus"])
+
+# ── Les repetitions, retirees en fin de passage ──────────────────
+def compact(status):
+    out, asked = io.StringIO(), []
+
+    def post(url, **kw):
+        asked.append(url)
+        resp = creator_sync.requests.Response()
+        resp.status_code, resp._content = status, b"12"
+        return resp
+    with patch.object(creator_sync.requests, "post", post), contextlib.redirect_stdout(out):
+        creator_sync.compact_readings("https://base.test", "cle")
+    return asked[0].rsplit("/", 1)[-1], out.getvalue().strip()
+
+
+check("repetitions retirees, et comptees", compact(200), ("compact_creator_readings", "[relevés] 12 répétition(s) retirée(s)"))
+check("fonction absente : un avertissement, sans rougir", compact(404)[1],
+      "::warning title=Relevés::répétitions non retirées (HTTP 404)")
 
 if failures:
     print(f"\n{failures} echec(s)")

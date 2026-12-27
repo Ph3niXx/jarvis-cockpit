@@ -49,6 +49,7 @@ sys.modules["feedparser"].parse = lambda content: types.SimpleNamespace(
 class Reply:
     def __init__(self, status=200, body=None, content=b"plein"):
         self.status_code, self.body, self.content, self.text = status, body, content, ""
+        self.headers = {"Content-Range": "*/7"}
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -66,7 +67,10 @@ def ago(days):
     return (datetime.now(timezone.utc).date() - timedelta(days=days)).isoformat()
 
 
-def run(sync, feeds=None, post=201, seen=0, anilist=None):
+PURGED = []
+
+
+def run(sync, feeds=None, post=201, seen=0, anilist=None, purge=204):
     """Un passage. `feeds` : réponse par source ; `seen` : âge du dernier article en base."""
     names = ("Alpha", "Bêta")
     sync.RSS_FEEDS = [(n, f"https://{n}.test", "released") for n in names]
@@ -85,14 +89,18 @@ def run(sync, feeds=None, post=201, seen=0, anilist=None):
         asked.append(url)
         return anilist or Reply(body=page([{"siteUrl": "https://anilist.test/1", "title": {"romaji": "Une œuvre"}}]))
 
-    saved = requests.get, requests.post, sync.time.sleep
-    requests.get, requests.post, sync.time.sleep = get, send, pauses.append
+    def delete(url, **kw):
+        PURGED.append((url.rsplit("/", 1)[-1], kw["params"]))
+        return Reply(purge)
+
+    saved = requests.get, requests.post, requests.delete, sync.time.sleep
+    requests.get, requests.post, requests.delete, sync.time.sleep = get, send, delete, pauses.append
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
             code = sync.main()
     finally:
-        requests.get, requests.post, sync.time.sleep = saved
+        requests.get, requests.post, requests.delete, sync.time.sleep = saved
     said = [line for line in out.getvalue().splitlines() if line.startswith("::")]
     return code, said, [p for p in pauses if p > 1], sum("anilist" in u for u in asked)
 
@@ -100,6 +108,10 @@ def run(sync, feeds=None, post=201, seen=0, anilist=None):
 for sync in (anime_sync, gaming_sync, news_sync, sport_sync):
     name = sync.__name__
     check(f"{name} : tout va bien, rien à dire", run(sync)[:2], (0, []))
+    check(f"{name} : retire ce qui est reçu et publié il y a plus de six mois, jamais sans borne", PURGED[-1],
+          (sync.HEALTH.table, {"fetch_date": f"lt.{ago(180)}", "or": f"(date_published.is.null,date_published.lt.{ago(180)})"}))
+    code, said, *_ = run(sync, purge=500)
+    check(f"{name} : une purge refusée s'annonce, sans rougir", (code, len(said), "HTTP 500" in said[0]), (0, 1, True))
     code, said, *_ = run(sync, {"Alpha": Reply(403)})
     check(f"{name} : une source refusée s'annonce, sans rougir", (code, len(said), "Alpha : HTTP 403" in said[0]), (0, 1, True))
     code, said, *_ = run(sync, {"Alpha": Reply(404), "Bêta": Reply(content=b"vide")})

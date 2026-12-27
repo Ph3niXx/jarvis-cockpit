@@ -35,7 +35,7 @@ Composant partagé : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx),
 | `sport_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : environ trois jours |
 
 ## Back : pipelines qui alimentent
-- **Sport sync** ([pipelines/sport_sync.py](../../pipelines/sport_sync.py), cron `30 6 * * *` UTC, [sport-sync.yml](../../.github/workflows/sport-sync.yml)) : douze flux de L'Équipe, RMC Sport et Cyclism'Actu, quinze articles au plus par flux. La discipline vient du flux.
+- **Sport sync** ([pipelines/sport_sync.py](../../pipelines/sport_sync.py), cron `30 6 * * *` UTC, [sport-sync.yml](../../.github/workflows/sport-sync.yml)) : douze flux de L'Équipe, RMC Sport et Cyclism'Actu, quinze articles au plus par flux. La discipline vient du flux. Un article de plus de six mois est retiré.
 
 ## Appels externes
 Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé `read-articles`.
@@ -53,4 +53,5 @@ Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé 
 - [ ] Avec trois rédactions, un sujet a rarement plus de deux sources.
 
 ## Dernière MAJ
+2026-12-27 : les articles de plus de six mois sont purgés.
 2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs rédactions remplacent le bandeau, les cartes de tendances par discipline, les pastilles de couleur et les formats devinés (transfert, résultat, blessure). Détail commun dans [tab-updates.md](tab-updates.md).

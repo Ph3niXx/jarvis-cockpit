@@ -405,8 +405,7 @@ check("report_verdict imprime la cause", "Panne de collecte" in printed, True)
 src_main = inspect.getsource(main.main)
 check("la sauvegarde suit la collecte",
       src_main.index("fetch_recent_articles") < src_main.index("save_to_supabase"), True)
-for gemini_step in ("web_search_ai_news", "generate_brief", "search_rte_articles",
-                    "write_wiki_fiches"):
+for gemini_step in ("web_search_ai_news", "generate_brief", "write_wiki_fiches"):
     check(f"la sauvegarde precede {gemini_step}",
           src_main.index("save_to_supabase") < src_main.index(gemini_step), True)
 check("le verdict final vient apres le mail",

@@ -89,7 +89,7 @@
       "dom_id": "sport",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "gaming-news",
@@ -242,7 +242,7 @@
       "dom_id": "perf",
       "scope": "perso",
       "status": "documented",
-      "last_updated": "2026-12-23"
+      "last_updated": "2026-12-27"
     },
     {
       "slug": "music",

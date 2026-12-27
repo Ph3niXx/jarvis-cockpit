@@ -116,8 +116,8 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 
 - `loadPanel("mediatheque")` échoue si l'une des trois premières tables ne répond pas : une panne ne passe pas pour une bibliothèque vide. Nouvelles, vocabulaire et profil (la clé TMDB) sont facultatifs : l'onglet s'affiche sans eux, et ce qui manque est dit sous le titre (« Lecture incomplète »).
 - Les tableaux de `window.MEDIATHEQUE_DATA` sont ceux du cache : l'onglet les modifie en place, sinon un titre retiré réapparaît au retour.
-- Migrations : `sql/020`, `021`, `022`, `024`, `033`. `sql/039` (`start_date_precision`) est écrite, pas appliquée : les pipelines et l'écran s'en servent dès qu'elle existe.
-- `sql/041` crée `media_trailers` et `media_entries.trailers_checked_at` : à appliquer AVANT la mise en ligne. Sans elle, les pipelines sautent les bandes-annonces et l'onglet affiche « Lecture incomplète ».
+- Migrations : `sql/020`, `021`, `022`, `024`, `033`. `sql/039` (`start_date_precision`) est appliquée depuis le 2026-12-27 : la collecte suivante la remplit.
+- `sql/041` crée `media_trailers` et `media_entries.trailers_checked_at`.
 - Sur l'appareil : `mdt.tonightBudget` (temps disponible, daté du jour où la soirée commence), `mdt.section`, `mdt.watching` (dernier lien suivi, d'ici ou du Brief, jusqu'à la réponse à « Vu ? »), `mdt.watch.anilist.v1` et `mdt.watch.tmdb.v1` (liens), `mediatheque-focus` (posé par le Brief, lu une fois : la fiche à ouvrir en arrivant).
 
 ## Back : pipelines qui alimentent
@@ -161,7 +161,6 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 
 ## Limitations connues / TODO
 - [ ] **Pas de dates de parution française pour les mangas** : aucune source atteignable au 2026-08-21 (détail dans ADR-43). Le total affiché reste japonais.
-- [ ] **Précision des dates** : tant que `sql/039` n'est pas appliquée, un 1er du mois se lit comme un mois et un 1er janvier comme une année ; une date qui se précise ne refait pas paraître sa nouvelle.
 - [ ] **Numéro d'une saison** : si aucun titre officiel ne dit qu'il s'agit d'une seconde partie, elle prend le numéro suivant.
 - [ ] **Bandes-annonces d'animes** : AniList est tenu par des bénévoles, la vidéo peut y arriver après sa sortie, et une seule est gardée par saison. Un titre ajouté aujourd'hui montre les siennes au passage suivant.
 - [ ] **Épisode estimé** : sans date passée en base, la diffusion est supposée hebdomadaire ; un rythme irrégulier peut se tromper d'un jour ou deux.
@@ -173,6 +172,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-27 : `sql/039` appliquée, les dates approximatives s'affichent comme telles après la collecte suivante.
 2026-12-27 : une saison dont la première est seulement datée n'est plus « en diffusion ».
 2026-12-27 : un film en tournage n'est plus proposé comme sorti ; un épisode TMDB du jour est dit « aujourd'hui » ; les licences longues s'ouvrent ; une recherche remplacée ne fait plus attendre la suivante ; annuler un épisode garde la note.
 2026-12-27 : un mot su revient après deux soirées, et non après 48 heures.

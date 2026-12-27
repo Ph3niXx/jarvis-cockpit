@@ -99,7 +99,6 @@ def run(**over):
         "web_search_ai_news": step("web", ([{"query": "q", "result": "r"}], [])),
         "generate_brief": step("brief", "<div>brief</div>"),
         "save_brief": step("save_brief", True),
-        "search_rte_articles": step("rte", 3),
         "write_wiki_fiches": step("fiches", (["qlora"], [])),
         "send_notification_email": step("email", True),
         "last_article_dates": step("last_seen", {}),
@@ -110,7 +109,7 @@ def run(**over):
                     "save_to_supabase": "save", "update_wiki_mentions": "wiki",
                     "refresh_week_signals": "signals", "web_search_ai_news": "web",
                     "generate_brief": "brief", "save_brief": "save_brief",
-                    "search_rte_articles": "rte", "write_wiki_fiches": "fiches",
+                    "write_wiki_fiches": "fiches",
                     "send_notification_email": "email", "last_article_dates": "last_seen"}[key]
             fakes[key] = step(name, exc=value) if isinstance(value, Exception) else step(name, value)
     email_env = over.get("email_env", ("", "", ""))
@@ -147,7 +146,7 @@ check("la sauvegarde suit immediatement la collecte", order[:3], ["ping", "fetch
 check("aucune etape Gemini avant la sauvegarde",
       any(s in GEMINI_STEPS for s in order[:order.index("save")]), False)
 check("ordre complet (mail non configure => saute)", order,
-      ["ping", "fetch", "save", "wiki", "signals", "web", "brief", "save_brief", "rte",
+      ["ping", "fetch", "save", "wiki", "signals", "web", "brief", "save_brief",
        "fiches", "last_seen"])
 check("le saut du mail est dit", "Mail non configuré" in log, True)
 check("le verdict est imprime en dernier", log.rstrip().splitlines()[-1], "Verdict : vert.")
@@ -156,13 +155,13 @@ print("-- Gemini en panne : le run reste vert, rien de faux n'est ecrit")
 
 code, log, order, calls = run(
     web_search_ai_news=([], [("q1", "503 UNAVAILABLE : high demand"), ("q2", "réponse vide")]),
-    generate_brief=Boom(), search_rte_articles=Boom(), write_wiki_fiches=Boom())
-check("vert malgre quatre etapes Gemini en echec", code, 0)
+    generate_brief=Boom(), write_wiki_fiches=Boom())
+check("vert malgre trois etapes Gemini en echec", code, 0)
 check("le brief en echec n'est jamais enregistre", "save_brief" in order, False)
 check("le journal dit que le dernier brief valide reste affiche",
       "le dernier brief valide reste affiché" in log, True)
 check("les etapes degradees sont nommees dans le verdict",
-      all(s in log for s in ("Recherche web", "Brief du jour", "Articles RTE", "Fiches du wiki")), True)
+      all(s in log for s in ("Recherche web", "Brief du jour", "Fiches du wiki")), True)
 check("aucun « Erreur de generation » n'est produit", "Erreur de génération" in log, False)
 
 print("-- refus definitif de Gemini (version d'API, cle, modele) : rouge, sans rien empecher")
@@ -174,9 +173,9 @@ check("... et le brief est ecrit quand meme", "save_brief" in order, True)
 code, log, order, calls = run(web_search_ai_news=(
     [{"query": "q", "result": "r"}], [("q2", "400 INVALID_ARGUMENT : trop long")]))
 check("une seule recherche refusee => vert", code, 0)
-code, log, order, calls = run(search_rte_articles=Boom("403 PERMISSION_DENIED"))
-check("une etape refusee => rouge, nommee", (code, "Articles RTE" in log), (1, True))
-code, log, order, calls = run(search_rte_articles=Boom("503 UNAVAILABLE"))
+code, log, order, calls = run(write_wiki_fiches=Boom("403 PERMISSION_DENIED"))
+check("une etape refusee => rouge, nommee", (code, "Fiches du wiki" in log), (1, True))
+code, log, order, calls = run(write_wiki_fiches=Boom("503 UNAVAILABLE"))
 check("... mais un 503 reste un avertissement", code, 0)
 
 print("-- mail")

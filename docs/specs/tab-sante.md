@@ -115,7 +115,6 @@ Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des 
 - **Déconnexion sans réseau** : la session reste ouverte, et un message le dit.
 
 ## Limitations connues / TODO
-- [ ] **Migration `sql/040`** : tant qu'elle n'est pas appliquée, le statut `paused` n'arrive pas : une collecte en pause (Strava, la sauvegarde) sort du tableau au contrôle suivant, et la fiche de la sauvegarde avec elle ; la section de la copie, elle, dit que la sauvegarde ne tourne pas. Le statut `degraded`, lui, est déduit à la lecture.
 - [ ] **Anciens textes de réparation** : jusqu'au premier contrôle après la mise en ligne, le relevé garde les textes d'une seule phrase ; la fiche les lit, en moins bien rangés.
 - [ ] **Trois collectes sans mesure de fraîcheur** : le suivi des jeux (le cockpit écrit aussi dans ses tables), la sauvegarde et le contrôle. À cause du premier, un tableau sans panne ne s'intitule jamais « Tout fonctionne ».
 - [ ] **Fichier en clair** : la copie est à garder hors du dépôt, qui est public.
@@ -123,6 +122,7 @@ Tests : `node tests/test_sante_view.mjs` (états, bandeau, tableau, phrases des 
 - [ ] **Relancer depuis le cockpit** : la fiche ouvre la page GitHub du traitement ; elle ne le lance pas.
 
 ## Dernière MAJ
+2026-12-27 : `sql/040` appliquée, les collectes en pause reviennent au contrôle suivant.
 2026-12-27 : la section de la copie dit que la sauvegarde automatique ne tourne pas, même quand elle manque au relevé ; une table qui ne répond pas n'arrête plus la copie.
 2026-12-27 : le rappel de copie compte des jours du calendrier.
 2026-12-23 : **refonte (ADR-69).** Un tableau d'annonciateurs sur verre noir remplace les sections à déplier ; la fiche à côté réunit l'état, les dates, la réparation et les onglets touchés. Seules les pannes de moins d'une semaine s'allument. Ajoutés : l'état écrit sous le nombre de jours, la réparation en étapes avec leurs boutons, le mode d'emploi écrit dans la fiche sur PC ou ouvert dans Jarvis Lab, le retour à la fiche, la copie proposée dans la fiche de la sauvegarde et qui continue quand on change d'onglet, la date des cases éteintes sur ordinateur, la déconnexion. Changés : un passage en échec aux données fraîches n'est plus compté comme une panne, une collecte à jour ne montre plus que son nom, et un état non mesuré ne passe plus pour « Tout fonctionne ». Retirés : le compteur « mesurées sur total », le pli mémorisé des sections, les phrases d'effet par section.

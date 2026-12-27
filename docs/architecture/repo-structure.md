@@ -107,8 +107,10 @@ Les repères parmi les fichiers `005` à `040` :
 | `012_claude_ecosystem.sql` | Table `claude_ecosystem` (`history_notes`, en base, n'a pas de migration versionnée) |
 | `013_jobs_inherit_status.sql` | Trigger `jobs_inherit_user_status` |
 | `037` à `038` | Tables de la chaîne Once Upon a Nerd (`creator_*`) |
-| `039_media_date_precision.sql`, `040_pipeline_health_statuts.sql` | Colonne `media_entries.start_date_precision` (ADR-66) ; statuts `degraded` et `paused` de `pipeline_health` (ADR-68). Écrites le 2026-11-24, **non appliquées** au 2026-11-26 : le code tourne sans elles, en mode dégradé |
-| `041_media_trailers.sql` | Table `media_trailers`, colonne `media_entries.trailers_checked_at` (ADR-73). À appliquer avant la mise en ligne de l'onglet qui la lit |
+| `039_media_date_precision.sql`, `040_pipeline_health_statuts.sql` | Colonne `media_entries.start_date_precision` (ADR-66) ; statuts `degraded` et `paused` de `pipeline_health` (ADR-68). Appliquées le 2026-12-27 |
+| `041_media_trailers.sql` | Table `media_trailers`, colonne `media_entries.trailers_checked_at` (ADR-73). Appliquée |
+| `042_creator_readings_compact.sql` | Fonction `compact_creator_readings()` et copie des relevés retirés. Appliquée le 2026-12-27 |
+| `043_anime_models.sql` | Tables `anime_model_*`, en base depuis le 2026-12-04 sous le nom `039_anime_models` |
 
 D'autres, `001` à `008`, sont dans `jarvis/migrations/`.
 

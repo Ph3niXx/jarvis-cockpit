@@ -36,7 +36,6 @@ RSS_FEEDS = [
     ("ActuGaming",        "https://www.actugaming.net/feed/",              "releases"),
 
     # EN — news généralistes
-    ("IGN",               "https://feeds.ign.com/ign/games-all",           "releases"),
     ("Eurogamer",         "https://www.eurogamer.net/feed",                "releases"),
     ("PC Gamer",          "https://www.pcgamer.com/rss/",                  "releases"),
 
@@ -246,6 +245,7 @@ def main():
     print("\nUpserting to Supabase...")
     saved = upsert_batch(all_rows, supabase_url, supabase_key)
     print(f"  -> {saved}/{len(all_rows)} rows posted (duplicates silently skipped)")
+    HEALTH.purge(supabase_url, supabase_key)
     return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 
 

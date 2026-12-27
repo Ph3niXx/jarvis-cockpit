@@ -11,7 +11,7 @@ source_api:
   - name: "Flux RSS"
     detail: "43 flux en 10 rubriques : Claude, nouveautés, modèles, agents, recherche, outils, business, finance, régulation, énergie"
   - name: "Gemini"
-    detail: "Recherche sur le web, synthèse du jour, articles RTE, fiches du wiki"
+    detail: "Recherche sur le web, synthèse du jour, fiches du wiki"
 
 pipeline:
   id: daily_digest
@@ -25,7 +25,6 @@ pipeline:
     - "Recompte les signaux de la semaine en cours : combien d'articles citent chaque terme."
     - "Cherche sur le web, en cinq questions. Une réponse ratée n'entre pas dans la synthèse."
     - "Écrit la synthèse et ne l'enregistre que si elle est valide. Sinon, la précédente reste."
-    - "Cherche les articles RTE, du lundi au vendredi."
     - "Rédige trois fiches du wiki par jour, pour les concepts qui n'en ont pas."
     - "Si Gemini est saturé, réessaie après 5, 15 puis 45 secondes. Chaque appel est noté."
     - "Envoie un mail si l'envoi est réglé, puis rend son verdict : en échec si des articles manquent, si un flux est mort ou si une étape a raté."
@@ -43,9 +42,6 @@ tables:
   - name: signal_tracking
     write: true
     detail: "Une ligne par terme et par semaine, celle en cours réécrite à chaque passage"
-  - name: rte_articles
-    write: true
-    detail: "Trente jours d'articles RTE, qu'aucun onglet ne lit"
   - name: gemini_api_calls
     write: true
     detail: "Chaque appel à Gemini, compté dans Stacks et limites"

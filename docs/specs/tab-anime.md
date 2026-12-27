@@ -44,7 +44,7 @@ L'agenda (`Agenda`, `.vl-agenda`) suit « À lire d'abord » sur la fiche : sur 
 Les sorties n'ont pas de table à elles : ce sont les lignes d'AniList ou de TMDB dont le titre commence par un genre entre crochets (« [TV] »), date à venir ou inconnue. Un crochet ne suffit pas : une rédaction écrit aussi « [EXCLU] ».
 
 ## Back : pipelines qui alimentent
-- **Anime sync** ([pipelines/anime_sync.py](../../pipelines/anime_sync.py), cron `0 7 * * *` UTC, [anime-sync.yml](../../.github/workflows/anime-sync.yml)) : onze flux français et anglais, douze articles au plus par flux, et les 25 animés les plus attendus d'AniList. Un article s'écrit une fois ; une annonce est mise à jour à chaque passage (date, studio, synopsis). La rubrique est devinée par mots-clés, sinon celle du flux.
+- **Anime sync** ([pipelines/anime_sync.py](../../pipelines/anime_sync.py), cron `0 7 * * *` UTC, [anime-sync.yml](../../.github/workflows/anime-sync.yml)) : dix flux français et anglais, douze articles au plus par flux, et les 25 animés les plus attendus d'AniList. Un article s'écrit une fois ; une annonce est mise à jour à chaque passage (date, studio, synopsis). La rubrique est devinée par mots-clés, sinon celle du flux. Un article de plus de six mois est retiré. Première est parti le 2026-12-27 : il refuse les machines de GitHub (403).
 - **TMDB sync** ([pipelines/tmdb_sync.py](../../pipelines/tmdb_sync.py)) : écrit, jamais branché (pas de workflow). L'agenda accepterait ses films et ses séries.
 
 ## Appels externes
@@ -71,6 +71,7 @@ Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les artic
 - [ ] La collecte range par défaut dans `released` ce qu'elle ne reconnaît pas.
 
 ## Dernière MAJ
+2026-12-27 : Première retiré (403 depuis les machines de GitHub), articles de plus de six mois purgés.
 2026-12-27 : les prochaines sorties viennent d'AniList : MyAnimeList n'était plus joignable depuis juillet, l'agenda était figé.
 2026-12-27 : une sortie dont on ne connaît que l'année le dit et reste annoncée toute l'année ; des annonces figées depuis plus de trois jours donnent leur date.
 2026-12-27 : « critique » employé comme verbe ou adjectif ne range plus un article parmi les Critiques ; « bandes-annonces » au pluriel est reconnu.
