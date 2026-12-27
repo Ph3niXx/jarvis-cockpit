@@ -67,6 +67,10 @@ def p(aid, why="parce que", conf="high"):
     return {"id": aid, "why": why, "confidence": conf}
 
 
+many = [{**ARTICLES[0], "id": f"n{i:02}"} for i in range(60)]
+check("les 60 articles d'un jour chargé sont tous proposés",
+      [a["id"] for a in many if f"id={a['id']}\n" not in build_pick_prompt([], "", [], many)], [])
+
 # ── Le garde-fou central ────────────────────────────────────────
 check("id réel → gardé", [x["article_id"] for x in clean_picks([p("aaa")], ARTICLES)], ["aaa"])
 check("id inventé → jeté", clean_picks([p("zzz")], ARTICLES), [])

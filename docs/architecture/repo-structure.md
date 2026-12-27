@@ -74,7 +74,7 @@ Règles visuelles, pièces du kit et écrans : [design-system.md](design-system.
 | `veille_picks.py` | aucun : à la fin de chaque run de `daily_digest` (workflow_run) | `daily_picks`, règles de goût dans `user_profile` |
 | `pipeline_health.py` | 09:00 | `pipeline_health` |
 | `backup_supabase.py` | dimanche 04:00 | archive chiffrée en artefact de run (aucune table) |
-| `media_tracker_common.py`, `igdb_client.py`, `igdb_map.py`, `feed_health.py` | aucun | Modules partagés (transport Supabase, appels à Gemini notés en base, client et traduction IGDB, pannes des collectes RSS) |
+| `media_tracker_common.py`, `igdb_client.py`, `igdb_map.py`, `feed_health.py`, `token_store.py` | aucun | Modules partagés (transport Supabase, appels à Gemini notés en base, client et traduction IGDB, pannes des collectes RSS, jetons tournés) |
 | `tmdb_sync.py` | aucun workflow (dormant) | `anime_articles` |
 | `requirements-*.txt` | aucun | Dépendances isolées par pipeline |
 

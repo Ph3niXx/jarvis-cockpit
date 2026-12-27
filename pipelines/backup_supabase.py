@@ -161,7 +161,7 @@ TABLES = {
 }
 
 # Hors périmètre, chacune pour une raison écrite. tests/test_backup_supabase.py
-# exige que toute table orpheline du catalogue soit dans TABLES ou ici : une
+# exige que toute table du catalogue soit dans TABLES ou ici : une
 # table oubliée ne doit pas pouvoir passer pour une exclusion.
 EXCLUDED = {
     "memories_vectors": "index vectoriel de l'assistant retiré : dérivé de textes "
@@ -175,6 +175,8 @@ EXCLUDED = {
     "gaming_articles": "corpus RSS public",
     "anime_articles": "corpus RSS public",
     "news_articles": "corpus RSS public",
+    "media_trailers": "bandes-annonces relues d'AniList et de TMDB à chaque passage ; "
+                      "seul le « déjà vu » se perdrait",
     "steam_games_snapshot": "photo quotidienne de la bibliothèque Steam ; le temps de "
                             "jeu par jour est gardé dans gaming_stats_daily",
     "steam_game_details": "fiches du catalogue Steam, relues depuis l'API",

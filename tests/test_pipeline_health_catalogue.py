@@ -125,6 +125,10 @@ check("le vocabulaire japonais est mesure sans etre sanctionne",
       ("jp_words", None))
 check("igdb reste sans sonde, assume",
       by_id["igdb_tracker_sync"]["health"].get("table"), None)
+check("sans seuil de fraicheur, une brique lancee par GitHub alerte sur l'age de son run",
+      sorted(p["id"] for p in by_id.values() if p.get("status") == "active" and p.get("cron") and p.get("workflow_file")
+             and p["id"] != "pipeline_health" and not p.get("health", {}).get("max_age_hours")
+             and not p.get("health", {}).get("max_run_age_hours")), [])
 check("igdb alerte aussi l'onglet Gaming",
       sorted(by_id["igdb_tracker_sync"]["health"]["panels"]), ["brief", "gaming"])
 

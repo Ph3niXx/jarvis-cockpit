@@ -218,6 +218,7 @@ pipelines:
       # Mesurée mais pas sanctionnée : pas de pesée = pas de donnée, pas une panne.
       table: withings_measurements
       date_column: measure_date
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, l'autorisation a expiré.
         1. Suivre docs/withings-setup.md, cinq étapes, la première sur le PC.
@@ -453,8 +454,9 @@ pipelines:
       # Volontairement sans sonde de fraîcheur : depuis le 2026-08-14, le front
       # écrit lui aussi game_titles / game_releases / game_franchises (ADR-36)
       # et aucune colonne ne distingue le pipeline de l'utilisateur. Une sonde
-      # serait verte grâce aux écritures du front. L'onglet Santé écrit donc
-      # « inconnu » plutôt qu'un vert qui mentirait.
+      # serait verte grâce aux écritures du front : seul l'âge du dernier run
+      # alerte.
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, le secret de l'application Twitch a changé : IGDB s'en sert pour ouvrir sa base.
         1. Créer un secret sur dev.twitch.tv.
@@ -586,6 +588,7 @@ pipelines:
       # Pas de max_age_hours : le vocabulaire n'est alimenté qu'à l'ajout d'une
       # franchise. Ne rien écrire pendant des semaines est nominal. On mesure
       # pour pouvoir dire « Rien de nouveau depuis N jours », jamais pour sanctionner.
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, la clé Gemini n'est plus valable.
         1. Vérifier le secret GitHub GEMINI_API_KEY.
@@ -757,7 +760,7 @@ pipelines:
       domain: socle
       panels: []
       # Cron hebdomadaire (168 h) + 24 h de marge pour le retard de déclenchement
-      # GitHub, qui va couramment de 30 à 60 min. C'est le SEUL signal de cette
+      # GitHub, qui va couramment de 30 à 60 min (de 7 à 22 h pour la veille, mesuré du 2026-11-20 au 2026-12-26). C'est le SEUL signal de cette
       # brique : sans cette clé, un cron qui cesserait d'être déclenché la
       # laisserait verte indéfiniment (ADR-45).
       max_run_age_hours: 192

@@ -185,6 +185,8 @@ check("erreur réseau → None", tok, None)
 check("… avec un warning", "WARNING" in out, True)
 
 
+import token_store  # noqa: E402
+token_store.time = types.SimpleNamespace(sleep=lambda s: None)
 # ── Withings : écrire le token ne doit jamais échouer en silence ──
 _, err_save, out = run_with(
     withings_sync,
@@ -201,6 +203,63 @@ check("écriture refusée → exception (le token vient d'être consommé)",
       isinstance(err_save, RuntimeError), True)
 check("… avec le code HTTP", "500" in str(err_save), True)
 check("… et le remède", "withings_oauth_init.py" in str(err_save), True)
+
+# ── Une base absente une seconde ne coûte plus une autorisation à la main ──
+def save(module, *replies):
+    left = list(replies)
+    def post(*a, **k):
+        got = left.pop(0)
+        if isinstance(got, Exception):
+            raise got
+        return got
+    _, err, _ = run_with(module, lambda: module.save_refresh_token_to_supabase("https://x", "key", "tok"), post=post)
+    return type(err).__name__, len(replies) - len(left), str(err)
+
+for module in (withings_sync, strava_sync):
+    name = module.__name__
+    check(f"{name} : 503 puis coupure puis accepté → écrit en trois essais",
+          save(module, FakeResponse(503), requests.ConnectionError(), FakeResponse(201))[:2], ("NoneType", 3))
+    got = save(module, *[requests.Timeout()] * 4)
+    check(f"{name} : trois délais dépassés → une erreur qui dit quoi faire", (got[:2], "oauth_init.py" in got[2]), (("RuntimeError", 3), True))
+    check(f"{name} : un refus n'est pas rejoué", save(module, FakeResponse(401), FakeResponse(201))[:2], ("RuntimeError", 1))
+
+# ── Withings pagine : un historique tronqué sortait vert ──
+def pages(*bodies):
+    asked = []
+    def post(url, data, **k):
+        asked.append(data.get("offset"))
+        return FakeResponse(200, payload={"status": 0, "body": bodies[min(len(asked), len(bodies)) - 1]})
+    body, err, _ = run_with(withings_sync, lambda: withings_sync.fetch_measurements("tok", startdate=0, enddate=9), post=post)
+    return len(body["measuregrps"]) if body else None, type(err).__name__, asked
+
+page = lambda more=0, offset=None: {"measuregrps": [{}] * 100, "more": more, "offset": offset}
+check("trois pages, trois appels, tout est rendu", pages(page(1, 100), page(1, 200), page()), (300, "NoneType", [None, 100, 200]))
+check("une suite sans adresse lève", pages(page(1))[1], "RuntimeError")
+check("une suite qui n'avance pas aussi", pages(page(1, 100), page(1, 100))[1:], ("RuntimeError", [None, 100]))
+
+# ── Strava : au quota, ce sont les relectures qui sautent, pas les sorties neuves ──
+def strava(known, quota):
+    s, asked, wrote = strava_sync, [], {}
+    keep = {n: getattr(s, n) for n in ("env_required", "load_refresh_token_from_supabase", "refresh_access_token", "fetch_activity_list",
+                                       "fetch_activity_detail", "map_activity", "supabase_upsert", "known_activity_ids", "DELAY_BETWEEN_DETAIL_CALLS")}
+    def detail(_, ident):
+        asked.append(ident)
+        if len(asked) > quota:
+            raise requests.HTTPError("429", response=FakeResponse(429))
+        return {"id": ident}
+    s.env_required, s.load_refresh_token_from_supabase, s.refresh_access_token = lambda n: n, lambda *a: "t", lambda *a: ("a", "t")
+    s.fetch_activity_list, s.fetch_activity_detail = lambda *a: [{"id": i} for i in range(1, 6)], detail
+    s.map_activity, s.supabase_upsert = lambda d: d, lambda u, k, table, rows, *a: wrote.update({table: len(rows)})
+    s.known_activity_ids, s.DELAY_BETWEEN_DETAIL_CALLS = lambda *a: set(known), 0
+    try:
+        _, err, _ = run_with(s, s.sync)
+    finally:
+        for n, v in keep.items():
+            setattr(s, n, v)
+    return asked, wrote.get("strava_activities"), type(err).__name__
+
+check("les absentes d'abord ; quota sur des relectures : vert", strava({1, 2, 3}, 3), ([4, 5, 1, 2], 3, "NoneType"))
+check("quota sur des sorties neuves : ce qui est lu est écrit, puis rouge", strava({1}, 2), ([2, 3, 4], 2, "SystemExit"))
 
 # ── Refaire l'autorisation : la collecte lit la base avant le secret GitHub. Sans la
 # ligne qui efface l'ancien jeton, la relance échoue alors que le nouveau est bon.

@@ -188,7 +188,7 @@ def main():
         supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY", "")
     else:
         supabase_url = env_required("SUPABASE_URL")
-        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_KEY")
+        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_SERVICE_KEY")
 
     print(f"Sport sync starting ({len(RSS_FEEDS)} feeds)")
     print(f"  dry_run={dry_run}")
