@@ -69,10 +69,10 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -124,7 +124,7 @@ jobs:
 
       # SEUL le fichier chiffré part. Jamais le dossier backup/.
       - name: Publier l'archive chiffrée (14 jours)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: supabase-backup-chiffre-${{ github.run_number }}
           path: ${{ runner.temp }}/out/backup.tar.gz.enc

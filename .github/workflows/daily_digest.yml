@@ -29,10 +29,10 @@ jobs:
     # fetch réseau et appels d'API), tout en divisant par 24 le coût d'un blocage.
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
