@@ -60,11 +60,12 @@
     ANIME_DATA: { name: "Anime et séries", catLabel: "Rubrique", rows: "anime_articles", kinds: true, works: true, order: ["released", "upcoming", "industry"] },
     NEWS_DATA: { name: "Actualités", catLabel: "Zone", rows: "news_articles", showCat: false, order: ["france", "international", "paris"] },
   };
-  // Deux formats se lisent sûrement dans un titre ; « annonce », « test » ou
+  // « Critique » est aussi un verbe et un adjectif : le mot ne vaut qu'en tête, après une
+  // ponctuation ou un article. Deux formats se lisent sûrement dans un titre ; « annonce », « test » ou
   // « note » y disent trop de choses. La bande-annonce se cherche d'abord.
   const KINDS = [
-    { id: "trailer", one: "Bande-annonce", many: "Bandes-annonces", find: /\b(?:bande[- ]annonce|teasers?|trailer|promo video)\b/i },
-    { id: "review", one: "Critique", many: "Critiques", find: /(?<!year in )\breviews?(?=\s*[:(]|$)|\bcritique\b|\bpremiers avis\b|^test\b/i },
+    { id: "trailer", one: "Bande-annonce", many: "Bandes-annonces", find: /\b(?:bandes?[- ]annonces?|teasers?|trailers?|promo video)\b/i },
+    { id: "review", one: "Critique", many: "Critiques", find: /(?<!year in )\breviews?(?=\s*[:(]|$)|(?:^|[:,(|–-]\s*|\b(?:la|notre|ma|une)\s+)critique\b|\bcritique(?=\s*[:(])|\bpremiers avis\b|^test\b/i },
   ];
   // ── Du corpus chargé à ce qu'on affiche ───────────────────────────────
   // Beaucoup de flux français oublient l'espace devant « : », « ? » ou dans les
@@ -77,36 +78,41 @@
   // rédaction écrit aussi « [EXCLU] ».
   const RELEASE_KIND = { TV: "Série", MOVIE: "Film", OVA: "OVA", ONA: "ONA", SPECIAL: "Épisode spécial", "TV SPECIAL": "Épisode spécial", MUSIC: "Clip", PV: "Bande-annonce" };
   function toRelease(f, r) {
-    const named = /^(?:MyAnimeList|TMDB)$/.test(f.actor) && /^\[([^\]]+)\]\s*(.+)/.exec(f.title);
+    const named = /^(?:AniList|MyAnimeList|TMDB)$/.test(f.actor) && /^\[([^\]]+)\]\s*(.+)/.exec(f.title);
     if (!named) return null;
-    const { summary, date_published, date_fetched } = r || {}, mal = f.actor === "MyAnimeList";
+    const { summary, date_published, date_fetched, fetch_date } = r || {}, loose = f.actor !== "TMDB";
     // « Studio : X · Synopsis ». D'anciennes lignes y mettent aussi la date, en
     // anglais, et coupent le synopsis à 320 signes : sans point final, en plein mot.
     const m = /^(?:Studio|Producteur)\s*:\s*(.*?)(?:\s*\u2014\s*Diffusion[^·]*)?(?:\s*·\s*(.*))?$/s.exec(summary || ""), said = (m ? m[2] : summary) || "";
     const out = {
       id: f.id, url: f.url, site: f.actor, title: tidy(named[2]), kind: RELEASE_KIND[named[1].toUpperCase()] || "Anime",
-      studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
+      seen: loose ? Date.parse(fetch_date) || null : null, studio: m && !/inconnu/i.test(m[1]) ? tidy(m[1]) : null, text: tidy(/^.{319}[^.!?…]$/su.test(said) ? said.replace(/[\s,;:.]*\S*$/, "") + "…" : said),
     };
     // Sans date connue, elle ferme la marche ; d'anciennes lignes portent à la place
     // l'heure de leur collecte.
     const due = Date.parse(date_published);
-    if (!due || (mal && Math.abs(due - Date.parse(date_fetched)) < HOUR)) return { ...out, at: Infinity, until: Infinity, exact: false };
-    // MyAnimeList ne donne que le mois et l'écrit au 1er : on n'invente pas le
-    // jour, et l'œuvre reste annoncée jusqu'à la fin de ce mois.
-    const day = new Date(due), date = day.getUTCDate(), exact = !(mal && date === 1);
+    if (!due || (loose && Math.abs(due - Date.parse(date_fetched)) < HOUR)) return { ...out, at: Infinity, until: Infinity, exact: false };
+    // Quand AniList ne donne que le mois, la collecte l'écrit au 1er : on n'invente pas le
+    // jour, et l'œuvre reste annoncée jusqu'à la fin de ce mois. Au 1er janvier,
+    // c'est le plus souvent l'année seule : elle le reste toute l'année, après
+    // celles dont on sait le mois.
+    const day = new Date(due), date = day.getUTCDate(), exact = !(loose && date === 1);
     const local = (d, months = 0) => new Date(day.getUTCFullYear(), day.getUTCMonth() + months, d).getTime();
+    if (!exact && !day.getUTCMonth()) return { ...out, at: local(1, 12) - 1, until: local(1, 12), exact, year: day.getUTCFullYear() };
     return { ...out, at: local(date), until: exact ? local(date + 1) : local(1, 1), exact };
   }
   // Quand vient la première des sorties annoncées.
-  function dueFrom({ at, exact }, now) {
+  function dueFrom({ at, exact, year }, now) {
     if (at === Infinity) return "date inconnue";
+    if (year) return `en ${year}`;
     if (at <= now) return exact ? "dès aujourd'hui" : "dès ce mois-ci";
     return "dès " + (exact ? "le " + fmt.dayShort(at) : new Date(at).toLocaleDateString("fr-FR", { month: "long", year: at - now > 300 * DAY ? "numeric" : undefined }));
   }
   function buildModel(v, rows, tab, now) {
     const raw = new Map((rows || []).map((r) => [r.id, r]));
     const known = new Map((v.categories || []).map((c) => [c.id, c.label]));
-    const items = [], releases = [], told = new Set();
+    const items = [], told = new Set();
+    let releases = [];
     for (const f of v.feed || []) {
       const r = raw.get(f.id), out = toRelease(f, r);
       if (out) { if (out.until > now) releases.push(out); continue; }
@@ -125,6 +131,8 @@
       });
     }
     items.sort((a, b) => b.at - a.at);
+    // Avant AniList, les annonces venaient de MyAnimeList : plus rien ne les tient à jour.
+    if (releases.some((r) => r.site === "AniList")) releases = releases.filter((r) => r.site !== "MyAnimeList");
     releases.sort((a, b) => a.at - b.at || a.title.localeCompare(b.title, "fr"));
     // Le même article republié par la même source : le dernier suffit.
     const list = items.filter((x) => { const k = x.source + "\n" + x.title.toLowerCase(); return !told.has(k) && told.add(k); });
@@ -235,7 +243,7 @@
   const whenIn = (at, now) => (at >= midnight(now) ? "à " : at < midnight(now, -6) ? "le " : "") + when(at, now);
   // Le nom d'une version dit déjà sa source.
   const byline = (x, now) => (x.version ? capital(when(x.at, now)) : x.source + ", " + when(x.at, now));
-  const dayName = (at, now) => (at >= midnight(now) ? "Aujourd'hui" : at >= midnight(now, -1) ? "Hier" : capital(fmt.day(at)));
+  const dayName = (at, now) => (at >= midnight(now) ? "Aujourd'hui" : at >= midnight(now, -1) ? "Hier" : capital(fmt.day(at)) + (at < midnight(now, -300) ? " " + new Date(at).getFullYear() : ""));
   function byDay(list, now) {
     const days = [];
     list.forEach((x) => {
@@ -353,9 +361,10 @@
   // ── Pièces ────────────────────────────────────────────────────────────
   // « Annuler » prend la place de ce qu'on vient de toucher : « Tout marquer lu »,
   // ou l'article qu'on vient d'archiver. short : le mot seul, le reste se lit au
-  // survol et par un lecteur d'écran ; la rangée garde sa hauteur.
+  // survol et par un lecteur d'écran ; la rangée garde sa hauteur. Le second clic d'un
+  // double clic tombe dessus : il ne défait pas le premier.
   const Undo = ({ onUndo, short, children }) => (
-    <p className="vl-undo" role="status"><span className={short ? "u-sr" : undefined}>{children}</span><Btn size="sm" kind="bare" icon="undo" title={short ? children : undefined} autoFocus onClick={onUndo}>Annuler</Btn></p>
+    <p className="vl-undo" role="status"><span className={short ? "u-sr" : undefined}>{children}</span><Btn size="sm" kind="bare" icon="undo" title={short ? children : undefined} autoFocus onClick={(e) => { if (e.detail < 2) onUndo(); }}>Annuler</Btn></p>
   );
   // « claude-opus-5-6 », « GPT-5.2 » ou « Paris-Nice » ne se coupent pas au trait
   // d'union, tant que le mot reste court pour une colonne étroite.
@@ -409,15 +418,18 @@
 
   // Les sorties annoncées, mois par mois ; une ligne se déplie sur le synopsis. view :
   // ce qui est déplié, tenu par l'onglet, car l'agenda passe de la fiche à la fenêtre.
+  // `seen` : quand la source des annonces a répondu pour la dernière fois. Figée, elle le dit.
   function Agenda({ releases, view: [{ limit, unfolded }, setView] }) {
     const fold = (id, on) => setView((v) => (v.unfolded.includes(id) === on ? v : { ...v, unfolded: on ? v.unfolded.concat(id) : v.unfolded.filter((x) => x !== id) }));
     const months = [];
     releases.slice(0, limit).forEach((r) => {
-      const label = r.at === Infinity ? "Date inconnue" : capital(new Date(r.at).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })), last = months[months.length - 1];
+      const label = r.at === Infinity ? "Date inconnue" : r.year ? `En ${r.year}, sans mois connu` : capital(new Date(r.at).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })), last = months[months.length - 1];
       if (last && last.label === label) last.list.push(r); else months.push({ label, list: [r] });
     });
+    const seen = Math.max(...releases.map((r) => r.seen || 0));
     return (
       <div className="vl-agenda">
+        {seen && Date.now() - seen > 3 * DAY ? <p className="u-note">Annonces relevées pour la dernière fois le {fmt.dayShort(seen)}{"\u00a0"}: une date a pu changer depuis.</p> : null}
         {months.map((mo) => (
           <section key={mo.label}>
             <h3 className="u-h3">{mo.label}</h3>
@@ -717,7 +729,7 @@
 
     return (
       <Split
-        className="vl" title={heading ? heads(heading) : "Prochaines sorties"} itemKey={open && open.id} onClose={close}
+        className="vl" title={heading ? heads(heading) : open && open.id === "agenda" ? "Prochaines sorties" : firstTitle || tab.name} itemKey={open && open.id} onClose={close}
         empty={<Front m={m} blocks={front} releases={releases} ahead={ahead} read={read} gone={(y) => gone(y, "front")} onOpen={(id) => show(id, "front")} />}
         detail={open && (x || open.id === "agenda") ? (
           <>

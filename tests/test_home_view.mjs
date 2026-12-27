@@ -126,6 +126,13 @@ const ERROR_ROW = (date) => ({ date, brief_html: "<p>Erreur de génération : 50
   } };
   const rows = await DL.loadArticlesToday();
   check("articles : rien aujourd'hui => la veille seulement", rows.map(a => a.id), ["y1", "y2"]);
+  {
+    const asked = [], day = Array.from({ length: 113 }, (_, i) => ({ id: "j" + i, fetch_date: "2026-11-23" }));
+    const was = globalThis.window.sb;
+    globalThis.window.sb = { query: async (t, s) => { asked.push(s); return /fetch_date=eq\.2026-11-23/.test(s) ? day : /fetch_date=eq\./.test(s) ? [] : day.slice(0, 100); } };
+    check("articles : une veille de plus de cent articles se lit entiere", [(await DL.loadArticlesToday()).length, asked.length], [113, 3]);
+    globalThis.window.sb = was;
+  }
   checkTrue("articles : 2e requete bornee avant aujourd'hui", calls.length === 2 && /fetch_date=lt\./.test(calls[1]), calls.join(" | "));
 
   let pickQs = null;
@@ -445,6 +452,18 @@ function channelFixture() {
 {
   const row = (date, html) => ({ mirror_date: date, summary_html: html, generated_at: date + "T19:09:00Z" });
   const silent = row(YESTERDAY, "<p>Journée silencieuse côté cockpit. Pas de jugement.</p>");
+  {
+    // Le dernier miroir se relit en soirée, tant que celui du soir manque.
+    let reads = 0, last = "2026-12-01";
+    const was = window.sb;
+    window.sb = { query: async () => { reads++; return [{ mirror_date: last }]; } };
+    const at = (h, m = 0) => new Date(2026, 11, 2, h, m).getTime(), seen = [];
+    for (const [h, m] of [[9], [16, 50], [17, 5], [17, 10], [20, 30]]) { if (h === 20) last = "2026-12-02"; await DL.loadPilotMirror(at(h, m)); seen.push(reads); }
+    await DL.loadPilotMirror(at(22)); seen.push(reads);
+    await DL.loadPilotMirror(at(25)); seen.push(reads);
+    window.sb = was;
+    check("miroir : une lecture la journée, relu en soirée jusqu'à celui du soir, puis plus", seen, [1, 1, 2, 2, 3, 3, 3]);
+  }
   check("miroir : gabarit « Journee silencieuse » masque", DL.buildPilotMirror(silent, NOW), null);
   const real = DL.buildPilotMirror(row(YESTERDAY, "<p>Trois passages hier, toujours le meme duo. Le reste suit.</p>"), NOW);
   check("miroir d'hier : libelle", real.label, "Miroir d'hier soir");

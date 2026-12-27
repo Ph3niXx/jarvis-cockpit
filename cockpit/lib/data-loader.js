@@ -182,14 +182,16 @@
     const base = nowMs == null ? Date.now() : nowMs;
     return new Date(base - n * 86400000).toISOString().slice(0, 10);
   }
+  const PREV_DAY = 100;   // assez pour une journée ordinaire ; une plus grosse se relit entière
   async function loadArticlesToday(){
     const today = isoToday();
     const rows = (await q("articles", `fetch_date=eq.${today}&order=date_fetched.desc&limit=1000`)) || [];
     if (rows.length) return rows;
     // Rien encore aujourd'hui : la dernière journée connue (14 jours au plus).
     const prev = (await q("articles",
-      `fetch_date=lt.${today}&fetch_date=gte.${isoDaysAgo(14)}&order=fetch_date.desc,date_fetched.desc&limit=100`)) || [];
-    return prev.length ? prev.filter(a => a.fetch_date === prev[0].fetch_date) : [];
+      `fetch_date=lt.${today}&fetch_date=gte.${isoDaysAgo(14)}&order=fetch_date.desc,date_fetched.desc&limit=${PREV_DAY}`)) || [];
+    const day = prev.length ? prev[0].fetch_date : null, last = prev.filter(a => a.fetch_date === day);
+    return last.length < PREV_DAY ? last : (await q("articles", `fetch_date=eq.${day}&order=date_fetched.desc&limit=1000`)) || last;
   }
   // Sélection raisonnée, calculée par pipelines/veille_picks.py. On embarque
   // l'article via la clé étrangère pour n'avoir qu'un aller-retour. La plus
@@ -863,9 +865,15 @@
         "&order=detected_at.desc&limit=1000")).catch(() => null),
     ]).then(([media, games]) => ({ media, games }));
   }
-  function loadPilotMirror(){
+  // Il s'écrit en soirée : tant que celui du soir manque, on le redemande, au plus
+  // tous les quarts d'heure.
+  const mirror = { day: null, at: 0 };
+  function loadPilotMirror(nowMs){
+    const now = nowMs == null ? Date.now() : nowMs;
+    if (mirror.at && pilotIsEvening(now) && now - mirror.at > 900000 && mirror.day !== localDayIso(now - EVENING.to * PILOT_HOUR)) invalidateCache("daily_mirror_last");
     return once("daily_mirror_last", () => q("daily_mirror",
-      "select=mirror_date,summary_html,generated_at&order=mirror_date.desc&limit=1"))
+      "select=mirror_date,summary_html,generated_at&order=mirror_date.desc&limit=1")
+      .then((rows) => { Object.assign(mirror, { day: rows && rows[0] ? rows[0].mirror_date : null, at: now }); return rows; }))
       .then((rows) => (Array.isArray(rows) && rows[0]) || null);
   }
 
@@ -1089,6 +1097,20 @@
   }
 
   // ── Lu à l'ouverture d'un onglet ─────────────────────────
+  // Les derniers articles d'un fil. Certains flux ne datent pas les leurs (Le Parisien) :
+  // rangés après toute la table, ils n'arriveraient jamais. Ils se lisent à part, et l'on
+  // garde ceux collectés depuis le plus ancien des articles datés.
+  const LATEST = 200;
+  async function latest(table){
+    const [dated, undated] = await Promise.all([
+      q(table, `order=date_published.desc.nullslast,date_fetched.desc&limit=${LATEST}`),
+      q(table, "date_published=is.null&order=date_fetched.desc&limit=100"),
+    ]);
+    const rows = dated || [], seen = new Set(rows.map((r) => r.id)), last = rows.length < LATEST ? null : rows[rows.length - 1];
+    const since = last ? Date.parse(last.date_published || last.date_fetched) : -Infinity;
+    return [...rows, ...(undated || []).filter((r) => !seen.has(r.id) && !(Date.parse(r.date_fetched) < since))];
+  }
+
   const T2 = {
     async veille(){ return once("veille_articles", () => q("articles", `fetch_date=gte.${isoDaysAgo(30)}&order=fetch_date.desc&limit=400`)); },
     // Qui publie en ce moment : les sources des derniers jours, pour Recherche.
@@ -1120,7 +1142,8 @@
       return once("steam_stats_" + today, () => {
         const gv = window.gamesView;
         const from = (gv && gv.statsWindowStart) ? gv.statsWindowStart(today, 90) : today.slice(0, 4) + "-01-01";
-        return q("gaming_stats_daily", `stat_date=gte.${from}&order=stat_date.desc&limit=1000`);
+        // La fenêtre des barres, et les jours joués d'avant : la dernière partie d'un jeu n'a pas d'âge.
+        return q("gaming_stats_daily", `or=(stat_date.gte.${from},total_playtime_minutes.gt.0)&order=stat_date.desc&limit=1000`);
       });
     },
     async steam_achievements(){ return once("steam_achievements", () => q("steam_achievements", "order=unlocked_at.desc&limit=50")); },
@@ -1199,8 +1222,8 @@
         return { articles, licences: [...(gameNames || []), ...(mediaNames || [])], since, at: Date.now() };
       });
     },
-    async sport(){ return once("sport_articles", () => q("sport_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
-    async gaming_news(){ return once("gaming_articles", () => q("gaming_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
+    async sport(){ return once("sport_articles", () => latest("sport_articles")); },
+    async gaming_news(){ return once("gaming_articles", () => latest("gaming_articles")); },
     // Une sortie connue au mois près est datée du 1er : parmi les articles de la
     // semaine, elle quitterait les 200 derniers dès le 3. Celles du mois en cours
     // se lisent donc à part, à leur source et à leur titre : « [TV] Dan Da Dan
@@ -1210,13 +1233,13 @@
         const now = new Date(), month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
         const [rows, dated] = await Promise.all([
           q("anime_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200"),
-          q("anime_articles", `source=in.(MyAnimeList,TMDB)&title=like.%5B*&or=(date_published.gte.${month},and(date_published.is.null,fetch_date.gte.${isoDaysAgo(7)}))&order=date_published.asc&limit=100`),
+          q("anime_articles", `source=in.(AniList,MyAnimeList,TMDB)&title=like.%5B*&or=(date_published.gte.${month},and(date_published.is.null,fetch_date.gte.${isoDaysAgo(7)}))&order=date_published.asc&limit=100`),
         ]);
         const seen = new Set((rows || []).map((r) => r.id));
         return [...(rows || []), ...(dated || []).filter((r) => !seen.has(r.id))];
       });
     },
-    async news(){ return once("news_articles", () => q("news_articles", "order=date_published.desc.nullslast,date_fetched.desc&limit=200")); },
+    async news(){ return once("news_articles", () => latest("news_articles")); },
     async media_franchises(){ return once("media_franchises", () => q("media_franchises", "select=*&order=added_at.desc&limit=500")); },
     async media_entries(){ return once("media_entries", () => q("media_entries", "select=*&order=sort_order.asc&limit=5000")); },
     async media_progress(){ return once("media_progress", () => q("media_progress", "select=*&limit=5000")); },
@@ -1243,10 +1266,10 @@
     },
     // Les derniers « Pas pour moi », dont une partie tombe hors de l'échantillon
     // d'archivées chargé par jobs_all : objections du dossier « Préparer avec
-    // Claude », et doublons d'une offre déjà refusée.
+    // Claude », doublons d'une offre déjà refusée, et l'archive, où ils se rouvrent.
     async jobs_verdicts(){
       return once("jobs_verdicts", () => q("jobs",
-        "select=id,title,company,role_category,user_verdict_reason,user_verdict_at&user_verdict=eq.down&order=user_verdict_at.desc.nullslast&limit=100"));
+        "select=*&user_verdict=eq.down&order=user_verdict_at.desc.nullslast&limit=100"));
     },
     // Bilan de campagne, chargé à la demande (jamais au montage) : toutes les
     // offres en colonnes minimales et les ouvertures d'annonce (ADR-52).
@@ -1340,7 +1363,7 @@
     } else push("Plafond", plafond);
     push("Pénalités", first(rubric.penalties, rubric.penalty, rubric.penalites));
     push("Veto", rubric.veto);
-    push("Note", rubric.note);
+    push("Note", first(rubric.note, rubric.status_reason));
 
     if (out.length) return out;
 
@@ -1652,6 +1675,7 @@
   // La table principale en échec rejette : l'application montre l'écran d'erreur
   // et les données déjà affichées ne bougent pas. Une table secondaire passe par
   // soft() : l'onglet s'affiche sans elle, et la coque dit ce qui manque.
+  const fed = {};
   async function readPanel(id, lost){
     const soft = (what, read, fallback = []) => read.catch((e) => {
       console.warn("[" + id + "] " + what, e && e.message);
@@ -1660,7 +1684,10 @@
     });
     if (FEEDS[id]) {
       const articles = await FEEDS[id].read();
-      window[FEEDS[id].into].feed = buildFeed(articles, FEEDS[id]);
+      // Les mêmes lignes dans la même heure : le même fil, dont l'onglet a déjà fait le tri.
+      const hour = Math.floor(Date.now() / 3600000), was = fed[id];
+      if (!was || was.articles !== articles || was.hour !== hour) window[FEEDS[id].into].feed = buildFeed(articles, FEEDS[id]);
+      fed[id] = { articles, hour };
       return { articles };
     }
     switch (id) {
@@ -1784,11 +1811,13 @@
         ]);
         // Une offre tranchée pendant ces lectures a fait oublier la première : elle est
         // refaite, sinon l'offre reviendrait à l'écran.
-        const jobs = await T2.jobs_all(), read = new Set(jobs.map((r) => r.id)), before = (window.JOBS_DATA || {}).offers || [];
+        const jobs = await T2.jobs_all(), listed = new Set(jobs.map((r) => r.id));
+        const rows = [...jobs, ...(Array.isArray(verdicts) ? verdicts : []).filter((r) => !listed.has(r.id))];
+        const read = new Set(rows.map((r) => r.id)), before = (window.JOBS_DATA || {}).offers || [];
         // Toujours posé, même vide : une table réellement vide a son propre
         // état à l'écran (« le radar n'a encore rien ramené »).
         window.JOBS_DATA = {
-          offers: [...jobs.map(transformJobRow), ...before.filter((o) => onDemand.has(o.id) && !read.has(o.id))],
+          offers: [...rows.map(transformJobRow), ...before.filter((o) => onDemand.has(o.id) && !read.has(o.id))],
           scan: transformJobScan(scans),
           skillGap: Array.isArray(skillGap) ? skillGap : [],
           verdicts: (Array.isArray(verdicts) ? verdicts : [])

@@ -35,7 +35,7 @@ Composant partagé : [cockpit/panel-veille.jsx](../../cockpit/panel-veille.jsx),
 | `gaming_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : environ trois jours |
 
 ## Back : pipelines qui alimentent
-- **Gaming sync** ([pipelines/gaming_sync.py](../../pipelines/gaming_sync.py), cron `45 6 * * *` UTC, [gaming-sync.yml](../../.github/workflows/gaming-sync.yml)) : neuf flux français et anglais, quinze articles au plus par flux. La rubrique est devinée par mots-clés dans le titre et le résumé, sinon celle du flux.
+- **Gaming sync** ([pipelines/gaming_sync.py](../../pipelines/gaming_sync.py), cron `45 6 * * *` UTC, [gaming-sync.yml](../../.github/workflows/gaming-sync.yml)) : huit flux français et anglais, quinze articles au plus par flux ; un article de plus de six mois est retiré. IGN est parti le 2026-12-27 : il refuse les machines de GitHub (403). La rubrique est devinée par mots-clés dans le titre et le résumé, sinon celle du flux.
 
 ## Appels externes
 Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé `read-articles`.
@@ -56,4 +56,6 @@ Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur, même clé 
 - [ ] Un sujet traité seulement en anglais garde son titre anglais.
 
 ## Dernière MAJ
+2026-12-27 : IGN retiré (403 depuis les machines de GitHub), articles de plus de six mois purgés.
+2026-12-27 : « critique » employé comme verbe ou adjectif ne range plus un article parmi les Critiques ; « bandes-annonces » au pluriel est reconnu.
 2026-12-23 : **refonte (ADR-69).** Les sujets repris par plusieurs sites remplacent le bandeau, les cartes de tendances, les pastilles de couleur et six des huit formats devinés. « Sorties récentes » devient « Jeux » : la plupart de ces articles n'annonçaient aucune sortie. Détail commun dans [tab-updates.md](tab-updates.md).

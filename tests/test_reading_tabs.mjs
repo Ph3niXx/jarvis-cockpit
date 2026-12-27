@@ -91,6 +91,7 @@ window.sb = { query: async () => { if (base === "panne") throw new Error("panne"
   const says = (list, first, unread) => { const { late, text } = M.since(list, first, unread); return [late, text]; };
   check("Miroir : relu, il dit que celui de ce soir manque, ou que la routine s'est tue", [says([evening(21)], 0, false), says([evening(18)], 0, false)], [[false, "Celui de ce soir n'est pas encore écrit"], [true, "Rien d'écrit depuis"]]);
   check("Miroir : relecture ratée, il n'affirme rien de ce qu'il n'a pas pu lire", [says([evening(21)], 0, true), says([evening(18)], 0, true)], [[false, null], [false, null]]);
+  check("Miroir : après une journée silencieuse, il dit encore que celui de ce soir manque", says([silent(21), evening(20)], 1, false), [false, "Depuis, une journée silencieuse. Celui de ce soir n'est pas encore écrit"]);
   check("Miroir : les journées silencieuses déjà lues se disent toujours", says([silent(21), silent(20), evening(19)], 2, true), [false, "Depuis, 2 journées silencieuses"]);
 
   rows = [evening(21), evening(20)];

@@ -3,7 +3,7 @@ Jarvis Cockpit : pipeline quotidien de la veille IA
 =====================================================
 Tourne chaque jour sur GitHub Actions (.github/workflows/daily_digest.yml).
 
-Dix étapes, dans un ordre qui met la récolte à l'abri avant tout appel à Gemini :
+Neuf étapes, dans un ordre qui met la récolte à l'abri avant tout appel à Gemini :
  1. Ping Supabase (anti-pause)
  2. Collecte RSS (43 flux, 10 sections dont claude)
  3. Sauvegarde des articles en base
@@ -11,9 +11,8 @@ Dix étapes, dans un ordre qui met la récolte à l'abri avant tout appel à Gem
  5. Signaux de la semaine, recalculés depuis les articles de la semaine en base
  6. Recherche web temps réel (Gemini + Google Search)
  7. Brief du jour (Gemini), enregistré seulement s'il est valide
- 8. Articles RTE (Gemini + Google Search)
- 9. Fiches du wiki : au plus 3 concepts sans fiche par jour (Gemini)
-10. Mail de notification, facultatif
+ 8. Fiches du wiki : au plus 3 concepts sans fiche par jour (Gemini)
+ 9. Mail de notification, facultatif
 
 Le verdict tombe tout à la fin, une fois tout écrit (`pipeline_verdict`).
 Rouge : collecte sous le plancher, articles non sauvegardés, flux réellement mort
@@ -147,7 +146,12 @@ RSS_FEEDS = [
 ]
 
 MAX_ARTICLES_PER_FEED = 4  # Ma semaine l'affiche : même valeur que PER_RUN dans cockpit/panel-week.jsx
-LOOKBACK_HOURS = 36  # 36h pour couvrir le week-end
+# Deux fenêtres. Un flux qui date ses billets à minuit, ou les met en ligne bien
+# après, n'était jamais pris : le lendemain midi, le billet avait déjà plus de 36 h.
+# On enregistre donc une semaine (l'unicité de l'adresse écarte le déjà-vu) ; le
+# brief, lui, ne lit que le récent et ce qui vient d'arriver.
+COLLECT_DAYS = 7
+LOOKBACK_HOURS = 36
 
 # feedparser.parse() n'a pas de délai : un serveur qui n'envoie jamais de
 # réponse suspendait le job jusqu'au plafond du workflow (15 min), récolte
@@ -198,6 +202,11 @@ SILENT_FEED_DAYS = 14
 
 KIND_DEAD = "mort"
 KIND_TRANSIENT = "indispo"
+KIND_QUIET = "muet"   # répond, mais plus rien de neuf
+
+# Un flux qui répond sans rien publier de neuf ne se voyait nulle part (115 jours
+# pour AINews). Large, pour ne pas crier sur un blog mensuel.
+QUIET_FEED_DAYS = 45
 
 FeedIssue = namedtuple("FeedIssue", "section name why kind")
 
@@ -402,11 +411,13 @@ def strip_html(html):
     s = MLStripper()
     try:
         s.feed(html)
+        s.close()   # sans quoi un texte qui finit sur « Q&A » perd sa fin
         text = s.get_data()
     except Exception:
         text = re.sub(r"<[^>]+>", " ", html)
     text = re.sub(r"\s+", " ", text).strip()
-    text = re.sub(r"^The post .+ appeared first on .+$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"(?:^| )The post .{1,300}? appeared first on [^.]{1,80}\.?$", "", text)
+    text = re.sub(r"^arXiv:\S+ Announce Type: \S+ Abstract: ", "", text)
     text = re.sub(r"\[…\]|\.\.\.", "…", text)
     return text.strip()
 
@@ -578,8 +589,11 @@ def entry_published(entry):
 
 
 def feed_articles(feed, source_name, url, section, cutoff):
-    """Articles récents d'un flux sain. Une entrée malformée est sautée, pas le flux."""
+    """Articles récents d'un flux sain. Une entrée malformée est sautée, pas le flux.
+
+    `recent` : paru depuis moins de LOOKBACK_HOURS, sans date, ou arXiv."""
     out = []
+    fresh = datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
     for entry in feed.entries:
         if len(out) >= MAX_ARTICLES_PER_FEED:
             break
@@ -603,8 +617,20 @@ def feed_articles(feed, source_name, url, section, cutoff):
             "date":     pub.strftime("%d/%m %H:%M") if pub else "N/A",
             "date_iso": pub.isoformat() if pub else None,
             "section":  section,
+            "recent":   not pub or pub >= fresh or "arxiv" in url,
         })
     return out
+
+
+def quiet_since(feed):
+    """Date de l'entrée la plus récente d'un flux ; None si aucune n'est datée."""
+    dates = []
+    for entry in feed.entries:
+        try:
+            dates.append(entry_published(entry))
+        except Exception:  # noqa: BLE001 (une entrée malformée)
+            continue
+    return max((d for d in dates if d), default=None)
 
 
 def fetch_recent_articles():
@@ -616,7 +642,8 @@ def fetch_recent_articles():
     verdict est rendu par `pipeline_verdict()`, tout à la fin de `main()`, une
     fois les écritures faites.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=COLLECT_DAYS)
     articles = []
     issues = []
     previous_timeout = socket.getdefaulttimeout()
@@ -634,15 +661,23 @@ def fetch_recent_articles():
                 tag = "[DEAD]" if kind == KIND_DEAD else "[INDISPO]"
                 print(f"   {tag} {section}/{source_name}: {why}")
                 continue
-            articles.extend(feed_articles(feed, source_name, url, section, cutoff))
+            kept = feed_articles(feed, source_name, url, section, cutoff)
+            articles.extend(kept)
+            latest = None if kept else quiet_since(feed)
+            if latest:
+                print(f"   [MUET] {section}/{source_name} : {len(feed.entries)} entrées, "
+                      f"la plus récente du {latest:%Y-%m-%d}")
+                if (now - latest).days >= QUIET_FEED_DAYS:
+                    issues.append(FeedIssue(section, source_name, f"dernier billet du {latest:%Y-%m-%d}", KIND_QUIET))
     finally:
         socket.setdefaulttimeout(previous_timeout)
 
     print(f"   → {len(articles)} articles RSS récupérés")
     if issues:
-        dead = sum(1 for i in issues if i.kind == KIND_DEAD)
+        dead, quiet = (sum(1 for i in issues if i.kind == k) for k in (KIND_DEAD, KIND_QUIET))
         print(f"   → {len(issues)}/{len(RSS_FEEDS)} flux sans article exploitable : "
-              f"{dead} mort(s), {len(issues) - dead} indisponible(s) aujourd'hui")
+              f"{dead} mort(s), {len(issues) - dead - quiet} indisponible(s) aujourd'hui, "
+              f"{quiet} muet(s) depuis plus de {QUIET_FEED_DAYS} jours")
 
     return articles, issues
 
@@ -695,8 +730,8 @@ def pipeline_verdict(article_count, issues, known=None, failures=(), warnings=()
       - étape bloquante en échec (`failures`) : articles non sauvegardés,
         compteurs du wiki ou signaux non écrits, refus définitif de Gemini.
     Avertissement seulement : flux indisponible aujourd'hui (429, 5xx, délai,
-    0 entrée), étape non bloquante en échec passager (`warnings` : recherche
-    web, brief, RTE, fiches, mail).
+    0 entrée), flux qui ne publie plus, étape non bloquante en échec passager (`warnings` : recherche
+    web, brief, fiches, mail).
     Information : une clé du socle qui reparle (un cliquet qui ne redescend
     jamais finit par tout autoriser).
     """
@@ -737,6 +772,14 @@ def pipeline_verdict(article_count, issues, known=None, failures=(), warnings=()
             "[AVERT] Indisponible(s) aujourd'hui, sans effet sur le verdict : "
             + ", ".join(_describe_unavailable(k, by_key[k], last_seen, today) for k in indispo)
             + "."
+        )
+
+    muets = sorted(k for k, i in by_key.items() if i.kind == KIND_QUIET and k not in known)
+    if muets:
+        notes.append(
+            "[AVERT] Ne publie(nt) plus, sans effet sur le verdict : "
+            + ", ".join(f"{k} ({by_key[k].why})" for k in muets)
+            + ". Vérifie l'adresse, ou remplace la source."
         )
 
     if warnings:
@@ -783,7 +826,7 @@ def save_to_supabase(articles):
     (UUID neuf) et laisse passer les doublons. `return=representation` ne rend
     que les lignes insérées : c'est ce qui permet aux compteurs du wiki de ne
     compter chaque article qu'une fois, même quand le run est relancé ou que la
-    fenêtre de 36 h reprend les articles de la veille.
+    collecte reprend les articles des jours d'avant.
     """
     rows = article_rows(articles, today_utc().isoformat())
     inserted, errors = set(), []
@@ -1196,6 +1239,18 @@ def refresh_week_signals(today=None):
     return {"rows": len(rows), "removed": len(stale), "articles": len(current)}
 
 
+def recount_signals(weeks, today=None):
+    """Recompte les `weeks` semaines finies d'avant celle-ci, en mots entiers.
+
+    À lancer une fois, à la main : les semaines d'avant le 2026-12-21 gardent
+    l'ancien comptage, et un sigle comme RAG y vaut dix fois trop. Ni collecte, ni
+    appel à Gemini.
+    """
+    monday = week_windows(today or today_utc())[0][0]
+    for back in range(weeks, 0, -1):
+        refresh_week_signals(today=monday - timedelta(days=7 * back - 6))
+
+
 # ─── STEP 6 : WEB SEARCH VIA GEMINI ──────────────────────────────────────────
 
 def web_search_ai_news():
@@ -1341,6 +1396,34 @@ def clean_brief_html(text):
     return html
 
 
+def repair_brief_links(html, articles):
+    """Rapproche chaque lien du brief d'un article collecté ; rend (html, liens retirés).
+
+    Le modèle retire parfois les paramètres ou la barre finale d'une adresse, et en
+    compose d'autres : l'écran ne reliait plus la carte à son article, ou menait
+    ailleurs. Une adresse approchée retrouve la sienne, si une seule convient ; une
+    adresse inconnue perd son lien, le titre reste.
+    """
+    def bare(url):
+        return re.sub(r"[?#].*$", "", url).rstrip("/").lower()
+
+    exact, near = {a["link"] for a in articles}, {}
+    for link in exact:
+        near.setdefault(bare(link), set()).add(link)
+    removed = 0
+
+    def fix(match):
+        nonlocal removed
+        url = match.group(1).replace("&amp;", "&").strip()
+        found = {url} if url in exact else near.get(bare(url), set())
+        if len(found) == 1:
+            return ' href="' + next(iter(found)).replace("&", "&amp;").replace('"', "%22") + '"'
+        removed += 1
+        return ""
+
+    return re.sub(r'\shref="([^"]*)"', fix, html), removed
+
+
 def generate_brief(articles, web_results):
     """Rend le HTML du brief, ou lève : l'appelant n'enregistre alors rien."""
     prompt = build_brief_prompt(articles, web_results, datetime.now().strftime("%A %d %B %Y"))
@@ -1353,6 +1436,9 @@ def generate_brief(articles, web_results):
     html = clean_brief_html(getattr(response, "text", None))
     if not html:
         raise ValueError("réponse de Gemini inexploitable (vide, trop courte ou sans HTML)")
+    html, removed = repair_brief_links(html, articles)
+    if removed:
+        print(f"   [AVERT] {removed} lien(s) du brief hors des articles collectés, retiré(s)")
     return html
 
 
@@ -1375,159 +1461,7 @@ def save_brief(brief_html, article_count):
     return True
 
 
-# ─── STEP 8 : RECHERCHE ARTICLES RTE ────────────────────────────────────────
-
-# Requêtes RTE groupées par jour (rotation lun-ven)
-RTE_SEARCH_QUERIES = {
-    0: [  # Lundi
-        ("Jira", "AI Jira automation agile project management 2025 2026"),
-        ("Jira", "Jira AI assistant plugin sprint backlog management"),
-    ],
-    1: [  # Mardi
-        ("Confluence", "AI Confluence documentation automation knowledge base"),
-        ("Slack", "AI Slack bot workflow standup automation enterprise"),
-    ],
-    2: [  # Mercredi
-        ("Excel", "AI Excel reporting automation agile metrics dashboard"),
-        ("Excel", "AI spreadsheet automation PI planning velocity tracking"),
-    ],
-    3: [  # Jeudi
-        ("SAFe", "AI SAFe Release Train Engineer tools best practices 2025"),
-        ("SAFe", "AI program increment planning agile at scale automation"),
-    ],
-    4: [  # Vendredi
-        ("Agile", "AI agile coaching retrospective analysis tools 2025"),
-        ("Agile", "AI risk management agile portfolio dependency tracking"),
-    ],
-}
-
-
-def search_rte_articles():
-    """Recherche web d'articles RTE concrets via Gemini grounding (2 queries/jour, rotation)."""
-    today = datetime.now()
-    weekday = today.weekday()
-
-    if weekday > 4:  # Pas le weekend
-        print("   Weekend — skip RTE search")
-        return 0
-
-    queries = RTE_SEARCH_QUERIES.get(weekday, RTE_SEARCH_QUERIES[0])
-
-    articles, errors = [], []
-    for tool_label, query in queries:
-        try:
-            prompt = (
-                f"Find 3-5 recent articles about: {query}. "
-                f"For each article, give the exact title, the full URL, and a 1-2 sentence summary. "
-                f"Format each article as:\n"
-                f"TITLE: ...\nURL: ...\nSUMMARY: ...\n\n"
-                f"Only include real articles with real URLs. Be factual."
-            )
-            response = call_gemini(
-                prompt,
-                pipeline="main.py",
-                step="rte_search_grounded",
-                model_name="gemini-2.5-flash-lite",
-                use_grounding=True,
-            )
-            text = response.text or ""
-
-            # Parser les articles du texte Gemini
-            parsed = _parse_rte_articles(text, tool_label, query)
-            articles.extend(parsed)
-        except Exception as e:
-            print(f"   [WARN] RTE search '{tool_label}': {e}")
-            errors.append(e)
-
-    if not articles:
-        if errors:
-            raise errors[0]  # run_step le range dans le verdict
-        print("   Aucun article RTE trouvé")
-        return 0
-
-    # Purger les articles > 30 jours
-    cutoff = (today - timedelta(days=30)).strftime("%Y-%m-%d")
-    requests.delete(
-        f"{SUPABASE_URL}/rest/v1/rte_articles?fetch_date=lt.{cutoff}",
-        headers=HEADERS,
-        timeout=30,
-    )
-
-    # Sauvegarder les nouveaux articles (ignore duplicates sur url)
-    rows = [{
-        "topic": a["tool_label"],
-        "tool_label": a["tool_label"],
-        "title": a["title"],
-        "url": a["url"],
-        "snippet": a.get("snippet", ""),
-        "source_name": a.get("source_name", ""),
-        "fetch_date": today.strftime("%Y-%m-%d"),
-        "search_query": a["query"],
-    } for a in articles]
-
-    # ?on_conflict=url : sans lui, PostgREST résout ignore-duplicates sur la PK
-    # id et le moindre doublon d'URL (contrainte UNIQUE) fait rejeter TOUT le
-    # lot en 409, comme les 2026-10-30 et 2026-11-05.
-    resp = requests.post(
-        f"{SUPABASE_URL}/rest/v1/rte_articles?on_conflict=url",
-        headers=HEADERS,
-        json=rows,
-        timeout=30,
-    )
-    if resp.status_code not in (200, 201):
-        raise RuntimeError(f"écriture refusée : HTTP {resp.status_code} {short_text(resp.text, 120)}")
-
-    print(f"   → {len(rows)} articles RTE sauvegardés ({', '.join(q[0] for q in queries)})")
-    return len(rows)
-
-
-def _parse_rte_articles(text, tool_label, query):
-    """Parse le texte Gemini pour extraire titre/URL/snippet."""
-    articles = []
-    # Regex pour extraire les URLs du texte
-    url_pattern = re.compile(r'https?://[^\s\)\]\"\'<>]+')
-
-    # Essayer le format structuré TITLE/URL/SUMMARY
-    blocks = re.split(r'\n(?=TITLE:|(?:\d+[\.\)]?\s))', text)
-    for block in blocks:
-        title_m = re.search(r'TITLE:\s*(.+)', block)
-        url_m = re.search(r'URL:\s*(https?://[^\s\)\]\"\'<>]+)', block)
-        summary_m = re.search(r'SUMMARY:\s*(.+)', block, re.DOTALL)
-
-        if title_m and url_m:
-            title = title_m.group(1).strip().strip('*[]')
-            url = url_m.group(1).strip().rstrip('.,;)')
-            snippet = summary_m.group(1).strip()[:300] if summary_m else ""
-            # Extraire le nom de domaine comme source
-            domain_m = re.search(r'https?://(?:www\.)?([^/]+)', url)
-            source = domain_m.group(1) if domain_m else ""
-            articles.append({
-                "tool_label": tool_label,
-                "title": title[:200],
-                "url": url,
-                "snippet": snippet,
-                "source_name": source,
-                "query": query,
-            })
-
-    # Fallback : extraire les URLs brutes si le format structuré n'a rien donné
-    if not articles:
-        urls = url_pattern.findall(text)
-        for url in urls[:5]:
-            url = url.rstrip('.,;)')
-            articles.append({
-                "tool_label": tool_label,
-                "title": f"Article: {tool_label} AI",
-                "url": url,
-                "snippet": "",
-                "source_name": "",
-                "query": query,
-            })
-
-    return articles
-
-
-# ─── STEP 9 : FICHES DU WIKI ─────────────────────────────────────────────────
+# ─── STEP 8 : FICHES DU WIKI ─────────────────────────────────────────────────
 
 # L'analyse hebdo Claude qui écrivait les fiches est retirée (ADR-58) : sans
 # cette étape, un concept détecté entrait au wiki avec un extrait vide (QLoRA,
@@ -1679,7 +1613,7 @@ def write_wiki_fiches(limit=WIKI_FICHES_PER_DAY):
     return written, missing
 
 
-# ─── STEP 10 : EMAIL NOTIFICATION ────────────────────────────────────────────
+# ─── STEP 9 : EMAIL NOTIFICATION ────────────────────────────────────────────
 
 def email_configured():
     return bool(GMAIL_ADDRESS and GMAIL_APP_PWD and RECIPIENT_EMAIL)
@@ -1761,19 +1695,19 @@ def main():
     print("=" * 60)
     problems = {"failures": [], "warnings": []}
 
-    print("\n[1/10] Ping Supabase (anti-pause)")
+    print("\n[1/9] Ping Supabase (anti-pause)")
     ping_supabase()
 
-    print("\n[2/10] Collecte des flux RSS")
+    print("\n[2/9] Collecte des flux RSS")
     articles, feed_issues = fetch_recent_articles()
     if not articles:
         # Seul cas où l'on saute la suite : elle travaille sur `articles`.
-        print("[AVERT] Aucun article RSS : les étapes 3 à 10 n'ont rien à traiter.")
+        print("[AVERT] Aucun article RSS : les étapes 3 à 9 n'ont rien à traiter.")
         return report_verdict(0, feed_issues, problems)
 
     # La récolte part en base AVANT tout appel Gemini : un 503, un quota épuisé
     # ou un appel pendu ne peuvent plus coûter les articles du jour.
-    print("\n[3/10] Sauvegarde des articles en base")
+    print("\n[3/9] Sauvegarde des articles en base")
     saved = run_step("Sauvegarde des articles", lambda: save_to_supabase(articles),
                      problems, blocking=True)
     new_articles = []
@@ -1782,19 +1716,19 @@ def main():
             problems["failures"].append(("Sauvegarde des articles", " ; ".join(saved.errors[:3])))
         new_articles = [a for a in articles if a["link"] in saved.inserted]
 
-    print("\n[4/10] Compteurs du wiki (articles nouveaux)")
+    print("\n[4/9] Compteurs du wiki (articles nouveaux)")
     concept_count = run_step("Compteurs du wiki",
                              lambda: update_wiki_mentions(extract_concepts(new_articles)),
                              problems, blocking=True, default=0)
     print(f"   → {concept_count} concept(s) mis à jour, "
           f"cités par {len(new_articles)} article(s) nouveau(x)")
 
-    print("\n[5/10] Signaux de la semaine")
+    print("\n[5/9] Signaux de la semaine")
     signals = run_step("Signaux de la semaine", refresh_week_signals, problems,
                        blocking=True)
     signal_count = signals["rows"] if signals else 0
 
-    print("\n[6/10] Recherche web temps réel")
+    print("\n[6/9] Recherche web temps réel")
     web_results, web_failures = run_step("Recherche web", web_search_ai_news, problems,
                                          blocking=False, default=([], []))
     if web_failures:
@@ -1803,19 +1737,20 @@ def main():
             "Recherche web",
             f"{len(web_failures)} requête(s) sans résultat, dont « {web_failures[0][1]} »"))
 
-    print("\n[7/10] Brief du jour")
-    brief_html = run_step("Brief du jour", lambda: generate_brief(articles, web_results),
-                          problems, blocking=False)
+    print("\n[7/9] Brief du jour")
+    # Le récent d'abord, puis ce qui arrive en retard sur sa date.
+    arrived = {a["link"] for a in new_articles}
+    for_brief = sorted((a for a in articles if a.get("recent", True) or a["link"] in arrived),
+                       key=lambda a: not a.get("recent", True))
+    brief_html = run_step("Brief du jour", lambda: generate_brief(for_brief, web_results),
+                          problems, blocking=False) if for_brief else None
     if brief_html:
-        run_step("Sauvegarde du brief", lambda: save_brief(brief_html, len(articles)),
+        run_step("Sauvegarde du brief", lambda: save_brief(brief_html, len(for_brief)),
                  problems, blocking=False)
     else:
         print("   Rien n'est enregistré : le dernier brief valide reste affiché.")
 
-    print("\n[8/10] Articles RTE")
-    run_step("Articles RTE", search_rte_articles, problems, blocking=False, default=0)
-
-    print("\n[9/10] Fiches du wiki")
+    print("\n[8/9] Fiches du wiki")
     written, missing = run_step("Fiches du wiki", write_wiki_fiches, problems,
                                 blocking=False, default=([], None))
     if written:
@@ -1826,13 +1761,13 @@ def main():
             f"{len(missing)} concept(s) toujours sans fiche ({', '.join(missing)}), "
             f"nouvel essai demain"))
 
-    print("\n[10/10] Mail de notification")
+    print("\n[9/9] Mail de notification")
     if not email_configured():
         print("   Mail non configuré (GMAIL_ADDRESS, GMAIL_APP_PASSWORD ou "
               "RECIPIENT_EMAIL absent) : étape sautée.")
     else:
         run_step("Mail de notification",
-                 lambda: send_notification_email(len(articles), concept_count, signal_count),
+                 lambda: send_notification_email(len(for_brief), concept_count, signal_count),
                  problems, blocking=False)
 
     try:
@@ -1852,10 +1787,13 @@ def main():
           f"{signal_count} signal(s) cette semaine")
     print("=" * 60)
 
-    # Verdict tout à la fin, une fois les 10 étapes passées : articles, signaux,
+    # Verdict tout à la fin, une fois les 9 étapes passées : articles, signaux,
     # brief et fiches sont déjà écrits. Rougir ici alerte sans rien détruire.
     return report_verdict(len(articles), feed_issues, problems, last_seen=last_seen)
 
 
 if __name__ == "__main__":
+    if "--recount-signals" in sys.argv:
+        recount_signals(min(26, int(sys.argv[sys.argv.index("--recount-signals") + 1])))
+        sys.exit(0)
     sys.exit(main())

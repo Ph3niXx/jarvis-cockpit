@@ -45,7 +45,7 @@ Dans la liste, la bande d'une version porte `.vl-version` (nouveautés sur cinq 
 | `articles` | `id, title, summary, source, section, url, date_published, date_fetched` | section `claude`, 200 lignes au plus : environ deux mois |
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC) : six flux de section `claude`. Le blog passe par un miroir tiers non officiel de claude.com/blog, car anthropic.com n'expose plus de flux (ADR-44) ; les cinq autres sont les flux GitHub officiels de Claude Code, des deux SDK, de l'Agent SDK et des skills.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC) : six flux de section `claude`. Le blog passe par un miroir tiers non officiel de claude.com/blog, car anthropic.com n'expose plus de flux (ADR-44) ; les cinq autres sont les flux GitHub officiels de Claude Code, des deux SDK, de l'Agent SDK et des skills.
 
 ## Appels externes
 Voir [tab-updates.md](tab-updates.md) : une lecture par le chargeur (`claude_articles`), la même relecture des articles gardés, même clé `read-articles`.

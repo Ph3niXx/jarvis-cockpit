@@ -5,6 +5,7 @@ Jumeau de tests/test_tmdb_map.mjs : memes cas, memes attendus. Un ecart entre
 les deux signale que les implementations du meme contrat ont derive.
 """
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipelines"))
@@ -23,7 +24,7 @@ def check(name, got, expected):
 
 
 check("status: Returning Series", map_status("Returning Series"), "RELEASING")
-check("status: In Production", map_status("In Production"), "RELEASING")
+check("status: In Production", map_status("In Production"), "NOT_YET_RELEASED")
 check("status: Ended", map_status("Ended"), "FINISHED")
 check("status: Canceled", map_status("Canceled"), "CANCELLED")
 check("status: Planned", map_status("Planned"), "NOT_YET_RELEASED")
@@ -91,6 +92,9 @@ check("film: dans la chaine principale", M_ROWS[0]["in_main_chain"], True)
 check("film sans runtime => None, jamais 0",
       to_entry_rows({**MOVIE, "runtime": None}, "movie")[0]["runtime_minutes"], None)
 
+check("film en tournage => pas sorti, duree 0 => None",
+      [to_entry_rows({**MOVIE, "status": "In Production", "runtime": 0}, "movie")[0][k] for k in ("airing_status", "runtime_minutes")], ["NOT_YET_RELEASED", None])
+
 FUTURE = {**MOVIE, "status": "Post Production", "release_date": "2027-03-01"}
 check("film a sortir => NOT_YET_RELEASED",
       to_entry_rows(FUTURE, "movie")[0]["airing_status"], "NOT_YET_RELEASED")
@@ -154,6 +158,17 @@ check("live: RELEASING sur la saison designee par next_episode, pas la derniere 
 check("live: next_episode accroche a cette saison-la", MD[2]["next_episode_number"], 6)
 check("live: episode_run_time renseigne reste prioritaire",
       to_entry_rows({**MID, "episode_run_time": [52]}, "tv")[1]["runtime_minutes"], 52)
+
+# TMDB remplit next_episode_to_air des la date de la premiere : pas encore en diffusion.
+LATER = {**SEVERANCE, "next_episode_to_air": {"season_number": 3, "episode_number": 1, "air_date": "2999-03-16", "runtime": 50},
+         "seasons": SEVERANCE["seasons"][:-1] + [{"season_number": 3, "episode_count": 1, "air_date": "2999-03-16", "id": 703}]}
+LT = {r["season_number"]: r for r in to_entry_rows(LATER, "tv")}
+check("saison dont la premiere est datee : annoncee, sans episode a venir",
+      (LT[3]["airing_status"], LT[3]["start_date"], LT[3]["next_episode_number"], LT[2]["airing_status"]),
+      ("NOT_YET_RELEASED", "2999-03-16", None, "FINISHED"))
+_day = datetime.now(timezone.utc).date().isoformat()
+check("... en diffusion le jour de la premiere",
+      {r["season_number"]: r for r in to_entry_rows({**LATER, "next_episode_to_air": {**LATER["next_episode_to_air"], "air_date": _day}}, "tv")}[3]["airing_status"], "RELEASING")
 
 # Le mapper ne fabrique PAS de `id` : c'est l'uuid attribue par Supabase a
 # l'insert. Meme invariant que cote JS.

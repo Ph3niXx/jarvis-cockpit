@@ -105,7 +105,7 @@ L'iPhone Duo garde une colonne de 84 px pour l'heure et la caméra, à droite, s
 - Pas de geste horizontal qui parte d'un bord : le système y prend le retour en arrière.
 - Une version publiée pendant que l'application est ouverte se propose dans un message bref (`lib/version.js`), jamais d'office.
 - **Le geste retour ferme la fenêtre ouverte**, il ne change pas d'onglet : chaque `Sheet` ouvert compte une étape dans l'historique (`history.state.sheet`, `cockpit/ui.jsx`), rendue quand il se ferme, et que `handleNavigate` remplace quand on part vers un autre onglet.
-- Une application restée en mémoire deux heures, ou une demi-heure après un changement de jour, se recharge au retour, sauf texte commencé, ou fenêtre ouverte le jour même.
+- Une application restée en mémoire deux heures, ou une demi-heure après un changement de jour, se recharge au retour si la base répond, sauf texte commencé, ou fenêtre ouverte le jour même.
 
 ## 7. Thème et installation
 

@@ -27,8 +27,9 @@ Rouvrir un jour passé tel qu'il était. À gauche, un enregistreur (une barre p
 - **Recherche** : dans les titres, les sources et les synthèses, comprise comme dans l'onglet Recherche : sans se soucier des accents ni des majuscules, en français comme en anglais (« assurance » trouve « insurance ») ; plusieurs mots sont tous exigés, des guillemets gardent l'expression. Un mot court ne se cherche pas au milieu d'un autre : « rag » ne trouve pas « storage ».
 - **Filtres** : jours épinglés et jours avec une note, dès qu'il y en a ; jours chargés (le quart le plus fourni) et jours calmes (le quart le moins fourni). Ils se combinent entre eux et avec la recherche.
 - **Épingle et note** : gardées sur l'appareil. La note s'écrit au pied de la fiche et s'enregistre seule ; une fois écrite, elle se lit en tête du jour, et un clic la reprend.
+- **Plus anciens** : sous la liste, les notes et les épingles de plus de soixante jours, avec leur date et leur texte ; la fiche de ces jours, elle, n'est plus rejouée.
 - **Imprimer ou partager** : la synthèse du jour dans une fenêtre prête à imprimer ; sur le téléphone, la feuille de partage du système.
-- **Export CSV** : les jours affichés, filtres compris, avec date, semaine, intensité, nombre d'articles, signaux en hausse, épingle, titre du jour et titres des trois premiers articles retenus.
+- **Export CSV** : les jours affichés, filtres compris, avec date, semaine, intensité, nombre d'articles, signaux en hausse, épingle, titre du jour, titres des trois premiers articles retenus et texte de la note ; les notes et épingles plus anciennes suivent.
 - **Clavier** : J et K, ou les flèches, passent d'un jour à l'autre, fiche ouverte comprise ; P épingle.
 - **Ouvert sur un jour précis** : Ma semaine y mène directement.
 
@@ -108,6 +109,8 @@ Aucune écriture en base : épingles et notes restent sur l'appareil.
 - [ ] La recherche d'ici ne lit pas le résumé des articles. L'onglet Recherche, lui, le lit.
 
 ## Dernière MAJ
+2026-12-27 : un titre retenu dont l'adresse était fausse s'affiche sans lien
+2026-12-27 : les notes et les épingles de plus de soixante jours restent lisibles sous la liste, et partent dans l'export.
 2026-12-23 : **refonte (ADR-69).** Liste et fiche à la place des chiffres clés, de la carte de chaleur, de la frise et du tiroir. Ajoutés : l'enregistreur, les jours de plus de trois semaines (coupés jusque-là par le plafond de la base), la recherche dans les articles, le filtre des notes, le partage, le signal ouvert dans Signaux. Corrigés : les dates décalées d'un jour et les signaux qui ne s'affichaient jamais. Retirés : les « actions prises » (la télémétrie du cockpit, pas la veille), la série de jours, les cinq sources, le temps de lecture estimé et les jours de démonstration.
 
 2026-11-24 : retrait du comptage des requêtes Jarvis. Avant : voir l'historique git de ce fichier.

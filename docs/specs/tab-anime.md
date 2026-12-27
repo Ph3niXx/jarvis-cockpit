@@ -41,14 +41,14 @@ L'agenda (`Agenda`, `.vl-agenda`) suit « À lire d'abord » sur la fiche : sur 
 |-------|--------------|------------|
 | `anime_articles` | `id, title, summary, source, category, url, date_published, date_fetched` | 200 lignes au plus : un peu plus de deux jours d'articles, et les sorties datées du futur. À part, jusqu'à 100 sorties : celles datées depuis le 1er du mois en cours, et celles sans date que la collecte a revues depuis sept jours |
 
-Les sorties n'ont pas de table à elles : ce sont les lignes de MyAnimeList ou de TMDB dont le titre commence par un genre entre crochets (« [TV] »), date à venir ou inconnue. Un crochet ne suffit pas : une rédaction écrit aussi « [EXCLU] ».
+Les sorties n'ont pas de table à elles : ce sont les lignes d'AniList ou de TMDB dont le titre commence par un genre entre crochets (« [TV] »), date à venir ou inconnue. Un crochet ne suffit pas : une rédaction écrit aussi « [EXCLU] ».
 
 ## Back : pipelines qui alimentent
-- **Anime sync** ([pipelines/anime_sync.py](../../pipelines/anime_sync.py), cron `0 7 * * *` UTC, [anime-sync.yml](../../.github/workflows/anime-sync.yml)) : onze flux français et anglais, douze articles au plus par flux, et les 25 animés les plus attendus de MyAnimeList par l'API Jikan. Un article s'écrit une fois ; une annonce est mise à jour à chaque passage (date, studio, synopsis). La rubrique est devinée par mots-clés, sinon celle du flux.
+- **Anime sync** ([pipelines/anime_sync.py](../../pipelines/anime_sync.py), cron `0 7 * * *` UTC, [anime-sync.yml](../../.github/workflows/anime-sync.yml)) : dix flux français et anglais, douze articles au plus par flux, et les 25 animés les plus attendus d'AniList. Un article s'écrit une fois ; une annonce est mise à jour à chaque passage (date, studio, synopsis). La rubrique est devinée par mots-clés, sinon celle du flux. Un article de plus de six mois est retiré. Première est parti le 2026-12-27 : il refuse les machines de GitHub (403).
 - **TMDB sync** ([pipelines/tmdb_sync.py](../../pipelines/tmdb_sync.py)) : écrit, jamais branché (pas de workflow). L'agenda accepterait ses films et ses séries.
 
 ## Appels externes
-Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les articles, les sorties du mois), même clé `read-articles`. Jikan est appelé par le pipeline, pas par l'onglet.
+Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les articles, les sorties du mois), même clé `read-articles`. AniList est appelé par le pipeline, pas par l'onglet.
 
 ## Dépendances
 - **Onglets liés** : les cinq autres onglets d'actualités, par le composant partagé.
@@ -56,7 +56,9 @@ Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les artic
 
 ## États & edge cases
 - **Aucune sortie annoncée** : ni ligne « Prochaines sorties », ni agenda.
-- **Date au 1er du mois sur MyAnimeList** : la source ne connaît que le mois. Le jour n'est pas affiché, et pendant ce mois la ligne dit « dès ce mois-ci ».
+- **Date au 1er du mois** : la source ne connaît que le mois. Le jour n'est pas affiché, et pendant ce mois la ligne dit « dès ce mois-ci ».
+- **Date au 1er janvier** : elle ne connaît que l'année. La ligne dit « en 2027 », et ferme la marche des œuvres datées.
+- **Annonces d'avant décembre 2026** : elles venaient de MyAnimeList, que la collecte ne joint plus. Dès qu'AniList répond, l'agenda ne montre plus que les siennes.
 - **Annonce sans date** : elle reste sous « Date inconnue » tant que la collecte la revoit. Une ligne datée de l'heure de sa collecte compte pour sans date.
 - **Studio ou synopsis inconnu** : le studio n'est pas affiché ; « Pas encore de synopsis. » tient la place du texte.
 - Le reste comme dans [tab-updates.md](tab-updates.md).
@@ -69,4 +71,8 @@ Voir [tab-updates.md](tab-updates.md) : deux lectures par le chargeur (les artic
 - [ ] La collecte range par défaut dans `released` ce qu'elle ne reconnaît pas.
 
 ## Dernière MAJ
+2026-12-27 : Première retiré (403 depuis les machines de GitHub), articles de plus de six mois purgés.
+2026-12-27 : les prochaines sorties viennent d'AniList : MyAnimeList n'était plus joignable depuis juillet, l'agenda était figé.
+2026-12-27 : une sortie dont on ne connaît que l'année le dit et reste annoncée toute l'année ; des annonces figées depuis plus de trois jours donnent leur date.
+2026-12-27 : « critique » employé comme verbe ou adjectif ne range plus un article parmi les Critiques ; « bandes-annonces » au pluriel est reconnu.
 2026-12-23 : **refonte (ADR-69).** Les prochaines sorties deviennent un agenda par mois, à la place du tableau et de ses trois filtres. Les sujets repris par plusieurs sources remplacent le bandeau, les cartes de tendances, les pastilles de couleur et six des huit formats devinés. « Sorties récentes » devient « Films et séries » : la plupart de ces articles n'annonçaient aucune sortie. Détail commun dans [tab-updates.md](tab-updates.md).

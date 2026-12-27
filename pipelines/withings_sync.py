@@ -32,6 +32,8 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+from token_store import persist
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -41,6 +43,7 @@ WITHINGS_MEASURE_URL = "https://wbsapi.withings.net/measure"
 
 # Default incremental window. Withings rarely produces back-dated data, so
 # 7 days gives a safety margin against sync gaps.
+MAX_PAGES = 50
 INCREMENTAL_DAYS = 7
 
 MEASURE_TYPES = "1,6,8,76,77,88"
@@ -73,8 +76,8 @@ def refresh_access_token(client_id, client_secret, refresh_token):
 
     Returns (access_token, new_refresh_token, user_id).
 
-    Withings rotate le refresh token À CHAQUE appel et l'ancien devient
-    immédiatement inutilisable. L'appelant DOIT persister le nouveau, sinon
+    Withings rotate le refresh token À CHAQUE appel ; l'ancien meurt dès que le
+    nouveau sert, et au plus tard huit heures après (docs/withings-setup.md). L'appelant DOIT persister le nouveau, sinon
     le run suivant rejoue un token déjà consommé.
 
     L'ancienne version de ce docstring affirmait qu'il existait une « période
@@ -110,7 +113,10 @@ def refresh_access_token(client_id, client_secret, refresh_token):
 
 
 def fetch_measurements(access_token, startdate=None, enddate=None, lastupdate=None):
-    """Fetch measurement groups. Either (startdate,enddate) OR lastupdate."""
+    """Fetch measurement groups. Either (startdate,enddate) OR lastupdate.
+
+    Withings pagine : tant que `more` est vrai, `offset` donne la page suivante.
+    Une suite illisible lève, plutôt que de rendre un historique tronqué."""
     params = {
         "action": "getmeas",
         "meastypes": MEASURE_TYPES,
@@ -121,9 +127,22 @@ def fetch_measurements(access_token, startdate=None, enddate=None, lastupdate=No
         params["startdate"] = startdate
         params["enddate"] = enddate
 
+    groups = []
+    for _ in range(MAX_PAGES):
+        body = _fetch_page(access_token, params)
+        groups += body.get("measuregrps") or []
+        if not body.get("more"):
+            return {**body, "measuregrps": groups}
+        if not body.get("offset") or body["offset"] == params.get("offset"):
+            break
+        params["offset"] = body["offset"]
+    raise RuntimeError(f"Withings annonce une suite illisible après {len(groups)} groupes de mesures")
+
+
+def _fetch_page(access_token, params):
     resp = requests.post(
         WITHINGS_MEASURE_URL,
-        data=params,
+        data=dict(params),
         headers={"Authorization": f"Bearer {access_token}"},
         timeout=30,
     )
@@ -264,23 +283,18 @@ def save_refresh_token_to_supabase(url, key, token):
 
     Contrairement à Strava — où le token est souvent inchangé et où un échec
     d'écriture est bénin — ici ne pas persister condamne le run suivant :
-    le token qu'on vient d'utiliser est déjà mort. Un échec silencieux
+    le token qu'on vient d'utiliser meurt dans les huit heures. Un échec silencieux
     reproduirait exactement la panne qu'on corrige, donc on lève.
     """
     headers = supabase_headers(key)
     headers["Prefer"] = "resolution=merge-duplicates"
-    resp = requests.post(
+    persist(lambda: requests.post(
         f"{url}/rest/v1/user_profile",
         headers=headers,
         data=json.dumps({"key": "withings_refresh_token", "value": token}),
         timeout=15,
-    )
-    if resp.status_code not in (200, 201, 204):
-        raise RuntimeError(
-            f"Persistance du refresh_token Withings échouée ({resp.status_code}): {resp.text}. "
-            f"Le token vient d'être consommé et n'est plus récupérable — "
-            f"relancer scripts/withings_oauth_init.py."
-        )
+    ), "Withings", "Relancer ce workflow dans les huit heures, l'ancien jeton peut encore servir ; "
+                   "sinon, refaire l'autorisation avec scripts/withings_oauth_init.py.")
     print("[supabase] nouveau refresh_token enregistré dans user_profile")
 
 

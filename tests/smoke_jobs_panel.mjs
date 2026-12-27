@@ -159,7 +159,9 @@ function open(offers, { panel = "PanelJobsRadar", storage = {}, jobs, width = 38
       write: async (method, path, body) => {
         const r = await ctx.fetch("https://example.invalid/rest/v1/" + path, { method, body: JSON.stringify(body) });
         if (!r.ok) throw new Error(method + " " + r.status);
-        return [{ id: "x" }];
+        // Les offres du chemin, moins celles que la condition sur l'état écarte (`moved`).
+        const said = /id=(?:eq\.|in\.\()([^)&]*)/.exec(path), ids = said ? said[1].split(",") : ["x"];
+        return ids.filter((id) => !(/&status=/.test(path) && (ctx.moved || []).includes(id))).map((id) => ({ id }));
       },
       query: async () => fields(),
     };
@@ -378,7 +380,7 @@ check("feuille : ni largeur maximale en pixels, ni !important, ni couleur en dur
     [boxes().map((n) => n.props.checked), p.said.at(-1).text, p.event("bulk_dismiss")], [[true, false, true], "Écriture impossible, rien n'a changé.", undefined]);
   p.ctx.fetch = fetch;
   await p.click("Écarter 2 offres");
-  eq("les exceptions décochées restent, une seule écriture, sans avis", p.sent.map((r) => [r.method, r.path, r.body]), [["PATCH", "jobs?id=in.(v1,v2)", { status: "archived" }]]);
+  eq("les exceptions décochées restent, une seule écriture, sans avis", p.sent.map((r) => [r.method, r.path, r.body]), [["PATCH", "jobs?id=in.(v1,v2)&status=not.in.(applied,interview,rejected,ghosted)", { status: "archived" }]]);
   check("l'événement compte le lot", p.event("bulk_dismiss").value === "2");
   eq("la revue garde l'exception, le message propose d'annuler", [p.strips(), p.said.at(-1).text, p.said.at(-1).action.label], [["L1 bonne mais ancienne"], "2 offres écartées sans avis.", "Annuler"]);
   const undo = p.said.at(-1).action.onClick;
@@ -386,6 +388,20 @@ check("feuille : ni largeur maximale en pixels, ni !important, ni couleur en dur
   await settle(); await settle(); await settle();
   eq("annuler rend tout le lot ; touché deux fois, il n'écrit qu'une fois",
     [p.strips().length, p.sent.length, p.sent.at(-1).body, p.calls.filter((c) => c[1].action === "undo").map((c) => c[1].value)], [3, 2, { status: "new" }, ["bulk_dismiss"]]);
+}
+
+// ── Un lot sur une liste périmée : la candidature notée au téléphone reste ──
+{
+  const read = [], p = open([offer({ id: "w1", title: "W1", score_total: 9, seen_days_ago: 12 }), offer({ id: "w2", title: "W2", score_total: 7.5, seen_days_ago: 20 })], { loader: { fetchJobsByIds: async (ids) => { read.push(...ids); } } });
+  p.ctx.moved = ["w2"];
+  await p.click(p.all("u-lamp")[0]);
+  await p.click("Écarter en lot");
+  await p.click("Écarter 2 offres");
+  eq("seules les offres écrites sont dites écartées, l'autre est relue", [p.said.at(-1).text, p.event("bulk_dismiss").value, read],
+    ["1 offre écartée sans avis. Une a changé depuis, laissée telle quelle.", "1", ["w2"]]);
+  p.said.at(-1).action.onClick();
+  await settle(); await settle(); await settle();
+  eq("annuler ne touche que l'offre écartée", [p.sent.at(-1).path, p.sent.at(-1).body], ["jobs?id=eq.w1", { status: "new" }]);
 }
 
 // ── Rien à trancher, filtres, raison d'un écart ───────────────────────────
@@ -504,7 +520,7 @@ check("feuille : ni largeur maximale en pixels, ni !important, ni couleur en dur
   await p.click("Classer sans réponse");
   check("au-delà de 30 jours : geste en lot, liste cochée", p.text((n) => n.type === "dialog").includes("Muet & Cie") && !!p.named("Classer 1 candidature"));
   await p.click("Classer 1 candidature");
-  eq("classée sans réponse", [p.sent.at(-1).path, p.sent.at(-1).body, p.event("bulk_ghosted").value], ["jobs?id=eq.a5", { status: "ghosted" }, "1"]);
+  eq("classée sans réponse", [p.sent.at(-1).path, p.sent.at(-1).body, p.event("bulk_ghosted").value], ["jobs?id=eq.a5&status=eq.applied", { status: "ghosted" }, "1"]);
 }
 
 // ── Trancher : J'ai postulé, Pas pour moi, Annuler ────────────────────────

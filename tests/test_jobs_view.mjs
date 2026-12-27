@@ -484,7 +484,7 @@ const dist = V.roleDistribution([
   { status: "new", role_category: "produit", title: "PM" },
   { status: "new", role_category: "B", title: "Head of Product AI" },
   { status: "new", role_category: "A", title: "Program Manager" },
-  { status: "applied", role_category: null, title: "Senior Product Manager" },
+  { status: "applied", role_category: null, title: "Consultant" },
   { status: "archived", role_category: "produit", title: "PM" },
   { status: "new", role_category: "pgm", title: "x", closed_at: NOW },
 ]);
@@ -562,6 +562,14 @@ check("relance faite il y a 8 jours => nouvelle relance proposée",
 check("un entretien ne se relance pas", V.followupDue(app({ status: "interview" }), NOON), false);
 check("une candidature sans date ne se relance pas", V.followupDue(app({ applied_at: null }), NOON), false);
 check("sans nouvelle depuis 31 jours", V.isStaleApplication(app({ applied_at: agoIso(31) }), NOON), true);
+{
+  // Envoyée un soir à 21 h 30, relue le matin à 8 h : les jours du calendrier, comme la ligne qui les écrit.
+  const sent = app({ applied_at: new Date(2026, 10, 5, 21, 30).toISOString() }), morning = (days) => new Date(2026, 10, 5 + days, 8).getTime();
+  check("candidature du soir, lue le matin : relancée à J+7, plus à J+22, sans nouvelle à J+31",
+    [6, 7, 22].map((d) => V.followupDue(sent, morning(d))).concat([30, 31].map((d) => V.isStaleApplication(sent, morning(d)))), [false, true, false, false, true]);
+}
+check("sans rôle du radar, l'intitulé range l'offre ; muet, elle reste en Autre",
+  ["Chief of Staff", "Program Manager", "Senior Product Manager", "Consultant"].map((title) => V.familyKey({ role_category: null, title })), ["cos", "pgm", "produit", "autre"]);
 check("30 jours pile : pas encore", V.isStaleApplication(app({ applied_at: agoIso(30) }), NOON), false);
 check("relance récente : plus « sans nouvelle »",
   V.isStaleApplication(app({ applied_at: agoIso(60), last_followup_at: agoIso(5) }), NOON), false);
@@ -747,6 +755,7 @@ const LIVE = [
   row({ id: "rb2", rubric_justif: { seniority: "2/3", calibrage: ["boite tech +1.5", "plafond 6.9"], plafond: false, penalties: ["-1.0 infra"] } }),
   row({ id: "rb3", rubric_justif: { veto: "cabinet de recrutement" } }),
   row({ id: "rb4", rubric_justif: { rationale: "éditeur de paie, plafond sans IA" } }),
+  row({ id: "rb5", rubric_justif: { bonus: 0, impact_score: 2, sector_score: 1, seniority_score: 2, rang: "A", status_reason: "secteur loin du profil", total: 5 } }),
 ];
 const ARCH = [row({ id: "arc", status: "archived", score_total: "9.0" })];
 const SCANS = [
@@ -808,6 +817,7 @@ check("rubric à clés courtes reconnue",
 check("rubric : listes jointes, plafond « false » ignoré",
   byId.rb2.rubric_justif.map((r) => `${r.axis}=${r.text}`),
   ["Séniorité=2/3", "Calibrage=boite tech +1.5 · plafond 6.9", "Pénalités=-1.0 infra"]);
+check("la raison écrite sous status_reason arrive à la fiche", byId.rb5.rubric_justif.filter((r) => /[a-z]/.test(r.text)), [{ axis: "Note", text: "secteur loin du profil" }]);
 check("rubric réduite à une phrase", byId.rb4.rubric_justif, [{ axis: "Raison", text: "éditeur de paie, plafond sans IA" }]);
 check("rubric réduite à un veto", byId.rb3.rubric_justif, [{ axis: "Veto", text: "cabinet de recrutement" }]);
 check("dernier scan réel, compteurs sans repli (un zéro reste zéro)",
@@ -872,6 +882,14 @@ check("après l'échec, une nouvelle visite relit (le cache ne garde pas l'éche
   LIVE.push({ ...FAR, status: "interview" }); DL.invalidateCache("jobs_"); await DL.loadPanel("jobs");
   check("offre lue à la demande : gardée à la relecture, puis lue avec les autres", [kept, found()], [[1, "applied"], [1, "interview"]]);
   LIVE.pop();
+}
+{
+  // Un « Pas pour moi » mal noté tombe hors des archivées chargées : il reste dans l'archive.
+  VERDICTS.push(row({ id: "bas", status: "archived", score_total: "5.1", user_verdict: "down", user_verdict_at: "2026-11-22T10:00:00Z" })); DL.invalidateCache("jobs_");
+  await DL.loadPanel("jobs");
+  const ids = globalThis.window.JOBS_DATA.offers.map((o) => o.id);
+  check("archive : les derniers « Pas pour moi » y sont, une seule fois, quelle que soit leur note", ["bas", "arc"].map((id) => ids.filter((x) => x === id).length), [1, 1]);
+  VERDICTS.pop();
 }
 
 DL.invalidateCache(); queries = [];

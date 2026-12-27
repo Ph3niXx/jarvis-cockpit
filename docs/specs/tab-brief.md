@@ -23,7 +23,7 @@ Premier écran à l'ouverture (route `"brief"`, onglet par défaut d'[app.jsx](.
 - **Phrase d'état** : sous la date, une phrase compte les gestes à faire et les sources tombées en panne cette semaine. Quand rien n'attend, elle dit tout de même combien de sources sont à l'arrêt depuis plus longtemps, ou « collectes non vérifiées » si leur contrôle est arrêté ou si la plupart n'ont jamais été mesurées. Si une partie des données n'a pas pu être lue, elle dit « lecture incomplète » et un encart nomme ce qui manque : l'écran ne conclut jamais que tout va bien sans le savoir, ni un jour où la synthèse ou la sélection a échoué.
 - **Gestes du jour** : au plus une ligne par geste. Allumé en rouge, quelque chose est cassé (réseau sans diffusion, épisode non parti) ; en ambre, quelque chose attend (collecte arrêtée, programmation vide ou finie sous deux jours, offres à trancher) ; éteint, c'est connu et peut attendre (candidatures sans nouvelle depuis plus d'un mois). Les offres sont comptées comme dans Jobs, et la ligne dit combien sont nouvelles depuis la dernière visite, sinon de quand elles datent. Un clic mène à l'onglet du geste, à l'endroit concerné.
 - **Dernier épisode** : l'épisode publié depuis au moins douze heures, avec ses vues sur chaque réseau et le verdict de l'onglet Chaîne : poussé, test initial ou non diffusé. Sur le téléphone fermé, une ligne donne les seules vues, en couleur selon le verdict. Un clic sur le titre ouvre l'épisode dans Chaîne.
-- **Sources en panne** : les sources arrêtées depuis moins d'une semaine sont nommées, avec leur ancienneté, en cases ou, faute de place, en une phrase ; les plus anciennes sont comptées. Quand il n'y a qu'elles, le bloc s'intitule « Sources à l'arrêt » et les nomme s'il a la place. Un clic ouvre Santé. Rien ne permet de les masquer : elles disparaissent quand la source repart.
+- **Sources en panne** : les sources arrêtées depuis moins d'une semaine sont nommées, avec leur ancienneté, en cases (cinq au plus, les suivantes comptées) ou, faute de place, en une phrase ; les plus anciennes sont comptées à part. Quand il n'y a qu'elles, le bloc s'intitule « Sources à l'arrêt » et les nomme s'il a la place. Un clic ouvre Santé. Rien ne permet de les masquer : elles disparaissent quand la source repart.
 - **Ce qui change pour toi** : la liste du dernier brief valide, le sujet d'un point en gras quand il se détache. Sous le titre, le jour du brief s'il n'est pas d'aujourd'hui, l'heure réelle d'arrivée et la durée d'écoute. Si la synthèse du jour n'a pas pu être écrite, une phrase le dit et date celle qui la remplace.
 - **Synthèse et lecture audio** : la synthèse entière suit les points ; sur le téléphone fermé, elle se déplie. « Écouter » (un casque quand la place manque) lit les points puis la synthèse en français, jusqu'à « Arrêter ».
 - **Termes du wiki** : dans les points comme dans la synthèse, un terme du wiki est souligné en pointillé à son premier emploi ; le survoler ou le toucher montre sa définition, avec un lien vers sa fiche.
@@ -59,7 +59,7 @@ Les fonctions pures sont testées sous node par [tests/test_home_view.mjs](../..
 | Fonction | Rôle | Fichier |
 |----------|------|---------|
 | `Home({ data, onNavigate })` | L'onglet : quatre bandes | home.jsx |
-| `Shell.useToday(data, tab)` | Charge la chaîne, les jobs, la soirée, l'agenda et le miroir après le montage, une fois pour le Brief et pour les voyants de la navigation ; relit à chaque changement d'onglet, au retour sur la page, à 17 h et à 2 h (instantané tant que rien n'a été écrit) ; rend `gestures`, `health`, `missing`, `alerts` | shell.jsx |
+| `Shell.useToday(data, tab)` | Charge la chaîne, les jobs, la soirée, l'agenda et le miroir après le montage, une fois pour le Brief et pour les voyants de la navigation ; relit à chaque changement d'onglet, au retour sur la page, à 17 h et à 2 h (instantané tant que rien n'a été écrit ; le miroir, lui, est redemandé en soirée tant que celui du soir manque) ; rend `gestures`, `health`, `missing`, `alerts` | shell.jsx |
 | `useWatchLinks(picks)` | Lien de l'épisode suivant chez le diffuseur, demandé à AniList ; en attendant, le dernier connu, puis au bout de quatre secondes la fiche de la Médiathèque | home.jsx |
 | `useWatched(onNote)` | Garde le lien suivi (`mdt.watching`) et pose la question au retour, une fois | home.jsx |
 | `gestures(channel, jobs)` | État de la chaîne et des jobs vers une liste de gestes `{ id, tone: bad, warn ou known, value, unit, title, detail, target }` | lib/brief-view.js |
@@ -81,7 +81,7 @@ Avant le montage :
 
 | Table | Colonnes lues | Volumétrie |
 |-------|--------------|------------|
-| `articles` | toutes | ceux du jour (1 000 au plus) ou, si rien n'est arrivé, la dernière journée reçue (100 au plus) |
+| `articles` | toutes | ceux du jour (1 000 au plus) ou, si rien n'est arrivé, la dernière journée reçue, entière |
 | `daily_briefs` | `date, brief_html, article_count, created_at` | 5 lignes lues, une servie (la dernière valide) |
 | `daily_picks` (+ `articles` embarqué) | `pick_date, rank, why, confidence, created_at` | 9 lignes au plus, une sélection servie : la plus récente depuis avant-hier |
 | `signal_tracking` | `term, week_start, mention_count, sources` | la semaine en cours et les douze d'avant, comme l'onglet Signaux |
@@ -109,7 +109,7 @@ Seuls les statuts `failing` et `stale` comptent : `degraded` (échec, données e
 
 ## Back : pipelines qui alimentent
 
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : `articles`, puis compteurs de `signal_tracking`, puis `generate_brief()` (Gemini Flash-Lite) vers `daily_briefs`. Trois nouvelles tentatives sur 429 et 5xx ; un brief en échec n'est pas enregistré.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : `articles`, puis compteurs de `signal_tracking`, puis `generate_brief()` (Gemini Flash-Lite) vers `daily_briefs`. Trois nouvelles tentatives sur 429 et 5xx ; un brief en échec n'est pas enregistré.
 - **`veille_picks`** : la sélection, à la fin de chaque run du daily.
 - **Chaîne** : `creator-sync`. **Offres** : la routine distante Jobs Radar (lundi, mercredi, vendredi). **Sorties** : `anime_tracker_sync`, `tmdb_tracker_sync`, `igdb_tracker_sync`. **Miroir** : la routine du soir, vers 19 h UTC.
 
@@ -146,6 +146,7 @@ Seuls les statuts `failing` et `stale` comptent : `degraded` (échec, données e
 - [ ] **Dates d'agenda** : AniList complète un jour inconnu par 01 ; un anime qui commence vraiment un 1er du mois, ou un 31 décembre, est donc écarté avec les dates floues.
 
 ## Dernière MAJ
+2026-12-27 : la journée d'avant se lit entière, même au-delà de cent articles ; le Miroir de la veille laisse sa place à celui du soir sans recharger ; au-delà de cinq sources tombées cette semaine, toutes sont nommées et les plus anciennes comptées à part ; un vote refusé ne défait plus le suivant.
 2026-12-23 : **refonte (ADR-69).** Quatre bandes au lieu d'une pile de cartes : les gestes à faire d'abord, sur un tableau noir, puis la fiche, la soirée, les signaux. Le bandeau de santé rejoint le tableau. Retirés : la vue Morning Card, le format compact, le mode « nouveautés », le filtre « Récent », les courbes des signaux (elles sont dans l'onglet Signaux) et la série de lecture : aucun ne servait, d'après les relevés d'usage. Une base en panne ne passe plus pour une journée calme.
 
 2026-11-24 : poste de pilotage, Brief jamais vide, dates tirées de la donnée, retrait des blocs de démonstration. Avant : voir l'historique git de ce fichier.

@@ -768,7 +768,7 @@
     const when = dateWords(date, precision, nowMs);
     // Tout est sorti : ni « en diffusion », ni « annoncé pour » un mois passé.
     const done = e.airing_status === "FINISHED";
-    if (r.event_type === "airing_started" && !done) return { title, text: `${name} en diffusion${when ? ` depuis ${when}` : ""}` };
+    if (r.event_type === "airing_started" && !done) return { title, text: `${name} en diffusion${when ? ` depuis ${when.replace(/^en /, "")}` : ""}` };
     if (done || (when && precision === "day" && parseDay(date) <= nowMs)) return { title, text: `${name} ${past("sorti")}${when ? ` ${when}` : ""}` };
     if (r.event_type === "date_announced") return { title, text: when ? `${name} ${past("prévu")} ${when}` : `${name}, date annoncée` };
     return { title, text: `${name} ${past("annoncé")}${when ? ` pour ${when.replace(/^en /, "")}` : ", sans date"}` };
@@ -939,7 +939,9 @@
   function airedLabel(e, nowMs) {
     const la = lastAired(e, nowMs);
     if (!la) return null;
-    const n = daysBetween(sessionDayOf(nowMs), sessionDayOf(la.at));
+    // TMDB ne donne qu'une date, ancrée à minuit UTC : c'est elle qui compte, pas l'heure.
+    const day = String(e.source || "").startsWith("tmdb") ? parseDay(new Date(la.at).toISOString()) : sessionDayOf(la.at);
+    const n = Math.max(0, daysBetween(sessionDayOf(nowMs), day));
     return n === 0 ? "aujourd'hui" : n === 1 ? "hier" : n === 2 ? "avant-hier" : null;
   }
 
@@ -1148,6 +1150,8 @@
     if (!row) return true;
     const t = toMs(row.updated_at);
     if (!Number.isFinite(t)) return true;
+    // « Il revient dans 2 jours » compte des soirées, pas des heures.
+    if (row.status === "known") return daysBetween(sessionDayOf(nowMs), sessionDayOf(t)) >= Math.round(jpIntervalMs(row) / DAY);
     return nowMs - t >= jpIntervalMs(row);
   }
 

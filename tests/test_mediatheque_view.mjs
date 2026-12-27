@@ -678,6 +678,13 @@ check("airedLabel: le soir suivant => hier", V.airedLabel(LATE_AIR, D_AT(23, 21)
 check("airedLabel: diffusion estimee de l'apres-midi, le soir meme => aujourd'hui",
   V.airedLabel(AFTER_SYNC, D_AT(22, 21)), "aujourd'hui");
 
+// TMDB : une date nue, ancrée à minuit UTC (1 h à Paris l'hiver).
+{
+  const show = { id: "tv", source: "tmdb_season", in_main_chain: true, kind: "season", airing_status: "RELEASING", episodes_total: 10, next_episode_number: 6, next_episode_airing_at: "2026-12-29T00:00:00Z" };
+  check("airedLabel: serie TMDB datee du 29 => aujourd'hui le 29, hier le 30, avant-hier le 31",
+    [[29, 21], [30, 21], [31, 21]].map(([d, h]) => V.airedLabel(show, new Date(2026, 11, d, h).getTime())), ["aujourd'hui", "hier", "avant-hier"]);
+}
+
 // status() / currentEntryOf() suivent l'heure quand on la leur donne.
 check("status: episode sorti a l'heure et non vu => en cours (sans nowMs : a jour)",
   [V.status([BEFORE_SYNC], new Map([["w2", 8]]), D_AT(22, 21)).id,
@@ -791,6 +798,13 @@ check("jpIntervalMs: jamais vu 0, pas encore 12 h, serie 1 => 2 j, serie 3 => 8 
 check("jpIsDue: jamais vu => du ; su hier (serie 1) => pas du ; su il y a 3 j => du",
   [V.jpIsDue(null, NOW_JP), V.jpIsDue(seenAt("known", 1, 1), NOW_JP), V.jpIsDue(seenAt("known", 1, 3), NOW_JP)],
   [true, false, true]);
+
+{
+  // Des soirees, pas des tranches de 24 h (une soiree va jusqu'a 2 h du matin).
+  const due = (from, to) => V.jpIsDue({ status: "known", seen_count: 1, updated_at: new Date(...from).toISOString() }, new Date(...to).getTime());
+  check("jpIsDue: su a 22 h 40, il revient deux soirees plus tard des 20 h 30, pas la veille",
+    [due([2026, 11, 21, 22, 40], [2026, 11, 22, 23, 30]), due([2026, 11, 21, 22, 40], [2026, 11, 23, 20, 30]), due([2027, 2, 27, 22], [2027, 2, 29, 21])], [false, true, true]);
+}
 
 const W_ = (word, franchise_id, sort_order, reading = "よみ") => ({ word, reading, meaning_fr: "sens", franchise_id, sort_order });
 const JP_WORDS = [
@@ -1103,8 +1117,9 @@ check("dateWords: annee, mois, jour, premier du mois",
     news("new_entry", "Nouveau film : La Brume", "2028-01-01", { kind: "movie", start_date: "2028-01-01" }).text,
     news("new_entry", "Nouvelle saison annoncée : La Brume 4", null, season({})).text,
     news("airing_started", "Diffusion commencée : La Brume 4", "2026-10-02", season({ start_date: "2026-10-02" })).text,
+    news("airing_started", "Diffusion commencée : La Brume 4", "2026-10-01", season({ start_date: "2026-10-01" })).text,
     news("new_entry", "Nouveau film : La Brume", "2026-12-11", { kind: "movie", start_date: "2026-12-11" }).text,
-  ], ["Film annoncé pour 2028", "Saison 4 annoncée, sans date", "Saison 4 en diffusion depuis le 2 octobre", "Film sorti le 11 décembre"]);
+  ], ["Film annoncé pour 2028", "Saison 4 annoncée, sans date", "Saison 4 en diffusion depuis le 2 octobre", "Saison 4 en diffusion depuis octobre 2026", "Film sorti le 11 décembre"]);
   check("releaseNews: tout est sorti, ni « en diffusion » ni « annonce pour » un mois passe", [
     news("airing_started", "Diffusion commencée : La Brume 4", "2026-10-02", season({ start_date: "2026-10-02", airing_status: "FINISHED" })).text,
     news("new_entry", "Nouveau film : La Brume", "2024-04-01", { kind: "movie", start_date: "2024-04-01", airing_status: "FINISHED" }).text,

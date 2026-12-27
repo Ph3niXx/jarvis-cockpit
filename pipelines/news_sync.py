@@ -21,15 +21,25 @@ from html.parser import HTMLParser
 import feedparser
 import requests
 
+from feed_health import FeedHealth, reason
+
 # ---------------------------------------------------------------------------
 # Feed sources — category is intrinsic to each feed
 # ---------------------------------------------------------------------------
 
+# Du plus précis au plus général : la première ligne d'une adresse gagne (upsert_batch
+# ignore les doublons), et un article international mis à la une resterait en France.
 RSS_FEEDS = [
     # Paris
     ("Le Parisien · Paris",  "https://www.leparisien.fr/paris-75/rss.xml",          "paris"),
     ("20 Minutes · Paris",   "https://www.20minutes.fr/feeds/rss-paris.xml",        "paris"),
     ("BFM Paris",            "https://www.bfmtv.com/rss/paris/",                    "paris"),
+
+    # International
+    ("Le Monde · International", "https://www.lemonde.fr/international/rss_full.xml", "international"),
+    ("BBC World",                "https://feeds.bbci.co.uk/news/world/rss.xml",       "international"),
+    ("France 24",                "https://www.france24.com/fr/rss",                   "international"),
+    ("RFI · Monde",              "https://www.rfi.fr/fr/monde/rss",                   "international"),
 
     # France
     ("Le Monde · À la Une",  "https://www.lemonde.fr/rss/une.xml",                  "france"),
@@ -37,16 +47,11 @@ RSS_FEEDS = [
     ("FranceInfo · France",  "https://www.francetvinfo.fr/france.rss",              "france"),
     ("20 Minutes · Une",     "https://www.20minutes.fr/feeds/rss-une.xml",          "france"),
     ("Libération",           "https://www.liberation.fr/arc/outboundfeeds/rss/",    "france"),
-
-    # International
-    ("Le Monde · International", "https://www.lemonde.fr/international/rss_full.xml", "international"),
-    ("BBC World",                "https://feeds.bbci.co.uk/news/world/rss.xml",       "international"),
-    ("France 24",                "https://www.france24.com/fr/rss",                   "international"),
-    ("RFI · Monde",              "https://www.rfi.fr/fr/monde/rss",                   "international"),
 ]
 
 MAX_ARTICLES_PER_FEED = 12
 REQUEST_TIMEOUT = 15
+HEALTH = FeedHealth("news_articles")
 USER_AGENT = "Mozilla/5.0 (compatible; AI-Cockpit-News/1.0; +https://github.com/)"
 
 
@@ -72,6 +77,7 @@ def strip_html(text):
     s = _HTMLStripper()
     try:
         s.feed(text)
+        s.close()   # sans quoi un texte qui finit sur « Q&A » perd sa fin
     except Exception:
         return re.sub(r"<[^>]+>", " ", text).strip()
     return re.sub(r"\s+", " ", s.get_text()).strip()
@@ -107,6 +113,7 @@ def fetch_feed(source, url, category):
         resp.raise_for_status()
     except Exception as exc:
         print(f"FAIL ({exc})")
+        HEALTH.failed[source] = reason(exc)
         return []
 
     feed = feedparser.parse(resp.content)
@@ -127,6 +134,8 @@ def fetch_feed(source, url, category):
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
         })
     print(f"{len(out)} items")
+    if not out:
+        HEALTH.failed.setdefault(source, "aucune entrée lisible")
     return out
 
 
@@ -150,6 +159,7 @@ def upsert_batch(rows, supabase_url, supabase_key):
             saved += len(chunk)
         else:
             print(f"  WARN: batch {i // batch + 1}: {resp.status_code} {resp.text[:200]}")
+            HEALTH.refused.append(f"HTTP {resp.status_code}")
     return saved
 
 
@@ -159,13 +169,14 @@ def upsert_batch(rows, supabase_url, supabase_key):
 
 def main():
     dry_run = "--dry-run" in sys.argv
+    HEALTH.reset()
 
     if dry_run:
         supabase_url = os.environ.get("SUPABASE_URL", "")
         supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY", "")
     else:
         supabase_url = env_required("SUPABASE_URL")
-        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_KEY")
+        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_SERVICE_KEY")
 
     print(f"News sync starting ({len(RSS_FEEDS)} feeds)")
     print(f"  dry_run={dry_run}")
@@ -185,12 +196,14 @@ def main():
 
     if dry_run:
         print("\n[dry-run] skipping DB write")
-        return
+        return 0
 
     print("\nUpserting to Supabase...")
     saved = upsert_batch(all_rows, supabase_url, supabase_key)
     print(f"  -> {saved}/{len(all_rows)} rows posted (duplicates silently skipped)")
+    HEALTH.purge(supabase_url, supabase_key)
+    return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

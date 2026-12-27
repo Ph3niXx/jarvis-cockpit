@@ -195,6 +195,10 @@ check("le catalogue déclare bien des orphelines", len(orphelines) > 10, True)
 check("aucune orpheline n'est oubliée",
       sorted(t for t in orphelines if t not in TABLES and t not in backup_supabase.EXCLUDED), [])
 
+check("aucune table du catalogue n'est oubliée (market_skill_gap est une vue)",
+      sorted(t["name"] for t in catalogue["tables"] if t["name"] not in TABLES
+             and t["name"] not in backup_supabase.EXCLUDED and t["name"] != "market_skill_gap"), [])
+
 # Les routines distantes et les pipelines en pause ne rattrapent pas leur passé.
 pipelines_cat = yaml.safe_load(
     (Path(__file__).resolve().parents[1] / "docs/architecture/pipelines.yaml").read_text(

@@ -310,6 +310,8 @@
     // nouveaux, ni sur les bandes d'une ligne.
     const legend = (line) => `Mentions ${lens.over}.${lens.fair && line ? " Trait\u00a0:\u00a0moyenne\u00a0d'avant." : ""}`;
     const loose = lens.loose ? "Comptage large, mots voisins compris\u00a0: un écart peut n'être qu'apparent." : null;
+    // La première section dit aussi quelle semaine manque à la comparaison.
+    const partial = lens.partial.length ? `${lens.partial.length > 1 ? "Semaines non comparées" : "Semaine non comparée"}, trop peu de mentions\u00a0: ${lens.partial.map((iso) => fmt.dayShort(iso)).join(", ")}.` : null;
     const groups = [
       { title: "Suivis", terms: mine, word: true },
       { title: "En baisse", terms: others(lens.down), note: lens.stricter && `Comptage plus strict depuis le ${fmt.dayShort(lens.stricter)}\u00a0: une baisse peut n'être qu'apparente.` },
@@ -332,13 +334,13 @@
           <Section title="Ce qui monte" count={lens.rising.length} note={legend(lens.rising.some(hasLevel))} className="sig-rising">
             <Recorder terms={lens.rising.slice(0, 5)} {...shared} wide={wide} />
             {lens.rising.length > 5 ? <Terms label="Montent aussi" terms={lens.rising.slice(5)} {...shared} /> : null}
-            {loose ? <p className="u-note">{loose}</p> : null}
+            {loose || partial ? <p className="u-note">{[partial, loose].filter(Boolean).join(" ")}</p> : null}
           </Section>
         ) : null}
         {groups.map(({ title, terms, note, slim, word }, i) => {
           const head = !lens.rising.length && !i;   // rien ne monte : ce premier groupe dit ce qu'on compte
           return (
-            <Section key={title} title={title} count={terms.length} note={[head && legend(terms.some((t) => hasLevel(t) && (!slim || t.back))), head && loose, note].filter(Boolean).join(" ")} fold={slim && !head ? "closed" : undefined}>
+            <Section key={title} title={title} count={terms.length} note={[head && legend(terms.some((t) => hasLevel(t) && (!slim || t.back))), head && partial, head && loose, note].filter(Boolean).join(" ")} fold={slim && !head ? "closed" : undefined}>
               <Terms label={title} terms={terms} slim={slim} word={word} {...shared} />
             </Section>
           );

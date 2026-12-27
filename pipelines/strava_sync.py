@@ -20,6 +20,8 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
+from token_store import persist
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -185,29 +187,29 @@ def load_refresh_token_from_supabase(url, service_key):
     return None
 
 
+def known_activity_ids(url, service_key):
+    """Les activités déjà en base ; vide si la lecture échoue (tout se relit)."""
+    try:
+        resp = requests.get(f"{url}/rest/v1/strava_activities", params={"select": "id", "limit": 10000},
+                            headers=supabase_headers(service_key), timeout=15)
+        return {row["id"] for row in resp.json()} if resp.status_code == 200 else set()
+    except requests.RequestException:
+        return set()
+
+
 def save_refresh_token_to_supabase(url, service_key, token):
     """Persist the latest refresh_token in user_profile (upsert on key)."""
     headers = supabase_headers(service_key)
     headers["Prefer"] = "resolution=merge-duplicates"
-    resp = requests.post(
+    # Cet appel n'a lieu QUE si Strava a fait tourner le jeton : ne pas l'écrire
+    # condamne le passage suivant, donc on insiste, puis on lève.
+    persist(lambda: requests.post(
         f"{url}/rest/v1/user_profile",
         headers=headers,
         data=json.dumps({"key": "strava_refresh_token", "value": token}),
         timeout=15,
-    )
-    if resp.status_code in (200, 201, 204):
-        print("[supabase] Saved new refresh_token to user_profile")
-    else:
-        # Cet appel n'a lieu QUE si Strava a fait tourner le token — donc dans
-        # le seul cas où ne pas l'écrire condamne le run suivant. L'ancien
-        # WARNING laissait passer une bombe à retardement silencieuse : run
-        # vert aujourd'hui, panne inexplicable demain. C'est précisément le
-        # scénario qui a tué withings_sync pendant trois mois.
-        raise RuntimeError(
-            f"Persistance du refresh_token Strava échouée ({resp.status_code}): {resp.text}. "
-            f"Le token précédent est désormais invalide — relancer "
-            f"python scripts/strava_oauth_init.py."
-        )
+    ), "Strava", "Le jeton précédent ne vaut plus rien : relancer python scripts/strava_oauth_init.py.")
+    print("[supabase] Saved new refresh_token to user_profile")
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +279,10 @@ def sync(dry_run=False):
         print("[strava] No new activities. Done.")
         return
 
-    # Step 3: Fetch details for each activity
+    # Step 3: Fetch details for each activity. Celles qui manquent d'abord : si le
+    # quota s'épuise, seules des relectures sautent.
+    known = known_activity_ids(supabase_url, service_key)
+    activity_list = sorted(activity_list, key=lambda a: a["id"] in known)
     raw_rows = []
     mapped_rows = []
     errors = 0
@@ -290,6 +295,13 @@ def sync(dry_run=False):
             detail = fetch_activity_detail(access_token, activity_id)
         except requests.HTTPError as e:
             print(f"[strava] WARNING: Failed to fetch #{activity_id}: {e}")
+            if getattr(e.response, "status_code", None) == 429:
+                left = activity_list[i - 1:]
+                missed = sum(a["id"] not in known for a in left)
+                errors += missed
+                print(f"[strava] Quota atteint : {missed} sortie(s) nouvelle(s) et "
+                      f"{len(left) - missed} relecture(s) remises au prochain passage")
+                break
             errors += 1
             continue
 
@@ -322,6 +334,9 @@ def sync(dry_run=False):
     print("=" * 60)
     print(f"  DONE — {len(mapped_rows)} synced, {errors} errors")
     print("=" * 60)
+    if errors:
+        print(f"::error::{errors} activité(s) Strava non lue(s), le reste est écrit.")
+        sys.exit(1)
 
 
 # ---------------------------------------------------------------------------

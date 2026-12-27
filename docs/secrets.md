@@ -8,7 +8,7 @@ Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelin
 
 | Secret | Usage |
 |---|---|
-| `GEMINI_API_KEY` | Google AI Studio (Flash-Lite, palier gratuit) — `main.py` (recherche web, brief, articles RTE, fiches du wiki), `pipelines/veille_picks.py` (sélection et recalibrage) et `pipelines/jp_vocab_sync.py` (vocabulaire japonais) |
+| `GEMINI_API_KEY` | Google AI Studio (Flash-Lite, palier gratuit) — `main.py` (recherche web, brief, fiches du wiki), `pipelines/veille_picks.py` (sélection et recalibrage) et `pipelines/jp_vocab_sync.py` (vocabulaire japonais) |
 | `SUPABASE_URL` | `https://mrmgptqpflzyavdfqwwv.supabase.co` |
 | `SUPABASE_KEY` | Publishable key (`sb_publishable_...`), injectée par le seul `daily_digest.yml` : repli de `main.py` si `SUPABASE_SERVICE_KEY` manque. Le front ne lit pas ce secret, il a sa propre copie en dur dans `cockpit/lib/supabase.js` |
 | `SUPABASE_SERVICE_KEY` | Service role key : bypass RLS pour les pipelines backend ; aussi utilisée par `pipelines/backup_supabase.py` (sauvegarde hebdo, ADR-37) |
@@ -34,7 +34,7 @@ Liste des secrets injectés dans les GitHub Actions et utilisés par les pipelin
 | `GMAIL_APP_PASSWORD` | Mot de passe d'app Gmail |
 | `RECIPIENT_EMAIL` | Email destinataire |
 
-Facultatifs depuis le 2026-11-24 (étape 10/10 de `main.py`) : si l'un des trois manque, l'étape mail est sautée ; si Gmail refuse la connexion ou l'envoi (délai de 30 s), c'est un avertissement, le run reste vert.
+Facultatifs depuis le 2026-11-24 (étape 9/9 de `main.py`) : si l'un des trois manque, l'étape mail est sautée ; si Gmail refuse la connexion ou l'envoi (délai de 30 s), c'est un avertissement, le run reste vert.
 
 ## Strava (pipeline `pipelines/strava_sync.py`)
 

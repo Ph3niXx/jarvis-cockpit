@@ -74,7 +74,7 @@ Règles visuelles, pièces du kit et écrans : [design-system.md](design-system.
 | `veille_picks.py` | aucun : à la fin de chaque run de `daily_digest` (workflow_run) | `daily_picks`, règles de goût dans `user_profile` |
 | `pipeline_health.py` | 09:00 | `pipeline_health` |
 | `backup_supabase.py` | dimanche 04:00 | archive chiffrée en artefact de run (aucune table) |
-| `media_tracker_common.py`, `igdb_client.py`, `igdb_map.py` | aucun | Modules partagés (transport Supabase, appels à Gemini notés en base, client et traduction IGDB) |
+| `media_tracker_common.py`, `igdb_client.py`, `igdb_map.py`, `feed_health.py`, `token_store.py` | aucun | Modules partagés (transport Supabase, appels à Gemini notés en base, client et traduction IGDB, pannes des collectes RSS, jetons tournés) |
 | `tmdb_sync.py` | aucun workflow (dormant) | `anime_articles` |
 | `requirements-*.txt` | aucun | Dépendances isolées par pipeline |
 
@@ -107,8 +107,10 @@ Les repères parmi les fichiers `005` à `040` :
 | `012_claude_ecosystem.sql` | Table `claude_ecosystem` (`history_notes`, en base, n'a pas de migration versionnée) |
 | `013_jobs_inherit_status.sql` | Trigger `jobs_inherit_user_status` |
 | `037` à `038` | Tables de la chaîne Once Upon a Nerd (`creator_*`) |
-| `039_media_date_precision.sql`, `040_pipeline_health_statuts.sql` | Colonne `media_entries.start_date_precision` (ADR-66) ; statuts `degraded` et `paused` de `pipeline_health` (ADR-68). Écrites le 2026-11-24, **non appliquées** au 2026-11-26 : le code tourne sans elles, en mode dégradé |
-| `041_media_trailers.sql` | Table `media_trailers`, colonne `media_entries.trailers_checked_at` (ADR-73). À appliquer avant la mise en ligne de l'onglet qui la lit |
+| `039_media_date_precision.sql`, `040_pipeline_health_statuts.sql` | Colonne `media_entries.start_date_precision` (ADR-66) ; statuts `degraded` et `paused` de `pipeline_health` (ADR-68). Appliquées le 2026-12-27 |
+| `041_media_trailers.sql` | Table `media_trailers`, colonne `media_entries.trailers_checked_at` (ADR-73). Appliquée |
+| `042_creator_readings_compact.sql` | Fonction `compact_creator_readings()` et copie des relevés retirés. Appliquée le 2026-12-27 |
+| `043_anime_models.sql` | Tables `anime_model_*`, en base depuis le 2026-12-04 sous le nom `039_anime_models` |
 
 D'autres, `001` à `008`, sont dans `jarvis/migrations/`.
 
@@ -123,7 +125,7 @@ D'autres, `001` à `008`, sont dans `jarvis/migrations/`.
 
 | Fichier | Rôle |
 |---|---|
-| `daily_digest.yml` | Cron quotidien 03:23 UTC (`main.py`) |
+| `daily_digest.yml` | Cron quotidien 00:07 UTC (`main.py`) |
 | `veille-picks.yml` | Sélection de la veille, lancée par la fin de `daily_digest.yml` (workflow_run) |
 | `strava-sync.yml`, `withings-sync.yml`, `steam-sync.yml` | API perso (Strava en lancement manuel seulement) |
 | `sport-sync.yml`, `gaming-sync.yml`, `anime-sync.yml`, `news-sync.yml` | Crons RSS satellites |

@@ -264,6 +264,33 @@ tables:
       soir ») de la Médiathèque, seule à la lire. Copiée par backup_supabase
       depuis le 2026-11-24 (ADR-68).
 
+  - name: anime_model_articles
+    owner_pipeline: none
+    rls: authenticated
+    domain: anime
+    status: orphan
+    notes: >-
+      Veille des modèles d'images d'anime (sql/043), créée le 2026-12-04. Vide :
+      aucun pipeline ni onglet ne la connaît encore. Gardée le 2026-12-27.
+
+  - name: anime_model_sources
+    owner_pipeline: none
+    rls: service_role
+    domain: anime
+    status: orphan
+    notes: >-
+      Les 7 sources réglées à la main pour cette veille. Hors
+      sauvegarde : le cockpit ne peut pas la lire.
+
+  - name: anime_model_terms
+    owner_pipeline: none
+    rls: service_role
+    domain: anime
+    status: orphan
+    notes: >-
+      Les 11 termes de tri réglés à la main pour cette veille. Hors
+      sauvegarde : le cockpit ne peut pas la lire.
+
   - name: anime_articles
     owner_pipeline: anime_sync
     rls: authenticated
@@ -344,6 +371,14 @@ tables:
     owner_pipeline: creator_sync
     rls: authenticated
     domain: business
+
+  - name: creator_readings_removed
+    owner_pipeline: creator_sync
+    rls: service_role
+    domain: business
+    notes: >-
+      Copie des 8 878 relevés répétés retirés le 2026-12-27 (sql/042). Aucun
+      lecteur ; à supprimer après une première sauvegarde vérifiée.
 
   - name: daily_briefs
     owner_pipeline: daily_digest
@@ -651,9 +686,10 @@ tables:
     owner_pipeline: daily_digest
     rls: authenticated
     domain: veille
+    status: orphan
     notes: >-
-      Résultats de la recherche web « articles RTE » de main.py (étape 8/10,
-      non bloquante). Aucun onglet ne la lit (ADR-37) ; hors sauvegarde
+      Résultats de la recherche web « articles RTE » de main.py, arrêtée le
+      2026-12-27 : aucun onglet ne les a jamais lus (ADR-37). Hors sauvegarde
       (EXCLUDED de backup_supabase). Schéma : sql/rte_articles_migration.sql.
 
   - name: rte_usecases
@@ -663,7 +699,7 @@ tables:
     status: orphan
     notes: >-
       L'étape enrich_rte de weekly_analysis.py ne l'écrivait déjà plus (les
-      articles RTE passent par main.py) ; son seul lecteur, l'indexeur de
+      articles RTE passaient par main.py) ; son seul lecteur, l'indexeur de
       l'assistant local, a été retiré le 2026-11-24 (ADR-57, ADR-58). Copiée
       par backup_supabase depuis le 2026-11-24 (ADR-68).
 

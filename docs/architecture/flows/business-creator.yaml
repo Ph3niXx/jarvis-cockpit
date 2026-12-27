@@ -19,7 +19,7 @@ pipeline:
   cron: "17 4 * * *, 43 6 * * *, 23 11 * * *, 37 15 * * *, 53 17 * * *, 23 19 * * *, 41 21 * * *, 53 23 * * *"
   trigger: "Huit passages par jour à des minutes creuses, calés sur les publications (TikTok, YouTube, Instagram), le matin et la soirée de Paris. Aussi workflow_dispatch par le bouton « Rafraîchir les chiffres » de l'onglet, via supabase/functions/creator-refresh (ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)"
   steps:
-    - "Lit les posts de Buffer dus depuis 40 jours (au-delà, il ne les relit plus), ou depuis 30 jours si l'offre gratuite refuse le reste."
+    - "Lit les posts de Buffer dus depuis 40 jours (au-delà, il ne les relit presque plus), ou depuis 30 jours si l'offre gratuite refuse le reste."
     - "Retrouve l'épisode de chaque post : par la base, par l'adresse de la vidéo, ou par le post d'un autre réseau parti le même jour."
     - "Enregistre d'abord les épisodes, les posts et un relevé de leurs chiffres : une page publique muette ne les fait pas perdre. Un post programmé qui a disparu de Buffer est marqué comme tel, jamais un post publié."
     - "Relit les compteurs publics des posts TikTok et YouTube des 14 derniers jours (ADR-55) et les enregistre aussitôt : l'onglet les attend pour se recharger."

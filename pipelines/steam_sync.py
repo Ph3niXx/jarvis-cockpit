@@ -71,7 +71,8 @@ def steam_get(api_key, interface, method, version=1, params=None):
             if resp.status_code >= 500:
                 wait = 2 ** attempt
                 print(f"[steam] Server error {resp.status_code}, retrying in {wait}s")
-                time.sleep(wait)
+                if attempt < MAX_RETRIES:
+                    time.sleep(wait)
                 continue
             return resp.json()
         except requests.RequestException as e:
@@ -79,6 +80,11 @@ def steam_get(api_key, interface, method, version=1, params=None):
                 raise
             print(f"[steam] Request failed: {e}, retrying...")
             time.sleep(2 ** attempt)
+    if 'GetOwnedGames' in method:
+        # Prise pour une bibliothèque vide, la panne laissait un jour sans relevé
+        # et un passage vert.
+        print(f"FATAL: Steam n'a répondu que des erreurs 5xx en {MAX_RETRIES} essais")
+        sys.exit(1)
     return {}
 
 
@@ -158,8 +164,8 @@ def sync_library(api_key, steam_id, supabase_url, service_key, dry_run):
     print(f"[steam] Library: {len(games)} games owned")
 
     if not games:
-        print("[steam] WARNING: No games returned — profile might be private")
-        return []
+        print("FATAL: Steam rend une bibliothèque vide : profil privé, ou panne de Steam (cf. docs/steam-setup.md)")
+        sys.exit(1)
 
     # Get recently played
     recent_data = steam_get(api_key, "IPlayerService", "GetRecentlyPlayedGames", params={
@@ -203,27 +209,35 @@ def sync_library(api_key, steam_id, supabase_url, service_key, dry_run):
 # ---------------------------------------------------------------------------
 
 def compute_daily_stats(supabase_url, service_key, dry_run):
-    """Compare today's snapshot with yesterday's to compute play deltas."""
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+    """Compare today's snapshot with the previous one to compute play deltas."""
+    now = datetime.now(timezone.utc)
+    today = now.strftime("%Y-%m-%d")
 
     today_snap = sb_get(supabase_url, service_key, "steam_games_snapshot",
-                        {"select": "appid,name,playtime_forever_minutes",
+                        {"select": "appid,name,playtime_forever_minutes,playtime_2weeks_minutes",
                          "snapshot_date": f"eq.{today}", "limit": "5000"})
-    yest_snap = sb_get(supabase_url, service_key, "steam_games_snapshot",
-                       {"select": "appid,playtime_forever_minutes",
-                        "snapshot_date": f"eq.{yesterday}", "limit": "5000"})
-
-    if not yest_snap:
-        print("[stats] No yesterday snapshot — stats will be available tomorrow")
+    # Le relevé d'avant, pas celui de la veille exacte : un passage qui glisse
+    # après minuit UTC saute un jour, et le temps joué se perdait.
+    floor = (now - timedelta(days=7)).strftime("%Y-%m-%d")
+    last = sb_get(supabase_url, service_key, "steam_games_snapshot",
+                  {"select": "snapshot_date", "snapshot_date": f"lt.{today}",
+                   "order": "snapshot_date.desc", "limit": "1"})
+    previous = last[0]["snapshot_date"][:10] if last else ""
+    if previous < floor:
+        print("[stats] Aucun relevé dans les 7 jours d'avant : pas d'écart à calculer")
         return
-
-    yest_map = {s["appid"]: s["playtime_forever_minutes"] for s in yest_snap}
+    prev_snap = sb_get(supabase_url, service_key, "steam_games_snapshot",
+                       {"select": "appid,playtime_forever_minutes",
+                        "snapshot_date": f"eq.{previous}", "limit": "5000"})
+    prev_map = {s["appid"]: s["playtime_forever_minutes"] for s in prev_snap}
 
     deltas = []
     for g in today_snap:
-        prev = yest_map.get(g["appid"], g["playtime_forever_minutes"])
-        delta = g["playtime_forever_minutes"] - prev
+        total = g["playtime_forever_minutes"]
+        if g["appid"] in prev_map:
+            delta = total - prev_map[g["appid"]]
+        else:   # entré dans la bibliothèque depuis : au plus ses deux dernières semaines
+            delta = min(total, g.get("playtime_2weeks_minutes") or 0)
         if delta > 0:
             deltas.append({"name": g["name"], "minutes": delta})
 

@@ -90,7 +90,7 @@ Les fonctions de lecture sont testées sous node par [tests/test_signals_ideas_t
 La première apparition d'un terme vient de sa fiche du wiki. Sans fiche, seule la plus ancienne semaine chargée est connue : le terme n'est jamais dit nouveau.
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)), après l'enregistrement des articles : `refresh_week_signals()` recompte la semaine en cours depuis `articles` et la réécrit en entier. Un terme vaut le nombre d'articles de la semaine qui le citent en mot entier, casse et accents ignorés. Le dictionnaire `CONCEPT_KEYWORDS` fait correspondre 75 mots-clés à 61 termes.
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)), après l'enregistrement des articles : `refresh_week_signals()` recompte la semaine en cours depuis `articles` et la réécrit en entier. Un terme vaut le nombre d'articles de la semaine qui le citent en mot entier, casse et accents ignorés. Le dictionnaire `CONCEPT_KEYWORDS` fait correspondre 75 mots-clés à 61 termes.
 - Les semaines comptées avant cette règle gardent leurs chiffres, plus généreux : le comptage cherchait des morceaux de mots.
 
 ## Appels externes
@@ -112,6 +112,7 @@ La première apparition d'un terme vient de sa fiche du wiki. Sans fiche, seule 
 - **Rien ne monte** : pas d'enregistreur ; le premier groupe dit alors ce que les nombres comptent.
 - **Relevé arrêté** : deux semaines sans relevé, une seule dès le mardi, ou un lundi si la semaine finie n'a pas atteint son samedi. La phrase d'état donne la dernière semaine, qui n'entre plus dans la comparaison : elle est sans doute coupée. Le Carnet ne propose alors plus de piste.
 - **Semaine sans aucune mention** : la veille était en panne. Ce n'est pas un zéro : la semaine reste vide sur les courbes et la comparaison la saute.
+- **Semaine lue en partie** : sous 60 % de la médiane des autres semaines comptées de la même façon, elle garde ses barres mais la comparaison la saute, et une note la nomme.
 - **Moins de huit semaines pleines** (longue panne, table neuve) : aucune comparaison, seul un terme nouveau se distingue. Les autres sont rangés par mentions, et la phrase d'état dit que c'est trop peu.
 - **Table vide** : l'écran le dit et mène à l'état des sources. Un relevé arrêté depuis plus de douze semaines garde son dernier état connu, daté.
 - **Retour dans l'onglet** : pendant dix minutes, le terme ouvert, ses articles et les groupes dépliés sont repris, sauf si un autre onglet demande un terme.
@@ -120,13 +121,15 @@ La première apparition d'un terme vient de sa fiche du wiki. Sans fiche, seule 
 - **Terme suivi qui n'est plus cité** : il quitte la liste après douze semaines, et revient avec son suivi si la veille le cite à nouveau.
 
 ## Limitations connues / TODO
-- [ ] **Deux règles de comptage** : les semaines d'avant le mot entier n'ont pas été recomptées. Pour les sigles (RAG, LoRA), l'ancien chiffre vient surtout d'articles qui n'en parlent pas. `refresh_week_signals(today=…)` sait recompter une semaine passée.
+- [ ] **Deux règles de comptage** : les semaines d'avant le mot entier n'ont pas été recomptées. Pour les sigles (RAG, LoRA), l'ancien chiffre vient surtout d'articles qui n'en parlent pas. À lancer une fois, à la main : workflow « AI Cockpit Pipeline », `recount_weeks` = 12. Puis retirer la note de l'écran (`stricter`, lib/signals-view.js) et cette ligne.
 - [ ] **Mots ambigus** : « transformer », « flexibility » ou « serving » comptent aussi des articles hors IA.
 - [ ] **Dictionnaire figé** : ajouter un terme demande de modifier `main.py`.
 - [ ] **Dix adresses par terme et par semaine** : la fiche d'un terme très cité ne liste pas tous les articles comptés.
 - [ ] **Longue panne** : l'onglet lit douze semaines depuis aujourd'hui, pas depuis la dernière relevée. Après cinq semaines d'arrêt, il n'en reste pas huit à comparer.
 
 ## Dernière MAJ
+2026-12-27 : les semaines d'avant peuvent se recompter depuis le workflow
+2026-12-27 : une semaine passée lue en partie (moins de 60 % des mentions habituelles) n'est plus comparée, et l'écran la nomme ; le lundi se compte en temps universel, comme les semaines.
 2026-12-23 : **refonte (ADR-69).** Liste et fiche au lieu de trois vues. La tendance se lit sur quatre semaines pleines : la semaine en cours n'est plus comparée, un écart que le hasard explique ou un pic déjà retombé ne compte plus, et un terme qui sort d'un creux « remonte ». Nouveau : le sens du terme, « En faire une idée », les versions d'un produit réunies, les douze semaines dans le CSV. Retirés, d'après les données réelles : le cycle de hype (42 termes sur 49 y étaient « en déclin » parce qu'absents de la semaine), les co-occurrences (trois liens au mieux, aucun la semaine du relevé), « Voir la veille filtrée » (la recherche ne rendait rien pour 30 termes sur 49 ; la fiche liste les articles), la fenêtre de 4, 8 ou 12 semaines, les filtres et la sélection « À surveiller », remplacés par les groupes.
 
 2026-11-24 : comptage au mot entier dans le pipeline, semaines du calendrier, sources par titre et domaine, retrait de l'assistant local et de l'analyse hebdomadaire. Avant : voir l'historique git de ce fichier.

@@ -175,6 +175,10 @@ check("un jeu deja classe n'est redemande que s'il a ete relance APRES",
         quinzaine("jour-inconnu", { status: "dropped", updated_at: "2026-11-01T21:00:00Z" }, null),
       ]).map(c => c.t.id), ["relance"]);
 
+// Le releve date une soiree du lendemain : « Fini » repondu le soir meme n'est pas une relance.
+check("fini le soir de sa derniere partie : pas redemande le lendemain, mais redemande s'il est relance",
+      ["2026-11-21", "2026-11-22"].map((day) => V.suggestPlaying([quinzaine("soir", { status: "finished", updated_at: "2026-11-20T21:00:00Z" }, day)]).length), [0, 1]);
+
 // ── plateforme : ou TU possedes le jeu, pas ou il existe ─────
 // Piege ecarte volontairement : game_titles.platforms (IGDB) liste les
 // plateformes ou le jeu EXISTE. Filtrer dessus afficherait sous « Switch »
@@ -348,10 +352,16 @@ check("releve le plus recent : lignes sans date gardees telles quelles",
 // ── fenetre des stats quotidiennes : tout le cumul annuel ────────────
 // L'ancienne limite de 180 lignes perdait les premiers mois de l'annee dans
 // « Heures de jeu », des que l'historique depassait 180 jours.
-check("fenetre des stats : depuis le 1er janvier en fin d'annee", V.statsWindowStart(AUJ), "2026-01-01");
+check("fenetre des stats : depuis le 1er janvier en fin d'annee", V.statsWindowStart(AUJ), "2025-12-29");
 check("fenetre des stats : 90 jours du graphique en debut d'annee",
-      V.statsWindowStart("2026-02-10", 90), "2025-11-13");
-check("fenetre des stats : fenetre plus longue que l'annee", V.statsWindowStart(AUJ, 400), "2025-10-21");
+      V.statsWindowStart("2026-02-10", 90), "2025-11-10");
+check("fenetre des stats : fenetre plus longue que l'annee", V.statsWindowStart(AUJ, 400), "2025-10-20");
+for (const today of ["2027-01-01", "2027-01-04", "2027-02-17"]) {
+  // Une heure par jour, sans exception : aucune semaine passee ne peut en valoir moins de sept.
+  const from = V.statsWindowStart(today, 90), rows = [];
+  for (let t = Date.parse(from); t <= Date.parse(today); t += 86400000) rows.push({ stat_date: new Date(t).toISOString().slice(0, 10), total_playtime_minutes: 60 });
+  check(`fenetre des stats : au ${today}, chaque semaine passee est entiere`, [...new Set(V.weeklyPlay(rows, today).slice(0, -1).map((w) => w.minutes))], [420]);
+}
 check("fenetre des stats : date illisible", V.statsWindowStart("hier"), null);
 
 // ── rail « A venir » date du jour ────────────────────────────────────
@@ -750,6 +760,14 @@ check("geste : les lignes d'avant ne changent pas", suivi.progress[0].status, "w
     return rows.map((r) => r.acknowledged);
   };
   check("annonces : le jeu redemande revient en entier, et lui seul ; sinon un retrait tient", [await apres(true), await apres(false)], [[false, false, true], [true, true, true]]);
+}
+
+{
+  // « Annuler » rend la ligne avec sa date : une envie ancienne ne passe pas en tete.
+  const PANEL = readFileSync(join(here, "..", "cockpit", "panel-gaming.jsx"), "utf8"), debut = PANEL.indexOf("const restore = (id, row) =>"), sent = [];
+  const restore = new Function("saveRow", "upsert", "write", PANEL.slice(debut, PANEL.indexOf("\n    });\n", debut) + 8) + "return restore;")((id, row, save) => save(true), async (t, rows) => { sent.push(...rows); return rows; }, async () => {});
+  await restore("a", { status: "wishlist", updated_at: "2026-08-13T10:00:00Z" });
+  check("annuler : la ligne retrouve sa date", [sent[0].status, sent[0].updated_at], ["wishlist", "2026-08-13T10:00:00Z"]);
 }
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");

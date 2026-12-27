@@ -81,8 +81,8 @@
 pipelines:
   - id: daily_digest
     name: "Veille IA quotidienne (Gemini)"
-    cron: "23 3 * * *"
-    human_time: "Tous les jours 03:23 UTC"
+    cron: "7 0 * * *"
+    human_time: "Tous les jours 00:07 UTC"
     workflow_file: ".github/workflows/daily_digest.yml"
     health:
       domain: veille_ia
@@ -111,7 +111,6 @@ pipelines:
       - daily_briefs
       - wiki_concepts         # compteurs + fiches (3 par jour) depuis le 2026-11-24
       - signal_tracking
-      - rte_articles          # aucun lecteur front (ADR-37)
       - gemini_api_calls
     read_tables:
       - articles              # semaines ISO en cours et précédente, pour les signaux
@@ -121,14 +120,16 @@ pipelines:
     budget_usd: 0
     status: active
     notes: >-
-      Cron unique tous les jours à 03:23 UTC depuis le 2026-11-24 (avant : 06:00).
-      Minute non ronde en pleine nuit, parce que GitHub retarde d'abord les crons
-      du début d'heure : `0 6 * * *` partait entre 06:37 et 07:24 UTC mi-août, à
-      14:06 UTC en médiane en novembre (7 à 9 h de retard). veille_picks démarre à
-      la fin de ce workflow (workflow_run). Ordre des 10 étapes : ping Supabase, collecte RSS,
+      Cron unique tous les jours à 00:07 UTC depuis le 2026-12-27 (03:23 depuis le
+      2026-11-24, 06:00 avant). Une minute non ronde ne suffit pas : à 03:23, départ
+      vers 10:40 UTC (7 h de retard, du 24 au 26 décembre), quand les créneaux
+      voisins de minuit n'en avaient que 2 à 5. veille_picks démarre à
+      la fin de ce workflow (workflow_run). L'entrée manuelle `recount_weeks` (un
+      nombre) ne fait que recompter les signaux des semaines d'avant, sans collecte
+      ni Gemini. Ordre des 9 étapes : ping Supabase, collecte RSS,
       sauvegarde des articles AVANT tout appel Gemini, compteurs du wiki (articles
       nouveaux seulement), signaux de la semaine recalculés depuis `articles`,
-      recherche web, brief, articles RTE, fiches du wiki (3 par jour), mail
+      recherche web, brief, fiches du wiki (3 par jour), mail
       facultatif. Gemini : client en API v1beta (google-genai 3.x vise v1, sans
       recherche Google : 100 % d'échecs du 2026-11-06 au 2026-11-24), SDK borné
       >=2.34,<4, nouvelles tentatives sur 429/5xx (5, 15, 45 s, ou l'attente
@@ -216,6 +217,7 @@ pipelines:
       # Mesurée mais pas sanctionnée : pas de pesée = pas de donnée, pas une panne.
       table: withings_measurements
       date_column: measure_date
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, l'autorisation a expiré.
         1. Suivre docs/withings-setup.md, cinq étapes, la première sur le PC.
@@ -254,7 +256,7 @@ pipelines:
       - steam_game_details
       - steam_achievements
     read_tables:
-      - steam_games_snapshot  # la veille, pour le temps joué par différence
+      - steam_games_snapshot  # le relevé d'avant (7 jours au plus), pour le temps joué par différence
       - steam_game_details    # les jeux déjà complétés
     avg_duration_s: 180
     budget_usd: 0
@@ -294,7 +296,7 @@ pipelines:
     avg_duration_s: 20
     budget_usd: 0
     status: active
-    notes: "Huit créneaux à des minutes creuses (GitHub démarre les crons planifiés avec des heures de retard aux heures pleines) : une vingtaine de minutes après chaque publication (heure de New York, en hiver TikTok 17:30, YouTube 19:00, Instagram 23:30 UTC), le matin, et la soirée de Paris où l'onglet est le plus ouvert. Chaque run ne relit que les posts dus depuis 40 jours, soit 6 ou 7 appels sur les 3 000 par 30 jours de l'offre gratuite ; `--all` relit tout, à la main (ADR-71). Buffer relit chaque réseau une fois par jour (metricsUpdatedAt), à une heure qui dérive d'un jour à l'autre. Un post déjà publié que Buffer ne liste plus n'est jamais rétrogradé en missing. Le journal compte, par réseau, les pages publiques illisibles, avec un avertissement GitHub Actions quand aucune n'a pu être lue ; le compteur YouTube accepte les séparateurs de milliers (avant le 2026-11-24, il se taisait au-delà de 999 vues). Épisode d'un post : base, puis URL de la vidéo hébergée (remplacée par Buffer après publication), puis post frère du même jour à New York (ADR-54). Compteurs publics des posts TikTok et YouTube des 14 derniers jours relus à chaque run, plus frais que Buffer (ADR-55). Aussi lancé à la demande par le bouton « Rafraîchir les chiffres » de l'onglet (Edge Function creator-refresh, workflow_dispatch, concurrency creator-sync, ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)."
+    notes: "Huit créneaux à des minutes creuses (GitHub démarre les crons planifiés avec des heures de retard aux heures pleines) : une vingtaine de minutes après chaque publication (heure de New York, en hiver TikTok 17:30, YouTube 19:00, Instagram 23:30 UTC), le matin, et la soirée de Paris où l'onglet est le plus ouvert. Chaque run ne relit que les posts dus depuis 40 jours, soit 6 ou 7 appels sur les 3 000 par 30 jours de l'offre gratuite ; `--all` relit tout, à la main (ADR-71). Buffer relit chaque réseau une fois par jour (metricsUpdatedAt), à une heure qui dérive d'un jour à l'autre. Un post déjà publié que Buffer ne liste plus n'est jamais rétrogradé en missing. En fin de passage, compact_creator_readings() (sql/042) retire les relevés qui répètent celui d'avant et celui d'après. Le journal compte, par réseau, les pages publiques illisibles, avec un avertissement GitHub Actions quand aucune n'a pu être lue ; le compteur YouTube accepte les séparateurs de milliers (avant le 2026-11-24, il se taisait au-delà de 999 vues). Épisode d'un post : base, puis URL de la vidéo hébergée (remplacée par Buffer après publication), puis post frère du même jour à New York (ADR-54). Compteurs publics des posts TikTok et YouTube des 14 derniers jours relus à chaque run, plus frais que Buffer (ADR-55). Aussi lancé à la demande par le bouton « Rafraîchir les chiffres » de l'onglet (Edge Function creator-refresh, workflow_dispatch, concurrency creator-sync, ADR-56), et par l'onglet lui-même à son ouverture quand un post est devenu dû depuis la dernière collecte (5 min de marge), au plus une fois toutes les 30 min par navigateur, par la même Edge Function (ADR-64)."
 
   - id: sport_sync
     name: "Veille sport RSS"
@@ -336,7 +338,7 @@ pipelines:
         1. Ouvrir le dernier passage : son journal la nomme.
         2. Corriger son adresse dans pipelines/gaming_sync.py.
     script: "pipelines/gaming_sync.py"
-    input_api: "RSS (JeuxVideo.com, Gamekult, IGN, Eurogamer, PC Gamer, Dexerto, GamesIndustry.biz…)"
+    input_api: "RSS (JeuxVideo.com, Gamekult, Eurogamer, PC Gamer, Dexerto, GamesIndustry.biz…)"
     output_tables:
       - gaming_articles
     read_tables: []
@@ -345,7 +347,7 @@ pipelines:
     status: active
 
   - id: anime_sync
-    name: "Veille anime / ciné / séries (+ Jikan)"
+    name: "Veille anime / ciné / séries (+ AniList)"
     cron: "0 7 * * *"
     human_time: "Quotidien 07:00 UTC"
     workflow_file: ".github/workflows/anime-sync.yml"
@@ -354,24 +356,24 @@ pipelines:
       panels: [anime]
       table: anime_articles
       date_column: fetch_date
-      # Les œuvres annoncées de MyAnimeList sont redatées à chaque passage : sans
+      # Les œuvres annoncées (AniList) sont redatées à chaque passage : sans
       # filtre, elles masqueraient des flux d'actualité muets.
-      filter: "source=neq.MyAnimeList"
+      filter: "source=neq.AniList"
       max_age_hours: 30
       remediation: |-
-        Une source ne répond plus, ou MyAnimeList limite les appels.
+        Une source ne répond plus, ou AniList limite les appels.
         1. Ouvrir le dernier passage : son journal dit lequel des deux.
         2. Une limite se lève toute seule : attendre le passage suivant.
         3. Une source : corriger son adresse dans pipelines/anime_sync.py.
     script: "pipelines/anime_sync.py"
-    input_api: "RSS (AlloCiné, Première, ANN, Deadline, Variety…) + Jikan API v4 (MyAnimeList)"
+    input_api: "RSS (AlloCiné, Écran Large, ANN, Deadline, Variety…) + AniList GraphQL (œuvres annoncées)"
     output_tables:
       - anime_articles
     read_tables: []
     avg_duration_s: 60
     budget_usd: 0
     status: active
-    notes: "Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
+    notes: "Une source qui échoue ou reste muette 14 jours donne un avertissement ; le passage n'est rouge que si aucune ne répond ou si la base refuse (pipelines/feed_health.py, partagé par les collectes sport, gaming, anime et actualités). Chacune retire à chaque passage ses articles reçus et publiés il y a plus de 180 jours, depuis le 2026-12-27. Les annonces viennent d'AniList (trois essais) depuis le 2026-12-27 : les machines de GitHub ne joignaient plus Jikan (Errno 101) et l'agenda était figé depuis le 10 juillet. Pipeline TMDB (pipelines/tmdb_sync.py) scaffoldé mais pas de workflow actif ; nécessite TMDB_API_KEY. À ne pas confondre avec tmdb_tracker_sync, qui alimente la médiathèque : tmdb_sync alimenterait les sorties de cet onglet (`anime_articles`). Les deux ne partagent que le secret."
 
   - id: anime_tracker_sync
     name: "Médiathèque anime (tracker AniList)"
@@ -451,8 +453,9 @@ pipelines:
       # Volontairement sans sonde de fraîcheur : depuis le 2026-08-14, le front
       # écrit lui aussi game_titles / game_releases / game_franchises (ADR-36)
       # et aucune colonne ne distingue le pipeline de l'utilisateur. Une sonde
-      # serait verte grâce aux écritures du front. L'onglet Santé écrit donc
-      # « inconnu » plutôt qu'un vert qui mentirait.
+      # serait verte grâce aux écritures du front : seul l'âge du dernier run
+      # alerte.
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, le secret de l'application Twitch a changé : IGDB s'en sert pour ouvrir sa base.
         1. Créer un secret sur dev.twitch.tv.
@@ -544,7 +547,8 @@ pipelines:
       l'amont pour sortir rouge sur une table vide. Un daily_digest rouge déclenche quand même
       la sélection (son verdict tombe après l'écriture des articles) ; annulé ou sauté, non.
       Nouvelles tentatives Gemini sur 429/5xx (10 puis 30 s) : le 503 du 2026-11-16 avait
-      laissé la journée sans sélection. Pipeline SÉPARÉ de
+      laissé la journée sans sélection. Digest fini avant minuit UTC et jour encore vide : il sert
+      la veille, si elle n'a pas déjà sa sélection. Pipeline SÉPARÉ de
       main.py délibérément : si la sélection casse, le brief doit continuer. Le Brief montre
       alors les articles que la synthèse résume (buildBriefTop), et le Top la dernière sélection
       ou, passé deux jours, les derniers arrivés (buildTop, `picked: false`). Mais « continuer » n'est
@@ -583,6 +587,7 @@ pipelines:
       # Pas de max_age_hours : le vocabulaire n'est alimenté qu'à l'ajout d'une
       # franchise. Ne rien écrire pendant des semaines est nominal. On mesure
       # pour pouvoir dire « Rien de nouveau depuis N jours », jamais pour sanctionner.
+      max_run_age_hours: 72
       remediation: |-
         Le plus souvent, la clé Gemini n'est plus valable.
         1. Vérifier le secret GitHub GEMINI_API_KEY.
@@ -754,7 +759,7 @@ pipelines:
       domain: socle
       panels: []
       # Cron hebdomadaire (168 h) + 24 h de marge pour le retard de déclenchement
-      # GitHub, qui va couramment de 30 à 60 min. C'est le SEUL signal de cette
+      # GitHub, qui va couramment de 30 à 60 min (de 7 à 22 h pour la veille, mesuré du 2026-11-20 au 2026-12-26). C'est le SEUL signal de cette
       # brique : sans cette clé, un cron qui cesserait d'être déclenché la
       # laisserait verte indéfiniment (ADR-45).
       max_run_age_hours: 192

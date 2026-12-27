@@ -10,7 +10,7 @@ Retrouver quelque chose dont on se souvient à moitié : un article lu il y a tr
 
 ## Parcours utilisateur
 1. Ouvre « Recherche » depuis la navigation. Sur l'ordinateur, le champ est prêt : il suffit de taper. Sur le téléphone, le champ attend un toucher, pour que le clavier ne cache pas les points de départ.
-2. Ou part de ce qui est affiché : une recherche enregistrée, une recherche récente, un concept en vue, une source. Un clic lance la recherche. Un clic sur le nom d'un sujet donne tous ses articles, les plus récents d'abord.
+2. Ou part de ce qui est affiché : une recherche enregistrée, une recherche récente, un concept en vue, une source. Un clic lance la recherche ; une source se cherche par son nom exact, entre guillemets. Un clic sur le nom d'un sujet donne tous ses articles, les plus récents d'abord.
 3. Dès deux lettres, en français ou en anglais, les résultats arrivent, terme surligné. Les articles dont le titre répond passent devant, puis ceux dont seul le résumé ou la source répond, avec le passage en cause.
 4. Sur un ordinateur ou le Duo ouvert en paysage, lit sous le champ la fiche du wiki qui porte ce nom et ses idées, à droite les articles. Sur une seule colonne, tout se suit : la définition en une ligne, dix articles, les idées.
 5. Descend dans les résultats avec Entrée ou la flèche du bas, puis les flèches ; Échap revient au champ, puis le vide.
@@ -21,7 +21,7 @@ Retrouver quelque chose dont on se souvient à moitié : un article lu il y a tr
 ## Fonctionnalités
 - **Champ unique** : cherche dans les titres, résumés et sources des articles, dans les fiches du wiki et dans les idées avec leurs notes. Plusieurs mots sont tous exigés, dans n'importe quel ordre ; des guillemets gardent une expression entière.
 - **Le titre d'abord** : les articles se lisent en deux parts, ceux dont le titre répond, puis « Dans le résumé ou la source », chacune du plus récent au plus ancien ; chaque ligne dit la source, la rubrique et le moment de la parution. Un article sur le sujet n'est pas noyé parmi ceux qui le citent en passant.
-- **En français comme en anglais** : les articles sont en anglais, le wiki et les idées en français. Les mots les plus courants de la veille se valent, dans les deux sens et dans une phrase : « ia » et « ai », « assurance » et « insurance », « jumeau numérique » et « digital twin ». « Régulation de l'IA » trouve les articles sur « AI regulation ». Les autres mots se cherchent au singulier, avec et sans accents.
+- **En français comme en anglais** : les articles sont en anglais, le wiki et les idées en français. Les mots les plus courants de la veille se valent, dans les deux sens et dans une phrase : « ia » et « ai », « assurance » et « insurance », « jumeau numérique » et « digital twin ». « Régulation de l'IA » trouve les articles sur « AI regulation ». Le mot tapé reste cherché à côté de ses équivalents. Les autres mots se cherchent au singulier, avec et sans accents.
 - **Mots courts et chiffres** : jusqu'à trois lettres, c'est le mot entier, au pluriel près : « ia » ne ramène pas « IAM », ni « rag » « storage ». Quatre lettres se cherchent en début de mot. Un chiffre compte : « gemini 3 » n'est pas « gemini ».
 - **Sujets entiers** : quand la recherche est le nom d'un sujet (« régulation », « agents »), un lien ouvre tous ses articles, trouvés ou non par le mot. Taper ensuite cherche dans ce sujet.
 - **Fiche du wiki** : celle qui porte le nom cherché passe devant, avec sa définition : entière sur un grand écran, en une ligne au téléphone. Les autres montrent le passage qui répond. Avec le filtre « Wiki », toutes se lisent en entier.
@@ -93,10 +93,10 @@ Les quatre lectures (deux pour les articles) partent ensemble, 220 ms après la 
 - **Variables d'env / secrets** : aucune côté front.
 
 ## États & edge cases
-- **Moins de deux lettres** : pas de lecture, les points de départ restent.
+- **Moins de deux lettres, ou une élision seule (« l' »)** : pas de lecture, les points de départ restent.
 - **Première recherche en cours** : un squelette ; ensuite, les résultats précédents restent affichés. Un lecteur d'écran entend « Recherche en cours », puis le nombre.
 - **Entrée tapée avant les résultats** : sur l'ordinateur, le premier résultat prend le focus en arrivant ; au téléphone, le clavier se referme.
-- **Une lecture en échec** : les autres s'affichent, « Lecture incomplète » nomme celle qui manque, avec « Réessayer ». Une nature non lue n'est jamais annoncée vide. **Toutes** : « La recherche n'a pas abouti », avec « Réessayer » aussi.
+- **Une lecture en échec** : les autres s'affichent, « Lecture incomplète » nomme celle qui manque, avec « Réessayer ». Une base muette compte pour un échec au bout de trente secondes. Une nature non lue n'est jamais annoncée vide. **Toutes** : « La recherche n'a pas abouti », avec « Réessayer » aussi.
 - **Aucun article, mais une fiche ou une idée** : « Aucun article pour « … » ». **Rien nulle part** : « Rien pour « … » », avec les mêmes points de départ. L'écran rappelle que les articles sont en anglais ; avec un filtre, il propose de chercher sans.
 - **Un sujet sans article sur la période** : l'écran le dit et propose toutes les dates.
 - **Ponctuation dans la saisie** : `%` et `_` se cherchent tels quels ; une virgule, un point ou un guillemet seul en bout de mot est ignoré, une étoile compte pour une espace, l'apostrophe droite et la courbe se valent. Pour « RAG (Retrieval-Augmented Generation) », l'un des deux noms suffit.
@@ -109,9 +109,10 @@ Les quatre lectures (deux pour les articles) partent ensemble, 220 ms après la 
 - [ ] La base cherche avec les accents : hors des mots de `WORDS`, « resume » ne trouve pas une fiche qui écrit « résumé ». Le surlignage, lui, les ignore. À régler par une colonne sans accents ou l'extension `unaccent`.
 - [ ] À l'intérieur d'une part, l'ordre est chronologique : aucune autre pertinence.
 - [ ] Le sujet et la période ne filtrent que les articles : ni le wiki ni les idées n'en ont.
-- [ ] `WORDS` (lib/search-words.js) recopie une partie des mots clés de `main.py` : à garder d'accord.
+- [ ] `WORDS` (lib/search-words.js) recopie une partie des mots clés de `main.py` : tests/test_search_words.mjs vérifie que chaque concept se retrouve depuis sa puce.
 
 ## Dernière MAJ
+2026-12-27 : une source se cherche par son nom exact ; corriger un accent relance la recherche ; le mot tapé reste cherché à côté de ses équivalents ; une base muette le dit au bout de trente secondes.
 2026-12-23 : **refonte (ADR-69).** La recherche se fait dans la page, plus dans une fenêtre ouverte par un bouton. Ajoutés : les résultats comptés et groupés, les articles dont le titre répond devant les autres, les filtres, la suite des listes, le surlignage, la recherche en français, les mots courts entiers, les points de départ, un sujet parcouru sans rien taper, l'annulation sur place, l'idée ouverte dans le Carnet. Retirés : la fenêtre, ses rappels de touches et le raccourci affiché dans le bouton.
 
 2026-11-24 : une seule fenêtre pour Ctrl+K, idées enfin cherchées, retrait de l'assistant. Avant : voir l'historique git de ce fichier.

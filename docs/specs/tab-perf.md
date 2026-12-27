@@ -115,9 +115,10 @@ Tests : [tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tool
 - [ ] **Meilleures sorties** : repérées sur la longueur totale d'une sortie. Un 10 km rapide au milieu d'une sortie longue n'est pas vu.
 - [ ] **Renforcement** : Strava ne donne ni charges ni répétitions, seule la durée compte.
 - [ ] **Autres sports** (vélo, marche) : pas affichés ; ils servent seulement à reconnaître la reprise de Strava.
-- [ ] **Pause de Strava** : `FORME_SOURCES_EN_PAUSE` la déclare en dur. La surveillance sait l'écrire (statut `paused`, ADR-68), mais la base la refuse tant que `sql/040` n'est pas appliquée. L'onglet lit déjà les deux : la liste pourra partir ce jour-là.
+- [ ] **Pause de Strava** : `FORME_SOURCES_EN_PAUSE` la déclare en dur. La base accepte le statut `paused` depuis le 2026-12-27 (`sql/040`) et l'onglet lit déjà les deux : la liste peut partir.
 
 ## Dernière MAJ
+2026-12-27 : `sql/040` appliquée, la pause de Strava peut se lire en base.
 2026-12-23 : **refonte (ADR-69).** Deux cadrans sur la tôle (course, corps) ; meilleures sorties, journal et grosses semaines sur la fiche. Quand une source se tait, ses périodes se calent sur son dernier relevé : l'onglet affichait des zéros depuis l'arrêt des deux. Ajoutés : le détail d'une sortie avec son tracé, et la reprise des relevés. Les records deviennent « Meilleures sorties » et demandent la vraie distance : 9,5 km passaient pour un 10 km. La course et le renforcement partagent un même axe au lieu de deux sous-onglets aux chiffres en double. Retirés : la bande des sept jours, la série de jours actifs, l'objectif de volume écrit en dur, les étiquettes d'effort, le dénivelé et les calories sur trente jours (ils se lisent dans le détail), la durée moyenne et la discipline principale du renforcement, la courbe de l'eau (elle est dans la bulle de la graisse).
 
 Avant : voir l'historique git de ce fichier.

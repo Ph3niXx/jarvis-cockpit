@@ -38,7 +38,9 @@
   const levelOf = (share, quota) => (share >= (quota.critical_above || 0.9) ? "bad" : share >= (quota.warn_above || 0.75) ? "warn" : undefined);
 
   // Le jour d'un plafond noté : « aujourd'hui », sinon « le 21 décembre ».
-  const today = () => new Date().toISOString().slice(0, 10);
+  // Des jours de Paris, comme les compte la base (get_gemini_usage_stats).
+  const dayIn = (zone, t) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+  const today = () => dayIn("Europe/Paris", Date.now());
   const whenOf = (date) => (date === today() ? "aujourd'hui" : "le " + fmt.date(date));
   const ageOf = (date) => Math.round((new Date(today()) - new Date(date)) / DAY);
 
@@ -72,16 +74,23 @@
     // du jour la reprend, et un plafond touché se rappelle en détail.
     const { day, usage, minute, noted } = gemini;
     const refused = Number(usage && usage.today_rate_limits) || 0;
+    // Google remet le quota à zéro à minuit, heure du Pacifique : un refus d'avant
+    // compte pour la veille. Et un refus parmi des réussites est la limite par
+    // minute : la collecte a recommencé, le quota du jour n'est pas épuisé.
+    const lastRefusal = usage && usage.last_rate_limit_at, before = !!lastRefusal && dayIn("America/Los_Angeles", lastRefusal) !== dayIn("America/Los_Angeles", Date.now());
+    const all = Math.max(refused, Number(usage && usage.today_calls) || 0), spent = refused / all >= 0.5;
     const pace = minute ? minute.used / minute.limit : null;
     const age = noted && noted.observed_at ? ageOf(noted.observed_at) : null;
     const base = { id: "gemini", name: "Gemini", more: noted && noted.hit && age > 0 && age <= RECENT_DAYS ? "Plafond par minute touché " + whenOf(noted.observed_at) : null };
-    if (refused) {
+    if (refused && !before && !spent) {
+      rows.push({ ...base, quota: day, share: day ? day.used / day.limit : undefined, tone: "warn", detail: `${fmt.plural(refused, "refus", "refus")} sur ${fmt.plural(all, "appel")} aujourd'hui, les autres sont passés`, news: `Gemini a refusé ${fmt.plural(refused, "appel")} sur ${fmt.n(all)} aujourd'hui`, refused });
+    } else if (refused && !before) {
       rows.push({ ...base, quota: day, share: 1, tone: "bad", value: fmt.n(refused), unit: "refus", detail: `Limite atteinte aujourd'hui, après ${tie(fmt.plural(day ? day.used : usage.today_calls, "appel"))}, remise à zéro ${tie("vers 9 h")}`, news: `Gemini a refusé ${fmt.plural(refused, "appel")} aujourd'hui`, refused });
     } else if (age === 0 && (noted.hit || levelOf(pace, minute))) {
       rows.push({ ...base, quota: minute, share: pace, tone: noted.hit ? "bad" : levelOf(pace, minute), unit: "par minute", detail: "Plafond par minute, noté aujourd'hui", news: noted.hit ? "Gemini a atteint son plafond par minute aujourd'hui" : `Gemini était à ${pctOf(pace)} de son plafond par minute aujourd'hui` });
     } else if (day) {
       const share = day.used / day.limit;
-      rows.push({ ...base, quota: day, share, tone: levelOf(share, day), detail: `${fmt.plural(day.used, "appel")} sur ${fmt.n(day.limit)} aujourd'hui`, news: `Gemini est à ${pctOf(share)} de sa limite du jour` });
+      rows.push({ ...base, more: refused ? `${fmt.plural(refused, "refus", "refus")} avant la remise à zéro de 9 h` : base.more, quota: day, share, tone: levelOf(share, day), detail: `${fmt.plural(day.used, "appel")} sur ${fmt.n(day.limit)} aujourd'hui`, news: `Gemini est à ${pctOf(share)} de sa limite du jour` });
     } else rows.push({ ...base, tone: "known", unit: "non lu", detail: "Compteur d'appels non lu", missing: true });
     return rows.sort((a, b) => (b.share ?? -1) - (a.share ?? -1));
   }
@@ -99,13 +108,14 @@
   }
 
   // Trente jours d'appels. Un jour absent du compteur est un jour sans appel ;
-  // un refus est un échec, que la base le range avec les erreurs ou à part.
+  // un refus est un échec, que la base compte à part des erreurs.
   function daysOf(usage) {
     const byDate = {};
     (usage.series || []).forEach((d) => { byDate[d.date] = d; });
+    const end = Date.parse(today());
     return Array.from({ length: 30 }, (_, i) => {
-      const date = new Date(Date.now() - (29 - i) * DAY).toISOString().slice(0, 10), d = byDate[date] || {};
-      const calls = Number(d.calls) || 0, refused = Number(d.rate_limits) || 0, failed = Math.min(calls, Math.max(Number(d.errors) || 0, refused));
+      const date = new Date(end - (29 - i) * DAY).toISOString().slice(0, 10), d = byDate[date] || {};
+      const calls = Number(d.calls) || 0, refused = Number(d.rate_limits) || 0, failed = Math.min(calls, (Number(d.errors) || 0) + refused);
       return { date, calls, failed, refused, done: calls - failed, tokens: Number(d.tokens) || 0 };
     });
   }
@@ -253,7 +263,7 @@
     const row = (key, value) => ({ key: "stacks.gemini_" + key, value, updated_at });
     await window.sb.write("POST", "user_profile?on_conflict=key", [
       row("rate_limit_hit", hit ? "true" : "false"), row("peak_rpm", String(peak)), row("peak_rpm_limit", String(limit)),
-      row("model_limited", model), row("observed_at", updated_at.slice(0, 10)),
+      row("model_limited", model), row("observed_at", today()),
     ], "resolution=merge-duplicates");
   }
   const numberOf = (text) => (text.trim() ? Number(text.trim().replace(",", ".")) : NaN);

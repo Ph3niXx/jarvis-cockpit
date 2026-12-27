@@ -91,6 +91,7 @@ Lecture seule. RLS : lecture pour `authenticated`, écriture pour `service_role`
 - [ ] Le choix du premier bouton tient à deux mots, « carnet » et « idée » : une question qui y mène sans les écrire laisse la revue devant.
 
 ## Dernière MAJ
+2026-12-27 : après une journée silencieuse, l'en-tête dit aussi que le miroir de ce soir n'est pas encore écrit.
 2026-12-23 : **refonte (ADR-69).** Page de lecture sur la fiche. Ajoutés : les soirs précédents, les journées silencieuses regroupées, la question pour demain mise à part, la suite (revue, Carnet). Les tirets cadratins du texte deviennent des virgules à l'affichage. Retirés : le retour au Brief en bas de page (la navigation est toujours là) et l'affichage en retrait des journées silencieuses.
 
 2026-11-24 : l'onglet affiche le dernier miroir écrit, avec son heure réelle. Avant : voir l'historique git de ce fichier.

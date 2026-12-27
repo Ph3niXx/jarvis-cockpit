@@ -46,6 +46,25 @@ for (const page of ENTRY_PAGES) {
   check(`${page} : aucune dependance en version flottante`, floating.length === 0,
     floating.join("\n  "));
 
+  // 2 bis. Sur jsDelivr, un chemin en .min.js absent du paquet npm est minifie a la
+  //    volee par le CDN. Son contenu n'est pas celui du paquet et peut changer sans
+  //    nouvelle version (jsDelivr deconseille d'y poser une empreinte) : l'integrity
+  //    refuserait alors le script, et sans supabase-js le cockpit ne demarre plus.
+  //    On ne charge donc que des fichiers presents dans le paquet. Avant d'ajouter une
+  //    ligne ici : `npm pack <paquet>@<version> --dry-run` doit lister le fichier.
+  const PACKAGED_MIN = [
+    "dompurify/dist/purify.min.js",
+    "marked/marked.min.js",
+    "js-yaml/dist/js-yaml.min.js",
+  ];
+  const generated = tags
+    .map((m) => m[1])
+    .filter((u) => /^https:\/\/cdn\.jsdelivr\.net\/npm\/.+\.min\.(js|css)$/.test(u))
+    .filter((u) => !PACKAGED_MIN.includes(
+      u.replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\//, "").replace(/(.)@[^/]+/, "$1")));
+  check(`${page} : aucun fichier minifie a la volee par jsDelivr`, generated.length === 0,
+    generated.join("\n  "));
+
   // 3. La CSP ne doit plus autoriser le tunnel Jarvis mort ni le localhost du meme tunnel :
   //    un joker *.trycloudflare.com est un point de chute anonyme et jetable, cree
   //    gratuitement en une commande — donc un canal d'exfiltration ouvert a toute

@@ -66,7 +66,7 @@
   // seul côté (`odd`) fausse la comparaison : les sujets n'en ont alors pas
   // (`was` reste vide), et la phrase ne compte que les jours reçus des deux côtés
   // (`both`). Une semaine finie se compare en entier : la collecte remonte
-  // 36 heures, un jour manqué est rattrapé en partie le lendemain. Deux jours
+  // une semaine, un jour manqué est rattrapé en partie le lendemain. Deux jours
   // manqués de suite, d'un seul côté, sont perdus (`cut`) : elle ne se compare
   // plus, une panne n'est pas une baisse.
   function look(rows, monday, today) {
@@ -275,7 +275,7 @@
     const leave = (key, value, tab) => { try { localStorage.setItem(key, value); } catch {} onNavigate(tab, "lien"); };
     // Les sources tiennent sous les jours dès qu'il y a deux volets ; sur une
     // colonne, elles ferment la page.
-    const origins = has ? <Sources week={week} onPick={(name) => leave("veille-prefill-query", name, "search")} /> : null, few = room >= 4 && window.innerHeight >= 1300 ? 10 : 5;
+    const origins = has ? <Sources week={week} onPick={(name) => leave("veille-prefill-query", `"${name}"`, "search")} /> : null, few = room >= 4 && window.innerHeight >= 1300 ? 10 : 5;
     // Rien depuis le lundi d'avant : la veille est arrêtée, pas la semaine calme.
     // Le premier article lu est le plus récent.
     const idle = !!week && !rows.some((a) => dayKey(a) >= isoOf(last));

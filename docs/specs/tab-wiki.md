@@ -81,7 +81,7 @@ Tests : [tests/test_signals_ideas_tools.mjs](../../tests/test_signals_ideas_tool
 Aucune écriture depuis le navigateur.
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC) :
+- **Daily pipeline** ([main.py](../../main.py), cron `7 0 * * *` UTC) :
   - Compteurs : `extract_concepts` cherche les concepts (dictionnaire `CONCEPT_KEYWORDS`, mot entier, sans casse ni accents) dans le titre et le résumé des seuls articles nouveaux ; `update_wiki_mentions` ajoute le nombre d'articles qui les citent, la date et les sources (20 au plus), ou crée le concept.
   - Fiches : `write_wiki_fiches` prend au plus trois concepts sans fiche par jour, les plus cités d'abord, et demande à Gemini 2.5 Flash-Lite les trois niveaux en texte brut et 2 à 5 concepts liés. Aucune donnée de profil n'est envoyée. Une fiche déjà écrite n'est jamais remplacée ; un échec est repris le lendemain.
 

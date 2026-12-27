@@ -89,6 +89,7 @@
   // les tables. La même voie sert à la collecte lancée à l'ouverture.
   const POLL_MS = 15000;
   const POLL_MAX_MS = 6 * 60000;     // file d'attente et collecte : 1 à 2 min d'habitude
+  const CALL_MAX_MS = 30000;         // l'appel de relance lui-même
   const SETTLE_MS = 2 * 60000;       // des posts d'une collecte à ses compteurs publics : une minute au plus d'habitude
   const LAUNCH_KEY = "cockpit-creator-last-launch";   // heure du dernier lancement depuis ce navigateur
   const OPEN_GAP_MS = 2 * 60000;     // une sonde par ouverture, pas une par remontage de l'onglet
@@ -130,23 +131,42 @@
     crSet({ tick: bus.state.tick + 1 });
   }
 
+  // Pourquoi la relance n'est pas partie. La fonction recopie le refus de GitHub (« github 401 »).
+  function whyNot(e) {
+    const github = Number((/^github (\d+)/.exec(e.message) || [])[1]);
+    if (e instanceof TypeError) return "pas de réseau. Réessaie.";
+    if (e.name === "TimeoutError") return "pas de réponse en 30 s. Réessaie.";
+    if (github === 429 || github >= 500) return "GitHub ne répond pas. Réessaie dans un moment.";
+    if (github) return "GitHub refuse le jeton de relance, il est à renouveler. Les relevés planifiés continuent.";
+    if (e.status === 401 || e.status === 403) return "ta session a expiré. Recharge la page.";
+    return "la demande a été refusée.";
+  }
+
   async function crRunRefresh(opts) {
     const o = opts || {};
     if (bus.state.refresh.phase === "running") return;
     const started = Date.now(), auto = !!o.auto, due = o.due || [];
+    const before = lastLaunch();
     markLaunch(started);
     crSet({ refresh: { phase: "running", auto, due, startedAt: started } });
     track(auto ? "creator_auto_refresh" : "creator_refresh", { age_min: o.ageMin == null ? null : o.ageMin, due: due.length });
     const fail = (text) => crSet({ refresh: { phase: "error", auto, text } });
     let since;
     try {
-      const r = await window.sb.fetch(window.SUPABASE_URL + "/functions/v1/creator-refresh", { method: "POST" });
-      const body = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(body.error || String(r.status));
+      // Sans limite, un appel resté muet laisserait « Collecte en cours » jusqu'à la page suivante.
+      let timer;
+      const { r, body } = await Promise.race([
+        window.sb.fetch(window.SUPABASE_URL + "/functions/v1/creator-refresh", { method: "POST" })
+          .then(async (r) => ({ r, body: await r.json().catch(() => ({})) })),
+        new Promise((_, no) => { timer = setTimeout(() => no(Object.assign(new Error("30 s sans réponse"), { name: "TimeoutError" })), CALL_MAX_MS); }),
+      ]).finally(() => clearTimeout(timer));
+      if (!r.ok) throw Object.assign(new Error(body.error || String(r.status)), { status: r.status });
       since = Date.parse(body.dispatched_at) || started;
     } catch (e) {
       console.warn("[creator] relevé", e);
-      fail(`Le relevé n'a pas pu partir\u00a0: ${e instanceof TypeError ? "pas de réseau. Réessaie." : "la demande a été refusée."}`);
+      // Rien n'est parti : la relance automatique n'a pas à attendre une demi-heure.
+      if (e.status || e instanceof TypeError) markLaunch(before);
+      fail(`Le relevé n'a pas pu partir\u00a0: ${whyNot(e)}`);
       return;
     }
     while (Date.now() - started < POLL_MAX_MS) {
@@ -180,7 +200,8 @@
       crSet({ probe: { phase: "reloading" } });
       try { await settle(last, Math.min(last, t0)); await reload(); } catch { crSet({ probe: { phase: "idle" } }); return; }
       const seen = Date.now();
-      crSet({ probe: { phase: "reloaded", seen } });
+      // Le relevé qu'on n'attendait plus est arrivé : la ligne rouge n'a plus d'objet.
+      crSet({ probe: { phase: "reloaded", seen }, ...(bus.state.refresh.phase === "error" ? { refresh: { phase: "idle" } } : {}) });
       setTimeout(() => { if (bus.state.probe.seen === seen) crSet({ probe: { phase: "idle" } }); }, 20000);
     }
     if (bus.state.refresh.phase === "running") return;
@@ -380,6 +401,8 @@
     );
   }
 
+  // « , sans Instagram » : un réseau encore sans chiffres n'est compté pour aucun épisode.
+  const without = (s) => (s.missing.length ? `, sans ${V.andList(s.missing.map((n) => V.NET[n].label))}` : "");
   // Le dernier épisode sur une échelle dont la médiane au même âge est le milieu.
   // `newest` : faux quand un épisode plus récent attend ses premiers chiffres.
   function LastEpisode({ s, newest, onOpen }) {
@@ -389,7 +412,7 @@
     const name = `Dernier ${newest ? "épisode" : "mesuré"}, ${V.label(s.ep)}`;
     return (
       <button type="button" className="cr-last" onClick={onOpen}
-        aria-label={`${name}${NB}: ${text}${young ? "" : `, ${rankText(s)} au même âge`}${median ? `, médiane ${fmt.n(median)}` : ""}. Voir le démarrage des épisodes.`}>
+        aria-label={`${name}${NB}: ${text}${young ? "" : `, ${rankText(s)} au même âge${without(s)}`}${median ? `, médiane ${fmt.n(median)}` : ""}. Voir le démarrage des épisodes.`}>
         <span className="cr-last-line"><b>{name}</b>{young ? null : <span>{rankText(s)} à cet âge</span>}</span>
         <span className="cr-gauge" style={{ "--v": s.value / max, "--m": median ? median / max : undefined }}><i />{median ? <em /> : null}</span>
         <span className="cr-last-line">
@@ -890,7 +913,7 @@
     }
     const s = V.standing(curves, { target: hl, maxAge: w }), norm = `des ${fmt.n(s.n)} épisodes ${s.span ? `qui ont ${s.span}${NB}jours` : "précédents"}`;
     const note = s.age < 1 / 24 ? "Premiers chiffres au prochain relevé."
-      : `${views(s.value)} ${inAge(s.age)}, ${rankText(s)}.${s.median !== null ? ` Au même âge, la médiane ${norm} est de ${fmt.n(s.median)}.` : ""}`;
+      : `${views(s.value)} ${inAge(s.age)}, ${rankText(s)}${without(s)}.${s.median !== null ? ` Au même âge, la médiane ${norm} est de ${fmt.n(s.median)}.` : ""}`;
     const before = curves.filter((c) => c !== hl), mids = (j) => before.map((c) => V.valueAt(c, j)).filter((v) => v !== null);
     const ages = [1, 3, 7, 14, 30], at = (c, j) => { const v = V.valueAt(c, j); return v === null ? NONE : fmt.n(Math.round(v)); };
     const col = (j) => cx("is-num", (j === 3 || j === 14) && "is-mid");   // âges laissés au graphique sur un écran étroit
@@ -939,7 +962,7 @@
               {rows.map(({ id, label, a, aud }) => (
                 <tr key={id}>
                   <th scope="row">{label}</th>
-                  <td className="is-num">{aud ? fmt.n(aud.followers) : NONE}{aud && aud.change ? <small>{fmt.signed(aud.change)} en{NB}7{NB}j</small> : null}</td>
+                  <td className="is-num">{aud ? fmt.n(aud.followers) : NONE}{aud && aud.change ? <small>{fmt.signed(aud.change)} en{NB}{aud.span}{NB}j</small> : null}</td>
                   <td className="is-num">{eng(a)}</td>
                   <td className="is-num">{share(a.watched)}</td>
                   <td className="is-num">{fmt.n(a.live)}</td>

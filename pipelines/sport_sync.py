@@ -20,6 +20,8 @@ from html.parser import HTMLParser
 import feedparser
 import requests
 
+from feed_health import FeedHealth, reason
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -55,6 +57,7 @@ RSS_FEEDS = [
 
 MAX_ARTICLES_PER_FEED = 15
 REQUEST_TIMEOUT = 15
+HEALTH = FeedHealth("sport_articles")
 USER_AGENT = "Mozilla/5.0 (compatible; AI-Cockpit-Sport/1.0; +https://github.com/)"
 
 
@@ -80,6 +83,7 @@ def strip_html(text):
     s = _HTMLStripper()
     try:
         s.feed(text)
+        s.close()   # sans quoi un texte qui finit sur « Q&A » perd sa fin
     except Exception:
         return re.sub(r"<[^>]+>", " ", text).strip()
     return re.sub(r"\s+", " ", s.get_text()).strip()
@@ -116,6 +120,7 @@ def fetch_feed(source, url, category):
         resp.raise_for_status()
     except Exception as exc:
         print(f"FAIL ({exc})")
+        HEALTH.failed[source] = reason(exc)
         return []
 
     feed = feedparser.parse(resp.content)
@@ -136,6 +141,8 @@ def fetch_feed(source, url, category):
             "fetch_date": datetime.now(timezone.utc).date().isoformat(),
         })
     print(f"{len(out)} items")
+    if not out:
+        HEALTH.failed.setdefault(source, "aucune entrée lisible")
     return out
 
 
@@ -164,6 +171,7 @@ def upsert_batch(rows, supabase_url, supabase_key):
             saved += len(chunk)
         else:
             print(f"  WARN: batch {i // batch + 1}: {resp.status_code} {resp.text[:200]}")
+            HEALTH.refused.append(f"HTTP {resp.status_code}")
     return saved
 
 
@@ -173,13 +181,14 @@ def upsert_batch(rows, supabase_url, supabase_key):
 
 def main():
     dry_run = "--dry-run" in sys.argv
+    HEALTH.reset()
 
     if dry_run:
         supabase_url = os.environ.get("SUPABASE_URL", "")
         supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or os.environ.get("SUPABASE_KEY", "")
     else:
         supabase_url = env_required("SUPABASE_URL")
-        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_KEY")
+        supabase_key = os.environ.get("SUPABASE_SERVICE_KEY") or env_required("SUPABASE_SERVICE_KEY")
 
     print(f"Sport sync starting ({len(RSS_FEEDS)} feeds)")
     print(f"  dry_run={dry_run}")
@@ -200,12 +209,14 @@ def main():
 
     if dry_run:
         print("\n[dry-run] skipping DB write")
-        return
+        return 0
 
     print("\nUpserting to Supabase...")
     saved = upsert_batch(all_rows, supabase_url, supabase_key)
     print(f"  -> {saved}/{len(all_rows)} rows posted (duplicates silently skipped)")
+    HEALTH.purge(supabase_url, supabase_key)
+    return HEALTH.verdict(supabase_url, supabase_key, [feed[0] for feed in RSS_FEEDS])
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

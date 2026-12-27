@@ -159,7 +159,7 @@ import requests
 # d'événements, qui ne connaissent aucune source.
 from media_tracker_common import (sb_env, sb_get, sb_upsert, sb_patch, diff_events,
                                   has_column, log_label, release_rows, save_trailers,
-                                  trailer_rows, wants_trailers)
+                                  skipped_verdict, trailer_rows, wants_trailers)
 
 GQL_URL = "https://graphql.anilist.co"
 MEDIA_FIELDS = """
@@ -279,7 +279,7 @@ def fetch_franchise_graph(anchor_id, seed=None):
         media_by_id.update(fetch_media_batch([anchor_id]))
     if anchor_id not in media_by_id:
         raise RuntimeError(f"fiche AniList {anchor_id} introuvable")
-    for _ in range(8):
+    for _ in range(30):  # une saison par saut au pire ; jumeau dans cockpit/lib/anilist.js
         missing = missing_ids(media_by_id, anchor_id)
         if not missing:
             break
@@ -472,6 +472,7 @@ def run_sync(dry_run, verbose=False):
           f"{total_trailers} nouvelle(s) bande(s)-annonce(s), {skipped} franchise(s) sautée(s).")
     if lost:
         print(f"::warning::Bandes-annonces non écrites pour {lost} œuvre(s).")
+    return skipped_verdict(skipped, len(franchises))
 
 
 def run_check(anchor_id):
@@ -507,4 +508,4 @@ if __name__ == "__main__":
     if args.check:
         run_check(args.check)
     else:
-        run_sync(args.dry_run, verbose=args.verbose)
+        sys.exit(run_sync(args.dry_run, verbose=args.verbose))

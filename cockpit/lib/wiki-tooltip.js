@@ -54,6 +54,7 @@
       namesOf(c.name).forEach((name) => {
         const word = fold(name);
         if (word.length < 3) return;
+        if (words(name).join("").length < 2) return;   // « C++ », « De la » : rien de sûr à chercher
         terms.push({
           slug: c.slug, source: pattern(name),
           // Un sigle (RAG, LoRA, MLOps) garde ses majuscules.

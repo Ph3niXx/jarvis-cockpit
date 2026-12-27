@@ -116,8 +116,8 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 
 - `loadPanel("mediatheque")` échoue si l'une des trois premières tables ne répond pas : une panne ne passe pas pour une bibliothèque vide. Nouvelles, vocabulaire et profil (la clé TMDB) sont facultatifs : l'onglet s'affiche sans eux, et ce qui manque est dit sous le titre (« Lecture incomplète »).
 - Les tableaux de `window.MEDIATHEQUE_DATA` sont ceux du cache : l'onglet les modifie en place, sinon un titre retiré réapparaît au retour.
-- Migrations : `sql/020`, `021`, `022`, `024`, `033`. `sql/039` (`start_date_precision`) est écrite, pas appliquée : les pipelines et l'écran s'en servent dès qu'elle existe.
-- `sql/041` crée `media_trailers` et `media_entries.trailers_checked_at` : à appliquer AVANT la mise en ligne. Sans elle, les pipelines sautent les bandes-annonces et l'onglet affiche « Lecture incomplète ».
+- Migrations : `sql/020`, `021`, `022`, `024`, `033`. `sql/039` (`start_date_precision`) est appliquée depuis le 2026-12-27 : la collecte suivante la remplit.
+- `sql/041` crée `media_trailers` et `media_entries.trailers_checked_at`.
 - Sur l'appareil : `mdt.tonightBudget` (temps disponible, daté du jour où la soirée commence), `mdt.section`, `mdt.watching` (dernier lien suivi, d'ici ou du Brief, jusqu'à la réponse à « Vu ? »), `mdt.watch.anilist.v1` et `mdt.watch.tmdb.v1` (liens), `mediatheque-focus` (posé par le Brief, lu une fois : la fiche à ouvrir en arrivant).
 
 ## Back : pipelines qui alimentent
@@ -151,7 +151,7 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - **« Vu » ou « À jour »** : « Vu » dès que tout ce qui est sorti est vu et qu'aucune saison n'est en diffusion, même si une suite est annoncée ; « À jour » si une saison est en diffusion.
 - **Manga et son anime** : deux œuvres distinctes, deux progressions.
 - **Type inconnu** : le titre n'apparaît dans aucune section, plutôt que dans la mauvaise.
-- **+1 puis −1** : aucun événement de progression, et aucune écriture si le second suit aussitôt. **Annuler après coup** : une ligne créée par la rafale est supprimée.
+- **+1 puis −1** : aucun événement de progression, et aucune écriture si le second suit aussitôt. **Annuler après coup** : une ligne créée par la rafale est supprimée, sauf si elle a reçu une note entre-temps : elle revient à zéro.
 - **Rafale interrompue** : l'écriture en attente part au masquage de la page.
 - **Écriture en échec** : retour à la dernière valeur confirmée, avec un message. Celui d'un compteur porte « Réessayer » ; les autres demandent de refaire le geste.
 - **Autre appareil** : rien n'est écrasé, la valeur de la base s'affiche et un message le dit.
@@ -161,7 +161,6 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 
 ## Limitations connues / TODO
 - [ ] **Pas de dates de parution française pour les mangas** : aucune source atteignable au 2026-08-21 (détail dans ADR-43). Le total affiché reste japonais.
-- [ ] **Précision des dates** : tant que `sql/039` n'est pas appliquée, un 1er du mois se lit comme un mois et un 1er janvier comme une année ; une date qui se précise ne refait pas paraître sa nouvelle.
 - [ ] **Numéro d'une saison** : si aucun titre officiel ne dit qu'il s'agit d'une seconde partie, elle prend le numéro suivant.
 - [ ] **Bandes-annonces d'animes** : AniList est tenu par des bénévoles, la vidéo peut y arriver après sa sortie, et une seule est gardée par saison. Un titre ajouté aujourd'hui montre les siennes au passage suivant.
 - [ ] **Épisode estimé** : sans date passée en base, la diffusion est supposée hebdomadaire ; un rythme irrégulier peut se tromper d'un jour ou deux.
@@ -173,6 +172,10 @@ Les fonctions pures sont testées par [tests/test_mediatheque_view.mjs](../../te
 - [ ] Ni note d'ensemble pour une œuvre, ni import d'un historique MAL ou AniList.
 
 ## Dernière MAJ
+2026-12-27 : `sql/039` appliquée, les dates approximatives s'affichent comme telles après la collecte suivante.
+2026-12-27 : une saison dont la première est seulement datée n'est plus « en diffusion ».
+2026-12-27 : un film en tournage n'est plus proposé comme sorti ; un épisode TMDB du jour est dit « aujourd'hui » ; les licences longues s'ouvrent ; une recherche remplacée ne fait plus attendre la suivante ; annuler un épisode garde la note.
+2026-12-27 : un mot su revient après deux soirées, et non après 48 heures.
 2026-12-23 : section « Bandes-annonces » (ADR-73).
 
 2026-12-23 : **refonte (ADR-69).** Une réponse d'abord, en grand et à toute heure, au lieu d'une mise en avant le jour et de trois cartes le soir. La collection sort de son repli et tient sa propre bande, à côté sur le Duo ouvert couché et le PC. L'agenda devient une liste sans jours vides. Chaque geste s'annule à l'endroit où il a été fait, au lieu d'un message en bas d'écran. La section ne gouverne plus que la collection (modifie ADR-42). La recherche trouve aussi une saison par son nom et dit quand TMDB n'a pas pu être interrogé. « Vu ? » se pose aussi après un lien suivi depuis le Brief, et survit à la fermeture de l'application. Une saison coupée en deux par la source garde son numéro. Retirés : le repli de la collection et son état mémorisé, la ligne des jours « rien de prévu », les pastilles d'état sur les affiches, l'accroche de la soirée dans l'onglet (elle reste dans le Brief). « Tard » couvre maintenant minuit à 2 h.

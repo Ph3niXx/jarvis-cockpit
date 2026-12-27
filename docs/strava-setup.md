@@ -9,7 +9,7 @@ Sans abonnement, il n'y a rien à réparer : aucun réglage ne rend l'accès. Av
 1. **Abonne-toi**, avec le compte Strava qui possède l'application. Regarde d'abord tes mails de juin 2026 : Strava y offrait trois mois aux développeurs actifs cette année-là, avec un code. Il a pu expirer.
 2. **Réactive l'application** sur https://www.strava.com/settings/api.
 3. **Lance la collecte.** Ouvre sa [page GitHub](https://github.com/Ph3niXx/jarvis-cockpit/actions/workflows/strava-sync.yml), clique sur **Run workflow**, puis valide. Compte quelques minutes.
-4. **Vérifie.** Le passage est vert et ta dernière sortie est dans Forme ; le message sur la pause disparaît de lui-même. Un passage relit les 365 derniers jours : si tu reprends avant la fin de juin 2027, il ne manquera rien.
+4. **Vérifie.** Le passage est vert et ta dernière sortie est dans Forme ; le message sur la pause disparaît de lui-même. Un passage relit les 365 derniers jours : si tu reprends avant la fin de juin 2027, il ne manquera rien. S'il dépasse le quota de Strava, il finit en rouge : relance-le un quart d'heure plus tard, il commence par ce qui manque.
 5. **Remets le passage quotidien**, une fois la collecte verte. C'est un changement dans le dépôt, à faire en un seul commit :
    - `.github/workflows/strava-sync.yml` : sous `on:`, remettre `schedule:` avec `- cron: '30 4 * * *'` ;
    - `docs/architecture/pipelines.yaml`, bloc `strava_sync` : remettre `cron: "30 4 * * *"`, `human_time: "Quotidien 04:30 UTC"` et `status: active`, retirer `paused_since` et `paused_reason` ;

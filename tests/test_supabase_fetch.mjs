@@ -52,7 +52,7 @@ check("carriesProjectKey : rien", P.carriesProjectKey(undefined), false);
 function makeEnv({ session = null, refreshed = null, responses = [] } = {}) {
   const calls = [];
   const stats = { getSession: 0, refresh: 0 };
-  let current = session;
+  let current = session, made = null;
   const client = {
     auth: {
       getSession: async () => { stats.getSession++; await new Promise((r) => setTimeout(r, 5)); return { data: { session: current } }; },
@@ -64,10 +64,10 @@ function makeEnv({ session = null, refreshed = null, responses = [] } = {}) {
     const r = responses.shift() || { status: 200, body: [] };
     return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body, text: async () => JSON.stringify(r.body) };
   };
-  const win = { supabase: { createClient: () => client }, fetch: nativeFetch };
+  const win = { supabase: { createClient: (_url, _key, options) => { made = options; return client; } }, fetch: nativeFetch };
   const ctx = vm.createContext({ window: win, atob, Headers, URL, console, setTimeout, clearTimeout, AbortSignal: { timeout: (ms) => ({ ms }) } });
   vm.runInContext(SRC, ctx, { filename: "supabase.js" });
-  return { win, calls, stats, setCurrent: (s) => { current = s; } };
+  return { win, calls, stats, client, options: () => made, setCurrent: (s) => { current = s; } };
 }
 const authOf = (call) => {
   const h = call.init.headers || {};
@@ -185,6 +185,25 @@ const T_NEWER = jwt(nowSec() + 3600, "renouvele");
   const env = makeEnv();
   check("window.sb garde ses wrappers historiques",
     ["fetchJSON", "postJSON", "write", "query", "rpc", "freshHeaders", "setSession"].filter((k) => typeof env.win.sb[k] !== "function"), []);
+}
+
+{
+  // Le renouvellement du jeton part de supabase-js : sans délai, il retiendrait tous les appels.
+  const env = makeEnv(), { fetch: authFetch } = env.options().global, mine = { ms: 1 };
+  await authFetch(URL0 + "/auth/v1/token", { method: "POST" });
+  await authFetch(URL0 + "/auth/v1/token", { method: "POST", signal: mine });
+  check("supabase-js abandonne une demande muette, et garde un délai qu'il poserait lui-même",
+    env.calls.map((c) => [c.init.method, c.init.signal.ms]), [["POST", 15000], ["POST", 1]]);
+}
+{
+  // supabase-js garde une minute l'échec d'un renouvellement et le rend sans rien demander.
+  const env = makeEnv({ session: { access_token: T_NEW }, responses: [{ status: 401 }, { status: 200, body: [1] }] });
+  env.client.auth.lastRefreshFailure = { error: "réseau" };
+  env.client.auth.refreshSession = async () => ({ data: { session: env.client.auth.lastRefreshFailure ? null : { access_token: T_NEWER } } });
+  env.win.sb.setSession({ access_token: T_NEW });
+  let rows = null;
+  try { rows = await env.win.sb.query("jobs", "limit=1"); } catch (e) { rows = e.message; }
+  check("réseau revenu : l'échec gardé est oublié, la lecture repasse", rows, [1]);
 }
 
 console.log(failures ? `\n${failures} test(s) en echec` : "\nTous les tests passent");

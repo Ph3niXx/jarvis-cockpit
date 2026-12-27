@@ -1,7 +1,7 @@
 -- ============================================================
 -- Migration 039: Médiathèque, précision des dates de sortie
 --
--- NON APPLIQUÉE à l'écriture (2026-11-24) : à passer par le propriétaire.
+-- Écrite le 2026-11-24, appliquée le 2026-12-27.
 --
 -- Pourquoi : AniList annonce souvent une suite avec une date PARTIELLE
 -- (« 2027 », « avril 2027 »). start_date est une colonne DATE : les deux

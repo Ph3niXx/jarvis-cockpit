@@ -139,7 +139,7 @@
     // Remet la ligne d'un jeu telle qu'elle était (null : plus d'état). La table
     // n'admet pas d'état vide : retirer un état, c'est retirer la ligne.
     const restore = (id, row) => saveRow(id, row, async (held) => {
-      if (row) return (await upsert("game_progress", [{ title_id: id, status: row.status, rating: row.rating ?? null, platform: row.platform ?? null, note: row.note ?? null, updated_at: new Date().toISOString() }], "title_id", "merge"))[0];
+      if (row) return (await upsert("game_progress", [{ title_id: id, status: row.status, rating: row.rating ?? null, platform: row.platform ?? null, note: row.note ?? null, updated_at: row.updated_at || new Date().toISOString() }], "title_id", "merge"))[0];
       if (held) await write("DELETE", "game_progress?title_id=eq." + id);
       return null;
     });
@@ -318,7 +318,9 @@
   // À quoi je joue : les jeux de ces 14 jours et ceux déclarés En cours, sinon
   // le dernier lancé. Puis les totaux Steam et la forme de l'année.
   function PlayTime({ D, games, today, onOpen }) {
-    const stats = (D._raw && D._raw.stats) || [];
+    // Les barres ne montrent que la fenêtre ; la lecture rend aussi les jours joués d'avant.
+    const read = (D._raw && D._raw.stats) || [], from = V.statsWindowStart(today, 90);
+    const stats = useMemo(() => read.filter((s) => s && s.stat_date >= from), [read, from]);
     const weeks = useMemo(() => V.weeklyPlay(stats, today), [stats, today]);
     const totals = D.totals || {};
     const now = V.nowPlaying(games.library);
@@ -806,8 +808,9 @@
   function PanelGaming({ data }) {
     const D = window.GAMING_PERSO_DATA || (window.GAMING_PERSO_DATA = {});
     const raw = D._raw || {};
-    // Jour UTC, comme les dates de la base et d'IGDB.
-    const today = new Date().toISOString().slice(0, 10);
+    // Les sorties se comptent dans le jour du lecteur, comme sur le Brief ; le temps
+    // joué, dans le jour UTC qui date les relevés Steam.
+    const today = window.cockpitDataLoader.localDayIso(Date.now()), measured = new Date().toISOString().slice(0, 10);
     const games = useGames(D, today);
     // « Classer » ou « Ajouter », et par-dessus la fiche d'un jeu. La fiche est
     // retenue par identifiant : les cartes sont refaites à chaque écriture, un
@@ -840,8 +843,8 @@
       <>
         <Page className="is-split gm">
           <Band className="gm-now">
-            <Head title="Mes jeux" meta={games.unread.steam ? null : V.playHeadline(raw.snapshot, raw.stats, today, stopSaid)} />
-            <PlayTime D={D} games={games} today={today} onOpen={open} />
+            <Head title="Mes jeux" meta={games.unread.steam ? null : V.playHeadline(raw.snapshot, raw.stats, measured, stopSaid)} />
+            <PlayTime D={D} games={games} today={measured} onOpen={open} />
             <Upcoming games={games} today={today} onOpen={open} />
           </Band>
           <Band on="paper" className="gm-shelf">

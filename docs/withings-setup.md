@@ -63,7 +63,7 @@ Le message est dans le journal : fiche de Withings dans Santé, puis « Ouvrir l
 
 - **`invalid refresh_token`, alors que l'autorisation vient d'être refaite** : l'ancien jeton était encore en base. Fais l'étape 2, puis la 4. Le nouveau n'a pas servi, il est toujours bon.
 - **`lecture du refresh_token refusée` ou `impossible`** : Supabase n'a pas répondu, et la collecte s'est rabattue sur le secret GitHub, déjà périmé. L'autorisation n'y est pour rien. Relance plus tard ; si ça dure, vérifie le secret `SUPABASE_SERVICE_KEY`.
-- **`Persistance du refresh_token Withings échouée`** : le nouveau jeton n'a pas pu être gardé. Relance dans les huit heures, l'ancien peut encore servir. Sinon, refais l'autorisation.
+- **`Persistance du refresh_token Withings échouée`** : le nouveau jeton n'a pas pu être gardé, même en trois essais. Relance dans les huit heures, l'ancien peut encore servir. Sinon, refais l'autorisation.
 - **`invalid client id/secret`** : `WITHINGS_CLIENT_ID` ou `WITHINGS_CLIENT_SECRET` n'est pas celui du portail développeur.
 - **`Missing required environment variable`** : le secret nommé juste après manque sur GitHub.
 - **`No authorization code received`, dans le terminal** : les trois minutes sont passées, ou l'adresse de rappel du portail n'est pas la bonne. Relance le script.

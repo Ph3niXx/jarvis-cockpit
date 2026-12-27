@@ -11,6 +11,9 @@ name: Sélection de la veille (+ recalibrage)
 # daily_digest et sortir rouge sur une table du jour vide. Un run manuel reste
 # possible (workflow_dispatch).
 #
+# Un digest fini avant minuit UTC peut lancer celui-ci bien après : si le jour est
+# encore vide, il sert la veille, à condition qu'elle n'ait pas déjà sa sélection.
+#
 # Pipeline SÉPARÉ de main.py, et ce n'est pas un détail : si la sélection casse,
 # le brief doit continuer sans elle, et le front retombe sur son ancien
 # comportement.
@@ -52,9 +55,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 

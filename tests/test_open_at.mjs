@@ -43,11 +43,12 @@ check("la fiche d'un terme s'ouvre par un lien de l'application", /startsWith\("
 // de suite, la page n'a pas encore sa hauteur et s'arrête trop haut.
 const placed = (via) => {
   const steps = [];
-  new Function("useRef", "useLayoutEffect", "requestAnimationFrame", "UI", "cameFrom", "activePanel", app.slice(app.indexOf("  const marks = useRef({});"), app.indexOf("  const handleNavigate = ")))(
-    () => ({ current: { wiki: () => steps.push("ligne lue") } }), (run) => run(), (run) => { steps.push("image suivante"); run(); }, { scroller: () => ({}) }, { current: via }, "wiki");
+  new Function("useRef", "useLayoutEffect", "requestAnimationFrame", "UI", "cameFrom", "activePanel", "dataVersion", app.slice(app.indexOf("  const marks = useRef({});"), app.indexOf("  const handleNavigate = ")))(
+    (init) => ({ current: init && { wiki: () => steps.push("ligne lue") } }), (run) => run(), (run) => { steps.push("image suivante"); run(); }, { scroller: () => ({}) }, { current: via }, "wiki", 0);
   return steps.join(", ");
 };
-check("le geste retour remet la page à la ligne lue, à l'image suivante ; un lien n'y touche pas", placed("historique") === "image suivante, ligne lue" && placed("lien") === "", [placed("historique"), placed("lien")].join(" | "));
+// Deux fois : à l'arrivée, puis quand une relecture remonte l'onglet.
+check("le geste retour remet la page à la ligne lue, à l'image suivante ; un lien n'y touche pas", placed("historique") === "image suivante, ligne lue, image suivante, ligne lue" && placed("lien") === "", [placed("historique"), placed("lien")].join(" | "));
 
 console.log(failed ? `\n${failed} test(s) en échec` : "\nTous les tests passent");
 process.exit(failed ? 1 : 0);

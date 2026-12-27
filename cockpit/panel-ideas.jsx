@@ -37,10 +37,14 @@
   const kept = { text: read(DRAFT_KEY) || "", focusAt: -1e6 };
   const keep = (text) => { kept.text = text; write(DRAFT_KEY, text); };
 
-  // Les notes tapées dans une fiche et pas encore en base : { id: texte }.
+  // Les notes tapées dans une fiche et pas encore en base : { id: { text, from } },
+  // `from` étant le texte d'où elles partent (absent d'un ancien brouillon).
   const NOTES_KEY = "idea.notes";
   const notes = parsed(NOTES_KEY, {});
-  const holdNotes = (id, text) => { if (text === null) delete notes[id]; else notes[id] = text; write(NOTES_KEY, JSON.stringify(notes)); };
+  Object.keys(notes).forEach((id) => { if (typeof notes[id] === "string") notes[id] = { text: notes[id] }; });
+  const holdNotes = (id, text, from) => { if (text === null) delete notes[id]; else notes[id] = { text, from }; write(NOTES_KEY, JSON.stringify(notes)); };
+  // Le brouillon d'une idée face à sa base : `moved` si celle-ci a changé depuis.
+  const heldNotes = (idea) => (notes[idea.id] ? window.UI.drafts.follow(notes[idea.id], idea.notes) : null);
 
   // L'idée à ouvrir en arrivant, demandée par un autre écran.
   const OPEN_KEY = "ideas-open-entry";
@@ -260,26 +264,28 @@
 
   // Enregistre les notes tapées dans la fiche. Rend faux en cas d'échec, null s'il
   // n'y avait rien à écrire. Ce qu'on tape pendant ce temps attend son tour, et un
-  // même texte ne part pas deux fois (quitter le champ, puis la fiche).
+  // même texte ne part pas deux fois (quitter le champ, puis la fiche). Quand la base
+  // a changé depuis, rien ne part seul : il faut l'avoir demandé (`asked`).
   const sending = {};      // { id: texte en route }
-  function saveNotes(id) {
-    const text = notes[id];
+  function saveNotes(id, asked) {
+    const text = notes[id] && notes[id].text;
     if (text === undefined || sending[id] === text) return Promise.resolve(null);
     sending[id] = text;
     return inTurn(id, async () => {
       const idea = ideaNow(id);
       try {
-        if (!idea) return null;
+        if (!idea || !notes[id] || (heldNotes(idea).moved && !asked)) return null;
         if (onScreen.blame) onScreen.blame((was) => (was && was.where === "notes" ? null : was));
         if (text.trim() !== idea.notes.trim()) {
           await patchIdea(id, { notes: text.trim() });
           track("idea_edited", { id });
         }
-        if (notes[id] === text) holdNotes(id, null);
+        // Ce qu'on a tapé pendant l'envoi part maintenant de ce texte-ci.
+        if (notes[id]) { if (notes[id].text === text) holdNotes(id, null); else holdNotes(id, notes[id].text, text.trim()); }
         return true;
       } catch (e) {
         console.error(e);
-        fail(id, "notes", () => "tes notes ne sont pas enregistrées", () => saveNotes(id));
+        fail(id, "notes", () => "tes notes ne sont pas enregistrées", () => saveNotes(id, asked));
         return false;
       } finally {
         delete sending[id];
@@ -399,12 +405,12 @@
     const [, draw] = useReducer((n) => n + 1, 0);
     const [state, setState] = useState("");      // "", "busy" ou "done"
     const field = useRef(null);
-    const text = id in notes ? notes[id] : idea.notes;
+    const held = heldNotes(idea), text = held ? held.text : idea.notes;
     const links = [...new Set(text.split(LINK).filter((_, i) => i % 2))];
-    const save = async () => {
-      if (!(id in notes)) return;
+    const save = async (asked) => {
+      if (!(id in notes) || (held && held.moved && !asked)) return;
       setState("busy");
-      setState(await saveNotes(id) === false ? "" : "done");
+      setState(await saveNotes(id, asked) === false ? "" : "done");
     };
     useEffect(() => {
       const onHide = () => { if (document.visibilityState === "hidden") saveNotes(id); };
@@ -416,20 +422,21 @@
       <section className="idea-notes" onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); toEnd(field.current); } }}>
         <div className="idea-notes-head">
           <h3 className="u-h3"><label htmlFor="idea-notes">Notes</label></h3>
-          {id in notes ? <Btn size="sm" kind="bare" busy={state === "busy"} title="Ctrl+Entrée" onClick={save}>Enregistrer</Btn>
+          {id in notes ? <Btn size="sm" kind="bare" busy={state === "busy"} title="Ctrl+Entrée" onClick={() => save(true)}>Enregistrer</Btn>
             : state === "done" ? <Btn size="sm" kind="bare" aria-disabled="true">Enregistrées</Btn> : null}
           <span className="u-sr" role="status">{state === "done" && !(id in notes) ? "Notes enregistrées" : ""}</span>
         </div>
-        <textarea ref={field} id="idea-notes" className="u-area" value={text} placeholder="Sources, remarques, suites" onFocus={onTouch} onBlur={save}
-          onChange={(e) => { holdNotes(id, e.target.value === idea.notes ? null : e.target.value); setState(""); draw(); }}
+        <textarea ref={field} id="idea-notes" className="u-area" value={text} placeholder="Sources, remarques, suites" onFocus={onTouch} onBlur={() => save()}
+          onChange={(e) => { holdNotes(id, e.target.value === idea.notes ? null : e.target.value, held ? held.from : idea.notes); setState(""); draw(); }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(true); }
             else if (e.key === "Escape" && !e.target.closest("dialog")) e.target.blur();   // dans une fenêtre, il la ferme
           }} />
         {/* Appuyer sur un lien ne quitte pas le champ : il se resserrerait, et le
             lien fuirait sous le doigt. */}
         {links.length ? <p className="u-prose idea-links" onMouseDown={(e) => e.preventDefault()}>{links.map((url) => <Site key={url} url={url} />)}</p> : null}
-        {problem ? <Notice tone="bad" title={problem} actions={<Btn size="sm" icon="refresh" onClick={save}>Réessayer</Btn>} /> : null}
+        {held && held.moved ? <Notice title={held.moved} actions={<Btn size="sm" onClick={() => { holdNotes(id, null); draw(); }}>Reprendre le texte enregistré</Btn>} /> : null}
+        {problem ? <Notice tone="bad" title={problem} actions={<Btn size="sm" icon="refresh" onClick={() => save(true)}>Réessayer</Btn>} /> : null}
       </section>
     );
   }
@@ -597,7 +604,9 @@
     });
     const openEdit = (i) => {
       if (paned) setOpenId(i.id);
-      setTicket({ mode: "edit", id: i.id, draftKey: "edit:" + i.id, initial: { title: i.title, description: i.body, labels: i.labels, notes: i.id in notes ? notes[i.id] : i.notes } });
+      // Des notes en conflit se règlent dans la fiche : la fenêtre part de la base.
+      const held = heldNotes(i), typed = !!held && !held.moved;
+      setTicket({ mode: "edit", id: i.id, draftKey: "edit:" + i.id, typed, initial: { title: i.title, description: i.body, labels: i.labels, notes: typed ? held.text : i.notes } });
     };
     // En cas d'échec, l'erreur s'affiche dans la fenêtre, qui garde le texte.
     const handleModalSave = async (made) => {
@@ -608,7 +617,7 @@
           track("idea_captured", { id: next.id, labels: made.labels.length });
         } else {
           await inTurn(ticket.id, () => patchIdea(ticket.id, { title: made.title, description: made.description, notes: made.notes, labels: made.labels }));
-          holdNotes(ticket.id, null);
+          if (ticket.typed) holdNotes(ticket.id, null);
           setBlame(null);
           track("idea_edited", { id: ticket.id });
         }
@@ -689,7 +698,7 @@
       window.__ideasShow = (id, row) => live.current.show(id, row);
       window.__ideasAdd = (row) => live.current.add(row);
       if (asked) live.current.show(asked);
-      Object.keys(notes).forEach(saveNotes);     // restées en route la dernière fois
+      Object.keys(notes).forEach((id) => saveNotes(id));     // restées en route la dernière fois
       return () => { delete window.__ideasFocusCapture; delete window.__ideasOpenCreate; delete window.__ideasShow; delete window.__ideasAdd; };
     }, []);
 

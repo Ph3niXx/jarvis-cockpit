@@ -55,7 +55,9 @@ from google import genai  # noqa: E402
 
 MODEL = "gemini-2.5-flash-lite"
 N_PICKS = 3
-MAX_ARTICLES_IN_PROMPT = 45
+# La lecture et le prompt : à 45 dans le prompt, un jour sur deux une partie de
+# la veille n'était jamais proposée.
+MAX_ARTICLES = 100
 
 # Nouvelles tentatives sur 429 et 5xx. Le 503 « model is currently experiencing
 # high demand » a laissé le 2026-11-16 sans sélection (et les 2026-11-05 et
@@ -179,7 +181,7 @@ def build_pick_prompt(profile_rows, rules, votes, articles):
     arts = "\n".join(
         f"- id={a['id']}\n  [{a.get('source') or '?'} | {a.get('section') or '?'}] {a.get('title') or ''}"
         f"\n  {(a.get('summary') or '')[:220]}"
-        for a in articles[:MAX_ARTICLES_IN_PROMPT])
+        for a in articles[:MAX_ARTICLES])
 
     return PICK_PROMPT.format(profile=profile, rules=rules or "(pas encore de règles apprises)",
                               votes=votes_txt, articles=arts, n=N_PICKS)
@@ -347,13 +349,17 @@ def main():
     def articles_of(d):
         return sb_get(url, headers, "articles",
                       f"fetch_date=eq.{d}&select=id,title,summary,section,source"
-                      f"&order=date_fetched.desc&limit=100")
+                      f"&order=date_fetched.desc&limit={MAX_ARTICLES}")
 
     articles = articles_of(day)
-    if not articles and "--date" not in sys.argv and datetime.now(timezone.utc).hour == 0:
-        # Le digest a fini juste avant minuit UTC : ses articles sont ceux d'hier.
-        day = (date.today() - timedelta(days=1)).isoformat()
-        articles = articles_of(day)
+    if not articles and "--date" not in sys.argv:
+        # Le digest a fini avant minuit UTC et ce passage a attendu sa place :
+        # ses articles sont ceux d'hier, s'ils n'ont pas déjà leur sélection.
+        eve = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        if not sb_get(url, headers, "daily_picks", f"pick_date=eq.{eve}&select=rank&limit=1"):
+            left = articles_of(eve)
+            if left:
+                day, articles = eve, left
     if not articles:
         # Premier vide : la table du jour est remplie par daily_digest, donc zéro
         # article ne dit rien de la journée — il dit que l'amont n'a pas écrit.

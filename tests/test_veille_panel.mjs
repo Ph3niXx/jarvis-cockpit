@@ -42,7 +42,7 @@ const WORDS = "abricot bateau cerise domino érable fanfare girafe hamac igloo j
 let n = 0;
 const row = (source, title, at, more) => ({ id: "l" + ++n, source, title, url: "https://exemple.test/" + n, summary: "Un texte de la source, assez long pour être lu.", category: "released", date_published: at, date_fetched: at, fetch_date: at.slice(0, 10), ...more });
 const filler = (source, hours, more) => row(source, `${WORDS[n % 26]} ${WORDS[(n * 7 + 3) % 26]} ${n}`, ago(hours), more);
-const announced = (type, title, due, more) => row("MyAnimeList", `[${type}] ${title}`, ago(24 * 30), { summary: "Studio : Studio Exemple · Un synopsis.", category: "upcoming", date_published: due, fetch_date: "2026-12-22", ...more });
+const announced = (type, title, due, more) => row("AniList", `[${type}] ${title}`, ago(24 * 30), { summary: "Studio : Studio Exemple · Un synopsis.", category: "upcoming", date_published: due, fetch_date: "2026-12-22", ...more });
 // Le modèle de l'onglet, comme il le calcule à l'ouverture.
 async function open(id, corpus, table, rows) {
   const base = new Map([[table, rows]]);
@@ -62,8 +62,8 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
     announced("PV", "Marée haute", "2027-10-01T00:00:00Z"), announced("CM", "Le gardien", "2027-10-02T00:00:00Z"), announced("Movie", "Le phare, le film", "2026-11-01T00:00:00Z"),
   ]);
   check("chaque œuvre annoncée est une sortie, quel que soit son genre, et porte un nom français", m.releases.map((r) => [r.title, r.kind]),
-    [["La chanson des marées", "Clip"], ["Le phare englouti", "Série"], ["Une nuit au phare", "Épisode spécial"], ["Marée haute", "Bande-annonce"], ["Le gardien", "Anime"]]);
-  check("aucune n'est prise pour un article", m.items.filter((x) => x.source === "MyAnimeList").length, 0);
+    [["La chanson des marées", "Clip"], ["Une nuit au phare", "Épisode spécial"], ["Marée haute", "Bande-annonce"], ["Le gardien", "Anime"], ["Le phare englouti", "Série"]]);
+  check("aucune n'est prise pour un article", m.items.filter((x) => x.source === "AniList").length, 0);
   check("un article dont le titre s'ouvre sur un crochet reste un article", m.items.filter((x) => /^\[EXCLU\]/.test(x.title)).map((x) => x.title), ["[EXCLU] Une rencontre avec la monteuse"]);
   check("un vieil article ne fait pas croire à trois semaines d'actualités : ni période, ni hausse en trop", [m.spans.map((s) => s.label), m.busy], [["1 jour", "Tout"], null]);
   check("les rubriques ne promettent pas des sorties : la collecte y range tout article qu'elle ne reconnaît pas", m.cats.map((c) => c.label), ["Films et séries", "À venir", "Industrie"]);
@@ -78,7 +78,16 @@ const press = Array.from({ length: 220 }, (_, i) => filler(["Alpha", "Bêta", "G
     announced("Movie", "Sorti ce matin, lu à minuit", "2026-12-22T00:00:00Z", { source: "TMDB", date_fetched: "2026-12-22T00:20:00Z" }),
   ]);
   check("une œuvre sans date ferme la marche et le dit, l'heure de la collecte n'en est pas une", m.releases.map((r) => [r.title, P.dueFrom(r, NOW)]),
-    [["Sorti ce matin, lu à minuit", "dès aujourd'hui"], ["Daté", "dès janvier"], ["Ancienne ligne à l'heure de sa collecte", "date inconnue"], ["Sans date, revue ce matin", "date inconnue"]]);
+    [["Sorti ce matin, lu à minuit", "dès aujourd'hui"], ["Daté", "en 2027"], ["Ancienne ligne à l'heure de sa collecte", "date inconnue"], ["Sans date, revue ce matin", "date inconnue"]]);
+}
+{
+  const lines = await DL.cache[P.TABS.ANIME_DATA.rows], later = P.buildModel(window.ANIME_DATA, lines, P.TABS.ANIME_DATA, new Date("2027-02-02T09:00").getTime());
+  check("un 1er janvier est une année seule : encore annoncé en février", later.releases.some((r) => r.title === "Daté"), true);
+}
+{
+  const m = await anime([...press, announced("TV", "Annonce d'avant", "2027-05-01T00:00:00Z", { source: "MyAnimeList" }), announced("TV", "Annonce tenue à jour", "2027-05-01T00:00:00Z")]);
+  const alone = await anime([...press, announced("TV", "Annonce d'avant", "2027-05-01T00:00:00Z", { source: "MyAnimeList" })]);
+  check("les annonces d'avant AniList s'effacent devant les siennes", [m, alone].map((x) => x.releases.map((r) => r.title)), [["Annonce tenue à jour"], ["Annonce d'avant"]]);
 }
 check("quand vient la première sortie", [["2026-12-01", false], ["2026-12-22", true], ["2027-01-09", true], ["2027-10-01", false]].map(([day, exact]) => P.dueFrom({ at: new Date(day + "T00:00").getTime(), exact }, NOW)),
   ["dès ce mois-ci", "dès aujourd'hui", "dès le 9 janv.", "dès octobre"]);
@@ -132,6 +141,24 @@ const front = (m, corpus, read = {}) => P.firstReads(m, P.TABS[corpus], {}, read
   const past = Array.from({ length: 24 }, (_, i) => filler("Source " + (i % 3), 25 + i * 8, { section: "llm" })), today = WORDS.slice(0, 12).map((w, i) => row("Source " + i, "Zanzibar Quetzal Kirghizie " + w, ago(1 + i / 2), { section: "llm" }));
   const m = await open("updates", "VEILLE_DATA", "articles", [...today, ...past]);
   check("des articles comparés à des articles, même quand ceux du jour ne font qu'un sujet", [m.busy.line, m.busy.title, m.stories.length], ["Modèles, 12 contre 3", "12 articles depuis hier, 3 par jour d'habitude", 1]);
+}
+
+// ── Un flux qui ne date pas ses articles ──
+{
+  const undated = (hours) => row("Sans date", "Le pont fermé " + WORDS[hours % 26], ago(hours), { category: "paris", date_published: null });
+  const m = await open("news", "NEWS_DATA", "news_articles", [...press, undated(5), undated(9), undated(24 * 20)]);
+  const shown = m.items.filter((x) => x.source === "Sans date");
+  check("il s'affiche, à son heure de collecte ; plus vieux que la page lue, non", shown.map((x) => (NOW - x.at) / HOUR), [5, 9]);
+  check("et prend sa place dans la liste", m.items.findIndex((x) => x.source === "Sans date") > 5, true);
+}
+
+// ── Formats, jours ──
+{
+  const kind = async (...titles) => { const m = await open("anime", "ANIME_DATA", "anime_articles", titles.map((t, i) => row("Alpha", t, ago(1 + i)))); return m.items.map((x) => x.kind); };
+  check("bandes-annonces, au pluriel aussi", await kind("Les bandes-annonces de la semaine", "New trailers for the season", "Une bande-annonce pour le phare"), ["trailer", "trailer", "trailer"]);
+  check("une critique se reconnaît, pas le verbe ni l'adjectif", await kind("Critique du phare", "Le phare : critique d'un naufrage", "Notre critique du phare", "Un ancien développeur critique le studio", "Une situation critique au studio"), ["review", "review", "review", null, null]);
+  const dayName = new Function("fmt", cut("  const HOUR = 3600000", "  // Les lignes d'origine, déjà lues") + cut("  const { when } = fmt;", "  function byDay(") + "return dayName;")(fmtAt());
+  check("un jour d'il y a plus de dix mois porte son année", [new Date(2025, 11, 20, 9), new Date(2026, 11, 5, 9)].map((d) => dayName(d.getTime(), NOW).replace(/\u00a0/g, " ")), ["Samedi 20 décembre 2025", "Samedi 5 décembre"]);
 }
 
 console.log(failed ? `\n${failed} test(s) en échec` : "\nTous les tests passent");
