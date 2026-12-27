@@ -125,7 +125,9 @@ pipelines:
       Minute non ronde en pleine nuit, parce que GitHub retarde d'abord les crons
       du début d'heure : `0 6 * * *` partait entre 06:37 et 07:24 UTC mi-août, à
       14:06 UTC en médiane en novembre (7 à 9 h de retard). veille_picks démarre à
-      la fin de ce workflow (workflow_run). Ordre des 10 étapes : ping Supabase, collecte RSS,
+      la fin de ce workflow (workflow_run). L'entrée manuelle `recount_weeks` (un
+      nombre) ne fait que recompter les signaux des semaines d'avant, sans collecte
+      ni Gemini. Ordre des 10 étapes : ping Supabase, collecte RSS,
       sauvegarde des articles AVANT tout appel Gemini, compteurs du wiki (articles
       nouveaux seulement), signaux de la semaine recalculés depuis `articles`,
       recherche web, brief, articles RTE, fiches du wiki (3 par jour), mail

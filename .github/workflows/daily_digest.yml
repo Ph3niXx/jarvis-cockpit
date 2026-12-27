@@ -11,6 +11,11 @@ on:
     # de ce workflow (workflow_run), quelle que soit l'heure.
     - cron: '23 3 * * *'
   workflow_dispatch:  # Lancement manuel
+    inputs:
+      recount_weeks:
+        description: "Vide : passage normal. Un nombre : ne fait que recompter les signaux des N semaines d'avant."
+        required: false
+        default: ''
 
 jobs:
   daily-digest:
@@ -48,4 +53,6 @@ jobs:
           # Journal dans l'ordre réel : sans lui, la sortie standard était
           # bufferisée et la trace d'erreur s'affichait avant les étapes.
           PYTHONUNBUFFERED: "1"
-        run: python main.py
+          RECOUNT: ${{ inputs.recount_weeks }}
+        run: |
+          if [ -n "$RECOUNT" ]; then python main.py --recount-signals "$RECOUNT"; else python main.py; fi

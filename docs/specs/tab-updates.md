@@ -81,7 +81,7 @@ L'onglet est un `Split` : la liste sur la tôle, la fiche à côté dès 800 px 
 L'onglet n'écrit rien en base.
 
 ## Back : pipelines qui alimentent
-- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : 43 flux RSS, quatre articles au plus par flux, parus depuis moins de 36 heures. La rubrique vient du flux déclaré, pas du texte. Les articles sont enregistrés avant tout appel à Gemini.
+- **Daily pipeline** ([main.py](../../main.py), cron `23 3 * * *` UTC, [daily_digest.yml](../../.github/workflows/daily_digest.yml)) : 43 flux RSS, quatre articles au plus par flux, parus depuis moins d'une semaine : un billet daté à minuit, ou mis en ligne en retard, n'est plus perdu. La synthèse, elle, ne lit que les 36 dernières heures et ce qui vient d'arriver. La rubrique vient du flux déclaré, pas du texte. Les articles sont enregistrés avant tout appel à Gemini.
 - **`veille_picks`** ([veille-picks.yml](../../.github/workflows/veille-picks.yml)) : la sélection, à la fin de chaque run du daily.
 
 ## Appels externes
@@ -115,6 +115,7 @@ L'onglet n'écrit rien en base.
 - [ ] Les états lu, gardé et archivé restent sur l'appareil. Lu et archivé s'effacent après quatre mois, les articles gardés restent. Un article ne peut pas être à la fois gardé et non lu.
 
 ## Dernière MAJ
+2026-12-27 : un billet daté à minuit ou mis en ligne en retard n'est plus perdu
 2026-12-27 : un article gardé depuis plus de dix mois dit son année ; un double clic sur « Tout marquer lu » n'annule plus le geste.
 2026-12-23 : **refonte (ADR-69).** Une liste par jour et une fiche au lieu d'un mur de cartes. Ajoutés : une ligne par sujet, la sélection dans l'onglet, les articles gardés, la liste des archivés, l'annulation, le clavier. Retirés : le bandeau de tête et ses chiffres d'exemple, les cartes d'acteurs et de tendances, le groupement par type et les formats devinés, le bouton de densité, le filtre « Récent », et les boutons de chaque ligne (lire, archiver, ouvrir), passés sur la fiche et au clavier. Une seule clé de lecture, partagée avec le reste du cockpit.
 

@@ -119,7 +119,7 @@
         macro: told(textOf(doc.querySelector(".macro-text"))),
         points: (loader().extractBriefPoints ? loader().extractBriefPoints(html) : []).map(pointOf),
         picks: [...doc.querySelectorAll(".top-card")].map((card) => {
-          const link = card.querySelector("a[href]");
+          const link = card.querySelector("a[href], .top-link");
           const from = textOf(card.querySelector(".src-badge")).split("|")[0].trim(), source = sourceName(from) || "";
           return { title: textOf(link) ? nameOf({ title: textOf(link), source: from }) : "", url: link ? link.getAttribute("href") : null, source, section: textOf(card.querySelector(".top-section")).toLowerCase(), why: told(textOf(card.querySelector(".top-desc"))) };
         }).filter((p) => p.title),

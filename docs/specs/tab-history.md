@@ -109,6 +109,7 @@ Aucune écriture en base : épingles et notes restent sur l'appareil.
 - [ ] La recherche d'ici ne lit pas le résumé des articles. L'onglet Recherche, lui, le lit.
 
 ## Dernière MAJ
+2026-12-27 : un titre retenu dont l'adresse était fausse s'affiche sans lien
 2026-12-27 : les notes et les épingles de plus de soixante jours restent lisibles sous la liste, et partent dans l'export.
 2026-12-23 : **refonte (ADR-69).** Liste et fiche à la place des chiffres clés, de la carte de chaleur, de la frise et du tiroir. Ajoutés : l'enregistreur, les jours de plus de trois semaines (coupés jusque-là par le plafond de la base), la recherche dans les articles, le filtre des notes, le partage, le signal ouvert dans Signaux. Corrigés : les dates décalées d'un jour et les signaux qui ne s'affichaient jamais. Retirés : les « actions prises » (la télémétrie du cockpit, pas la veille), la série de jours, les cinq sources, le temps de lecture estimé et les jours de démonstration.
 

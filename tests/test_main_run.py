@@ -130,6 +130,15 @@ def run(**over):
     return code, buf.getvalue(), order, calls
 
 
+print("-- ce que lit le brief")
+_late = {**article(90), "recent": False}
+_seen = {**article(91), "recent": False}
+_, _, _, calls = run(fetch_recent_articles=([_late, _seen] + ARTICLES, []),
+                     save_to_supabase=main.SaveResult(13, {_late["link"]}, []))
+check("le recent d'abord, puis le billet arrive en retard ; jamais celui deja servi",
+      [a["link"] for a in calls["brief"][0][0]], [a["link"] for a in ARTICLES] + [_late["link"]])
+check("le compte enregistre est celui que le brief a lu", calls["save_brief"][0][1], len(ARTICLES) + 1)
+
 print("-- journee nominale")
 
 code, log, order, calls = run()

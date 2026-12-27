@@ -74,6 +74,7 @@ def strip_html(text):
     s = _HTMLStripper()
     try:
         s.feed(text)
+        s.close()   # sans quoi un texte qui finit sur « Q&A » perd sa fin
     except Exception:
         return re.sub(r"<[^>]+>", " ", text).strip()
     return re.sub(r"\s+", " ", s.get_text()).strip()

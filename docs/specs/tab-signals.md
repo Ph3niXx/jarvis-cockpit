@@ -121,13 +121,14 @@ La première apparition d'un terme vient de sa fiche du wiki. Sans fiche, seule 
 - **Terme suivi qui n'est plus cité** : il quitte la liste après douze semaines, et revient avec son suivi si la veille le cite à nouveau.
 
 ## Limitations connues / TODO
-- [ ] **Deux règles de comptage** : les semaines d'avant le mot entier n'ont pas été recomptées. Pour les sigles (RAG, LoRA), l'ancien chiffre vient surtout d'articles qui n'en parlent pas. `refresh_week_signals(today=…)` sait recompter une semaine passée.
+- [ ] **Deux règles de comptage** : les semaines d'avant le mot entier n'ont pas été recomptées. Pour les sigles (RAG, LoRA), l'ancien chiffre vient surtout d'articles qui n'en parlent pas. À lancer une fois, à la main : workflow « AI Cockpit Pipeline », `recount_weeks` = 12. Puis retirer la note de l'écran (`stricter`, lib/signals-view.js) et cette ligne.
 - [ ] **Mots ambigus** : « transformer », « flexibility » ou « serving » comptent aussi des articles hors IA.
 - [ ] **Dictionnaire figé** : ajouter un terme demande de modifier `main.py`.
 - [ ] **Dix adresses par terme et par semaine** : la fiche d'un terme très cité ne liste pas tous les articles comptés.
 - [ ] **Longue panne** : l'onglet lit douze semaines depuis aujourd'hui, pas depuis la dernière relevée. Après cinq semaines d'arrêt, il n'en reste pas huit à comparer.
 
 ## Dernière MAJ
+2026-12-27 : les semaines d'avant peuvent se recompter depuis le workflow
 2026-12-27 : une semaine passée lue en partie (moins de 60 % des mentions habituelles) n'est plus comparée, et l'écran la nomme ; le lundi se compte en temps universel, comme les semaines.
 2026-12-23 : **refonte (ADR-69).** Liste et fiche au lieu de trois vues. La tendance se lit sur quatre semaines pleines : la semaine en cours n'est plus comparée, un écart que le hasard explique ou un pic déjà retombé ne compte plus, et un terme qui sort d'un creux « remonte ». Nouveau : le sens du terme, « En faire une idée », les versions d'un produit réunies, les douze semaines dans le CSV. Retirés, d'après les données réelles : le cycle de hype (42 termes sur 49 y étaient « en déclin » parce qu'absents de la semaine), les co-occurrences (trois liens au mieux, aucun la semaine du relevé), « Voir la veille filtrée » (la recherche ne rendait rien pour 30 termes sur 49 ; la fiche liste les articles), la fenêtre de 4, 8 ou 12 semaines, les filtres et la sélection « À surveiller », remplacés par les groupes.
 

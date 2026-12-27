@@ -19,7 +19,7 @@ pipeline:
   script: "main.py"
   cron: "23 3 * * *"
   steps:
-    - "Lit les flux, en attendant 30 secondes au plus pour chacun. Un flux mort et une panne passagère sont notés à part."
+    - "Lit les flux, en attendant 30 secondes au plus pour chacun. Un flux mort, une panne passagère et un flux qui ne publie plus depuis 45 jours sont notés à part. Garde les billets de moins d'une semaine ; le brief ne lit que les 36 dernières heures et ce qui vient d'arriver."
     - "Enregistre les articles, avant tout appel à Gemini."
     - "Compte les concepts du wiki cités par les articles nouveaux, en mots entiers."
     - "Recompte les signaux de la semaine en cours : combien d'articles citent chaque terme."
